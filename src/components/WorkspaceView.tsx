@@ -4,19 +4,14 @@ import type { PortalApiClient } from "../api/portal-api-client.ts";
 import { Gate0ProbePanel } from "./Gate0ProbePanel.tsx";
 import type { PortalTabId } from "./TopNavShell.tsx";
 
-interface PlaceholderViewProps {
+interface WorkspaceViewProps {
   activeTab: PortalTabId;
   session: OperatorSessionResponse;
   apiClient: PortalApiClient;
   onNavigate: (tab: PortalTabId) => void;
 }
 
-export function PlaceholderView({
-  activeTab,
-  session,
-  apiClient,
-  onNavigate,
-}: PlaceholderViewProps) {
+export function WorkspaceView({ activeTab, session, apiClient, onNavigate }: WorkspaceViewProps) {
   if (activeTab === "sync") {
     return (
       <div className="space-y-5">

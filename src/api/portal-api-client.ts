@@ -24,11 +24,11 @@ export interface PortalApiClient {
 async function requestJson<T>(input: string, init?: RequestInit): Promise<T> {
   const response = await fetch(input, {
     credentials: "same-origin",
+    ...init,
     headers: {
       Accept: "application/json",
       ...init?.headers,
     },
-    ...init,
   });
 
   if (!response.ok) {

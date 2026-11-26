@@ -7,20 +7,56 @@ interface Gate0ProbePanelProps {
   apiClient: PortalApiClient;
 }
 
+interface DiagnosticMetricRow {
+  label: string;
+  value: string;
+}
+
 function StepStatusBadge({ ok, code }: { ok: boolean; code: string | null }) {
   if (ok) {
     return (
-      <span className="inline-flex items-center gap-1 rounded border border-clean-border bg-clean-bg px-2 py-0.5 font-mono text-xs font-medium text-clean-fg">
+      <span className="inline-flex items-center gap-1 rounded border border-clean-border bg-clean-bg px-2 py-0.5 text-xs font-medium text-clean-fg">
         <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        PASS
+        <span className="font-mono">PASS</span>
+        <span>ผ่าน</span>
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1 rounded border border-critical-border bg-critical-bg px-2 py-0.5 font-mono text-xs font-medium text-critical-fg">
+    <span className="inline-flex items-center gap-1 rounded border border-critical-border bg-critical-bg px-2 py-0.5 text-xs font-medium text-critical-fg">
       <OctagonAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-      {code ?? "FAIL"}
+      <span className="font-mono">{code ?? "FAIL"}</span>
+      <span>ไม่ผ่าน</span>
     </span>
+  );
+}
+
+function DiagnosticStepCard({
+  title,
+  ok,
+  errorCode,
+  rows,
+}: {
+  title: string;
+  ok: boolean;
+  errorCode: string | null;
+  rows: DiagnosticMetricRow[];
+}) {
+  return (
+    <div className="rounded-md border border-border bg-card p-3">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-foreground">{title}</span>
+        <StepStatusBadge ok={ok} code={errorCode} />
+      </div>
+      <dl className="mt-2 space-y-1 text-xs text-muted-foreground">
+        {rows.map((row) => (
+          <div key={row.label} className="flex justify-between gap-2">
+            <dt>{row.label}</dt>
+            <dd className="font-mono text-foreground tabular-nums">{row.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   );
 }
 
@@ -58,103 +94,66 @@ function ProbeReportView({ report }: { report: Gate0ProbeReport }) {
       </div>
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-        <div className="rounded-md border border-border bg-card p-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-foreground">1. Auth Login JSON</span>
-            <StepStatusBadge ok={report.steps.login.ok} code={report.steps.login.errorCode} />
-          </div>
-          <dl className="mt-2 space-y-1 text-xs text-muted-foreground">
-            <div className="flex justify-between">
-              <dt>HTTP Status</dt>
-              <dd className="font-mono text-foreground tabular-nums">
-                {report.steps.login.httpStatus ?? "—"}
-              </dd>
-            </div>
-            <div className="flex justify-between">
-              <dt>Latency</dt>
-              <dd className="font-mono text-foreground tabular-nums">
-                {report.steps.login.latencyMs} ms
-              </dd>
-            </div>
-            <div className="flex justify-between">
-              <dt>Token TTL</dt>
-              <dd className="font-mono text-foreground tabular-nums">
-                {report.steps.login.expiresInSeconds !== null
+        <DiagnosticStepCard
+          title="1. Auth Login JSON"
+          ok={report.steps.login.ok}
+          errorCode={report.steps.login.errorCode}
+          rows={[
+            { label: "HTTP Status", value: String(report.steps.login.httpStatus ?? "—") },
+            { label: "Latency", value: `${report.steps.login.latencyMs} ms` },
+            {
+              label: "Token TTL",
+              value:
+                report.steps.login.expiresInSeconds !== null
                   ? `${report.steps.login.expiresInSeconds}s`
-                  : "—"}
-              </dd>
-            </div>
-          </dl>
-        </div>
+                  : "—",
+            },
+          ]}
+        />
 
-        <div className="rounded-md border border-border bg-card p-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-foreground">
-              2. Assignments (pageSize=1000)
-            </span>
-            <StepStatusBadge
-              ok={report.steps.assignments.ok}
-              code={report.steps.assignments.errorCode}
-            />
-          </div>
-          <dl className="mt-2 space-y-1 text-xs text-muted-foreground">
-            <div className="flex justify-between">
-              <dt>HTTP Status / Latency</dt>
-              <dd className="font-mono text-foreground tabular-nums">
-                {report.steps.assignments.httpStatus ?? "—"} / {report.steps.assignments.latencyMs}{" "}
-                ms
-              </dd>
-            </div>
-            <div className="flex justify-between">
-              <dt>Returned / District Total</dt>
-              <dd className="font-mono text-foreground tabular-nums">
-                {report.steps.assignments.returnedCount.toLocaleString("en-US")} /{" "}
-                {report.steps.assignments.reportedTotal !== null
+        <DiagnosticStepCard
+          title="2. Assignments (pageSize=1000)"
+          ok={report.steps.assignments.ok}
+          errorCode={report.steps.assignments.errorCode}
+          rows={[
+            {
+              label: "HTTP Status / Latency",
+              value: `${report.steps.assignments.httpStatus ?? "—"} / ${report.steps.assignments.latencyMs} ms`,
+            },
+            {
+              label: "Returned / District Total",
+              value: `${report.steps.assignments.returnedCount.toLocaleString("en-US")} / ${
+                report.steps.assignments.reportedTotal !== null
                   ? report.steps.assignments.reportedTotal.toLocaleString("en-US")
-                  : "—"}
-              </dd>
-            </div>
-            <div className="flex justify-between">
-              <dt>In-Scope / Out-of-Scope</dt>
-              <dd className="font-mono text-foreground tabular-nums">
-                {report.steps.assignments.inScopeCount} / {report.steps.assignments.outOfScopeCount}
-              </dd>
-            </div>
-          </dl>
-        </div>
+                  : "—"
+              }`,
+            },
+            {
+              label: "In-Scope / Out-of-Scope",
+              value: `${report.steps.assignments.inScopeCount} / ${report.steps.assignments.outOfScopeCount}`,
+            },
+          ]}
+        />
 
-        <div className="rounded-md border border-border bg-card p-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-foreground">
-              3. Single Volunteer Profile
-            </span>
-            <StepStatusBadge
-              ok={report.steps.singleProfile.ok}
-              code={report.steps.singleProfile.errorCode}
-            />
-          </div>
-          <dl className="mt-2 space-y-1 text-xs text-muted-foreground">
-            <div className="flex justify-between">
-              <dt>HTTP Status / Latency</dt>
-              <dd className="font-mono text-foreground tabular-nums">
-                {report.steps.singleProfile.httpStatus ?? "—"} /{" "}
-                {report.steps.singleProfile.latencyMs} ms
-              </dd>
-            </div>
-            <div className="flex justify-between">
-              <dt>Geographic Scope (54/5406)</dt>
-              <dd className="font-mono text-foreground">
-                {schema ? (schema.withinGeographicScope5406 ? "VALID" : "MISMATCH") : "—"}
-              </dd>
-            </div>
-            <div className="flex justify-between">
-              <dt>Unexpected Keys</dt>
-              <dd className="font-mono text-foreground tabular-nums">
-                {schema ? schema.unexpectedTopLevelKeys.length : "—"}
-              </dd>
-            </div>
-          </dl>
-        </div>
+        <DiagnosticStepCard
+          title="3. Single Volunteer Profile"
+          ok={report.steps.singleProfile.ok}
+          errorCode={report.steps.singleProfile.errorCode}
+          rows={[
+            {
+              label: "HTTP Status / Latency",
+              value: `${report.steps.singleProfile.httpStatus ?? "—"} / ${report.steps.singleProfile.latencyMs} ms`,
+            },
+            {
+              label: "Geographic Scope (54/5406)",
+              value: schema ? (schema.withinGeographicScope5406 ? "VALID" : "MISMATCH") : "—",
+            },
+            {
+              label: "Unexpected Keys",
+              value: schema ? String(schema.unexpectedTopLevelKeys.length) : "—",
+            },
+          ]}
+        />
       </div>
     </div>
   );
@@ -201,7 +200,7 @@ export function Gate0ProbePanel({ apiClient }: Gate0ProbePanelProps) {
           className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors duration-150 hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
           <RefreshCw
-            className={`h-4 w-4 shrink-0 ${probeMutation.isPending ? "animate-spin" : ""}`}
+            className={`h-4 w-4 shrink-0 ${probeMutation.isPending ? "animate-spin motion-reduce:animate-none" : ""}`}
             aria-hidden="true"
           />
           <span>

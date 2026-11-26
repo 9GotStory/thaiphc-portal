@@ -160,13 +160,13 @@ describe("Seam 1 — Cloudflare Access Auth & GET /api/me", () => {
     expect(body.error.code).toBe("ACCESS_AUTH_NOT_CONFIGURED");
   });
 
-  it("allows guarded local-dev mock identity ONLY when APP_ENV is local and rejects it in production/staging", async () => {
+  it("allows guarded local-dev mock identity ONLY on loopback APP_ENV=local without CF Access markers and rejects production/staging/non-local hosts", async () => {
     const app = createApp({
       verifyAccessJwt: createJoseAccessJwtVerifier(() => jwks),
     });
 
     const localRes = await app.fetch(
-      new Request("https://portal.example/api/me"),
+      new Request("http://127.0.0.1:8787/api/me"),
       makeEnv({
         APP_ENV: "local",
         LOCAL_DEV_AUTH_ENABLED: "true",
@@ -182,27 +182,51 @@ describe("Seam 1 — Cloudflare Access Auth & GET /api/me", () => {
       authMode: "local_dev",
     });
 
-    const prodOverrideRes = await app.fetch(
-      new Request("https://portal.example/api/me"),
-      makeEnv({
-        APP_ENV: "production",
-        LOCAL_DEV_AUTH_ENABLED: "true",
-        LOCAL_DEV_OPERATOR_EMAIL: "dev.officer@moph.go.th",
-      }),
-    );
-    expect(prodOverrideRes.status).toBe(403);
-    const prodBody = (await prodOverrideRes.json()) as { error: { code: string } };
-    expect(prodBody.error.code).toBe("LOCAL_DEV_AUTH_FORBIDDEN");
+    const [prodOverrideRes, stagingOverrideRes, nonLoopbackRes, cfMarkerRes] = await Promise.all([
+      app.fetch(
+        new Request("http://127.0.0.1:8787/api/me"),
+        makeEnv({
+          APP_ENV: "production",
+          LOCAL_DEV_AUTH_ENABLED: "true",
+          LOCAL_DEV_OPERATOR_EMAIL: "dev.officer@moph.go.th",
+        }),
+      ),
+      app.fetch(
+        new Request("http://127.0.0.1:8787/api/me"),
+        makeEnv({
+          APP_ENV: "staging",
+          LOCAL_DEV_AUTH_ENABLED: "true",
+          LOCAL_DEV_OPERATOR_EMAIL: "dev.officer@moph.go.th",
+        }),
+      ),
+      app.fetch(
+        new Request("https://portal.example/api/me"),
+        makeEnv({
+          APP_ENV: "local",
+          LOCAL_DEV_AUTH_ENABLED: "true",
+          LOCAL_DEV_OPERATOR_EMAIL: "dev.officer@moph.go.th",
+          CF_ACCESS_AUD: undefined,
+          CF_ACCESS_TEAM_DOMAIN: undefined,
+        }),
+      ),
+      app.fetch(
+        new Request("http://127.0.0.1:8787/api/me"),
+        makeEnv({
+          APP_ENV: "local",
+          LOCAL_DEV_AUTH_ENABLED: "true",
+          LOCAL_DEV_OPERATOR_EMAIL: "dev.officer@moph.go.th",
+          CF_ACCESS_AUD: TEST_AUD,
+        }),
+      ),
+    ]);
 
-    const stagingOverrideRes = await app.fetch(
-      new Request("https://portal.example/api/me"),
-      makeEnv({
-        APP_ENV: "staging",
-        LOCAL_DEV_AUTH_ENABLED: "true",
-        LOCAL_DEV_OPERATOR_EMAIL: "dev.officer@moph.go.th",
-      }),
+    expect(prodOverrideRes.status).toBe(403);
+    expect(((await prodOverrideRes.json()) as { error: { code: string } }).error.code).toBe(
+      "LOCAL_DEV_AUTH_FORBIDDEN",
     );
     expect(stagingOverrideRes.status).toBe(403);
+    expect(nonLoopbackRes.status).toBe(403);
+    expect(cfMarkerRes.status).toBe(403);
   });
 
   it("applies the initial D1 migration so audit_logs accepts valid records and enforces action_type constraints", async () => {

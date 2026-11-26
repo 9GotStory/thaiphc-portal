@@ -1,18 +1,17 @@
-import type { Context, MiddlewareHandler } from "hono";
-import type { ApiErrorResponse } from "../../shared/contracts.ts";
+import type { MiddlewareHandler } from "hono";
 import { resolveAppEnvironment, type AppBindings } from "../env.ts";
+import { jsonApiError } from "../http/errors.ts";
 import { normalizeAccessTeamDomain, type AccessJwtVerifier } from "./access-jwt.ts";
 
-function jsonAuthError(
-  c: Context<AppBindings>,
-  status: 401 | 403,
-  code: string,
-  message: string,
-): Response {
-  const payload: ApiErrorResponse = {
-    error: { code, message },
-  };
-  return c.json(payload, status);
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+
+function isLoopbackRequest(requestUrl: string): boolean {
+  try {
+    const hostname = new URL(requestUrl).hostname.toLowerCase();
+    return LOOPBACK_HOSTS.has(hostname);
+  } catch {
+    return false;
+  }
 }
 
 export function createAccessAuthMiddleware(
@@ -25,18 +24,24 @@ export function createAccessAuthMiddleware(
     const appEnv = resolveAppEnvironment(c.env.APP_ENV);
 
     if (c.env.LOCAL_DEV_AUTH_ENABLED === "true") {
-      if (appEnv !== "local") {
-        return jsonAuthError(
+      const hasProductionMarkers =
+        appEnv !== "local" ||
+        Boolean(c.env.CF_ACCESS_TEAM_DOMAIN?.trim()) ||
+        Boolean(c.env.CF_ACCESS_AUD?.trim()) ||
+        !isLoopbackRequest(c.req.url);
+
+      if (hasProductionMarkers) {
+        return jsonApiError(
           c,
           403,
           "LOCAL_DEV_AUTH_FORBIDDEN",
-          "Local development mock identity is forbidden outside APP_ENV=local.",
+          "Local development mock identity is forbidden outside isolated localhost APP_ENV=local.",
         );
       }
 
       const localEmail = c.env.LOCAL_DEV_OPERATOR_EMAIL?.trim() ?? "";
       if (!localEmail || !localEmail.includes("@")) {
-        return jsonAuthError(
+        return jsonApiError(
           c,
           403,
           "LOCAL_DEV_AUTH_INVALID_CONFIG",
@@ -56,7 +61,7 @@ export function createAccessAuthMiddleware(
     const audience = c.env.CF_ACCESS_AUD?.trim() ?? "";
 
     if (!rawTeamDomain || !audience) {
-      return jsonAuthError(
+      return jsonApiError(
         c,
         403,
         "ACCESS_AUTH_NOT_CONFIGURED",
@@ -68,7 +73,7 @@ export function createAccessAuthMiddleware(
     try {
       teamDomain = normalizeAccessTeamDomain(rawTeamDomain);
     } catch {
-      return jsonAuthError(
+      return jsonApiError(
         c,
         403,
         "ACCESS_AUTH_NOT_CONFIGURED",
@@ -78,7 +83,7 @@ export function createAccessAuthMiddleware(
 
     const token = c.req.header("Cf-Access-Jwt-Assertion")?.trim() ?? "";
     if (!token) {
-      return jsonAuthError(
+      return jsonApiError(
         c,
         401,
         "MISSING_ACCESS_JWT",
@@ -99,7 +104,7 @@ export function createAccessAuthMiddleware(
         subject: identity.subject,
       });
     } catch {
-      return jsonAuthError(
+      return jsonApiError(
         c,
         403,
         "INVALID_ACCESS_JWT",

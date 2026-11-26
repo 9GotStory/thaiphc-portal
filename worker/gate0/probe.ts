@@ -1,9 +1,10 @@
-import type {
-  Gate0AssignmentsDiagnostic,
-  Gate0LoginDiagnostic,
-  Gate0ProbeReport,
-  Gate0ProfileSchemaChecks,
-  Gate0SingleProfileDiagnostic,
+import {
+  SONG_GEOGRAPHIC_SCOPE,
+  type Gate0AssignmentsDiagnostic,
+  type Gate0LoginDiagnostic,
+  type Gate0ProbeReport,
+  type Gate0ProfileSchemaChecks,
+  type Gate0SingleProfileDiagnostic,
 } from "../../shared/contracts.ts";
 import { THAIPHC_ORIGIN, type ThaiPhcGate0Gateway } from "./thaiphc-gateway.ts";
 
@@ -156,7 +157,10 @@ function isWithinGeographicScope5406(record: JsonRecord): boolean {
     "district_id",
     "districtId",
   ]);
-  return province === "54" && district === "5406";
+  return (
+    province === SONG_GEOGRAPHIC_SCOPE.provinceCode &&
+    district === SONG_GEOGRAPHIC_SCOPE.districtCode
+  );
 }
 
 function extractAssignmentsPayload(payload: unknown): {
@@ -190,7 +194,7 @@ function extractAssignmentsPayload(payload: unknown): {
 
 function inspectProfileSchema(profile: JsonRecord): Gate0ProfileSchemaChecks {
   const hasId = readStringField(profile, ["id", "osm_id"]) !== null;
-  const hasName = readStringField(profile, ["first_name", "firstName"]) !== null;
+  const hasNameKey = "first_name" in profile || "firstName" in profile;
   const hasCitizenKey = "citizen_id" in profile || "citizenId" in profile;
 
   const unexpectedTopLevelKeys = Object.keys(profile)
@@ -199,7 +203,7 @@ function inspectProfileSchema(profile: JsonRecord): Gate0ProfileSchemaChecks {
     .slice(0, 50);
 
   return {
-    hasCoreIdentity: hasId && hasName && hasCitizenKey,
+    hasCoreIdentity: hasId && hasNameKey && hasCitizenKey,
     withinGeographicScope5406: isWithinGeographicScope5406(profile),
     hasSpouseField: "spouse" in profile,
     hasChildrenField: "children" in profile,
@@ -276,22 +280,30 @@ export async function runGate0EgressProbe(
     expiresInSeconds,
   };
 
+  const buildReport = (
+    steps: Gate0ProbeReport["steps"],
+    overallPass: boolean,
+  ): Gate0ProbeReport => ({
+    executedAtUtc,
+    overallStatus: overallPass ? "PASS" : "FAIL",
+    goNoGoRecommendation: overallPass ? "GO_CANDIDATE" : "NO_GO",
+    upstreamOrigin: THAIPHC_ORIGIN,
+    readOnlyEnforced: true,
+    redirectsDisabled: true,
+    totalLatencyMs: Math.max(0, Date.now() - startedAt),
+    subrequestCount,
+    steps,
+  });
+
   if (!loginStep.ok || !accessToken) {
-    return {
-      executedAtUtc,
-      overallStatus: "FAIL",
-      goNoGoRecommendation: "NO_GO",
-      upstreamOrigin: THAIPHC_ORIGIN,
-      readOnlyEnforced: true,
-      redirectsDisabled: true,
-      totalLatencyMs: Math.max(0, Date.now() - startedAt),
-      subrequestCount,
-      steps: {
+    return buildReport(
+      {
         login: loginStep,
         assignments: skippedAssignments(),
         singleProfile: skippedSingleProfile(),
       },
-    };
+      false,
+    );
   }
 
   // Step 2: Fetch active approved Song district assignments (pageSize=1000)
@@ -339,21 +351,14 @@ export async function runGate0EgressProbe(
   };
 
   if (!assignmentsOk || !sampleId) {
-    return {
-      executedAtUtc,
-      overallStatus: "FAIL",
-      goNoGoRecommendation: "NO_GO",
-      upstreamOrigin: THAIPHC_ORIGIN,
-      readOnlyEnforced: true,
-      redirectsDisabled: true,
-      totalLatencyMs: Math.max(0, Date.now() - startedAt),
-      subrequestCount,
-      steps: {
+    return buildReport(
+      {
         login: loginStep,
         assignments: assignmentsStep,
         singleProfile: skippedSingleProfile(),
       },
-    };
+      false,
+    );
   }
 
   // Step 3: Fetch one Volunteer Profile (/api/v1/osm/{id}) and run schema checks
@@ -384,21 +389,12 @@ export async function runGate0EgressProbe(
     schemaChecks,
   };
 
-  const overallPass = loginStep.ok && assignmentsStep.ok && singleProfileStep.ok;
-
-  return {
-    executedAtUtc,
-    overallStatus: overallPass ? "PASS" : "FAIL",
-    goNoGoRecommendation: overallPass ? "GO_CANDIDATE" : "NO_GO",
-    upstreamOrigin: THAIPHC_ORIGIN,
-    readOnlyEnforced: true,
-    redirectsDisabled: true,
-    totalLatencyMs: Math.max(0, Date.now() - startedAt),
-    subrequestCount,
-    steps: {
+  return buildReport(
+    {
       login: loginStep,
       assignments: assignmentsStep,
       singleProfile: singleProfileStep,
     },
-  };
+    loginStep.ok && assignmentsStep.ok && singleProfileStep.ok,
+  );
 }

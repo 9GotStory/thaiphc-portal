@@ -6,8 +6,8 @@ import {
   PortalApiError,
   type PortalApiClient,
 } from "./api/portal-api-client.ts";
-import { PlaceholderView } from "./components/PlaceholderView.tsx";
 import { TopNavShell, type PortalTabId } from "./components/TopNavShell.tsx";
+import { WorkspaceView } from "./components/WorkspaceView.tsx";
 
 export interface AppProps {
   apiClient?: PortalApiClient;
@@ -26,7 +26,10 @@ export function App({ apiClient }: AppProps) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background px-4">
         <div className="flex items-center gap-2.5 rounded-lg border border-border bg-card px-5 py-4 text-sm text-muted-foreground shadow-[var(--shadow-card)]">
-          <RefreshCw className="h-4 w-4 animate-spin text-primary" aria-hidden="true" />
+          <RefreshCw
+            className="h-4 w-4 animate-spin text-primary motion-reduce:animate-none"
+            aria-hidden="true"
+          />
           <span>กำลังตรวจสอบสิทธิ์การเข้าใช้งาน Cloudflare Access...</span>
         </div>
       </div>
@@ -90,7 +93,7 @@ export function App({ apiClient }: AppProps) {
     <div className="min-h-screen bg-background text-foreground">
       <TopNavShell session={sessionQuery.data} activeTab={activeTab} onSelectTab={setActiveTab} />
       <main className="mx-auto max-w-[1440px] space-y-5 px-4 py-4 sm:px-6 sm:py-6">
-        <PlaceholderView
+        <WorkspaceView
           activeTab={activeTab}
           session={sessionQuery.data}
           apiClient={client}

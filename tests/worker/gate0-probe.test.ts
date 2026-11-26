@@ -381,4 +381,56 @@ describe("Seam 1 — Staging-Only Read-Only Gate 0 Egress Probe (POST /api/gate0
     expect(report.steps.assignments.outOfScopeCount).toBe(1);
     expect(report.steps.assignments.errorCode).toBe("SCOPE_VIOLATION");
   });
+
+  it("still returns GO_CANDIDATE when the sampled migrated volunteer has an empty first_name value", async () => {
+    const missingNameFetch: typeof fetch = async (input) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith("/api/v1/auth/login/json")) {
+        return Response.json({ access_token: "tok", refresh_token: "ref", expires_in: 600 });
+      }
+      if (url.includes("/api/v1/dashboard/assignments")) {
+        return Response.json({
+          items: [{ id: "migrated-empty-name", province_code: "54", district_code: "5406" }],
+          pagination: { total: 1 },
+        });
+      }
+      if (url.endsWith("/api/v1/osm/migrated-empty-name")) {
+        return Response.json({
+          id: "migrated-empty-name",
+          citizen_id: "",
+          first_name: "",
+          province_id: "54",
+          district_id: "5406",
+          spouse: null,
+          children: null,
+          official_positions: [],
+          special_skills: [],
+          club_positions: [],
+          trainings: [],
+          elearning: {},
+        });
+      }
+      return new Response("Unexpected", { status: 404 });
+    };
+
+    const app = createApp({
+      verifyAccessJwt: acceptAnyTestJwt,
+      thaiPhcFetch: missingNameFetch,
+    });
+
+    const response = await app.fetch(
+      new Request("https://portal.example/api/gate0/probe", {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeStagingEnv(),
+    );
+
+    expect(response.status).toBe(200);
+    const report = (await response.json()) as Gate0ProbeReport;
+    expect(report.overallStatus).toBe("PASS");
+    expect(report.goNoGoRecommendation).toBe("GO_CANDIDATE");
+    expect(report.steps.singleProfile.schemaChecks?.hasCoreIdentity).toBe(true);
+  });
 });

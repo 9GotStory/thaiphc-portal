@@ -1,15 +1,12 @@
 import { Hono } from "hono";
-import {
-  SONG_GEOGRAPHIC_SCOPE,
-  type ApiErrorResponse,
-  type OperatorSessionResponse,
-} from "../shared/contracts.ts";
+import { SONG_GEOGRAPHIC_SCOPE, type OperatorSessionResponse } from "../shared/contracts.ts";
 import { writeAuditLog } from "./audit/audit-log.ts";
 import { createJoseAccessJwtVerifier, type AccessJwtVerifier } from "./auth/access-jwt.ts";
 import { createAccessAuthMiddleware } from "./auth/middleware.ts";
 import { isGate0ProbeEnabled, resolveAppEnvironment, type AppBindings } from "./env.ts";
 import { runGate0EgressProbe } from "./gate0/probe.ts";
 import { createThaiPhcGate0Gateway } from "./gate0/thaiphc-gateway.ts";
+import { jsonApiError } from "./http/errors.ts";
 
 export interface AppDependencies {
   verifyAccessJwt?: AccessJwtVerifier;
@@ -41,25 +38,23 @@ export function createApp(deps?: AppDependencies): Hono<AppBindings> {
 
   app.post("/api/gate0/probe", async (c) => {
     if (!isGate0ProbeEnabled(c.env)) {
-      const errorBody: ApiErrorResponse = {
-        error: {
-          code: "GATE0_PROBE_DISABLED",
-          message: "Gate 0 egress probe is restricted to staging and local environments.",
-        },
-      };
-      return c.json(errorBody, 403);
+      return jsonApiError(
+        c,
+        403,
+        "GATE0_PROBE_DISABLED",
+        "Gate 0 egress probe is restricted to staging and local environments.",
+      );
     }
 
     const username = c.env.THAIPHC_USERNAME?.trim() ?? "";
     const password = c.env.THAIPHC_PASSWORD?.trim() ?? "";
     if (!username || !password) {
-      const errorBody: ApiErrorResponse = {
-        error: {
-          code: "UPSTREAM_CREDENTIALS_NOT_CONFIGURED",
-          message: "ThaiPHC Worker Secrets are not configured for this environment.",
-        },
-      };
-      return c.json(errorBody, 503);
+      return jsonApiError(
+        c,
+        503,
+        "UPSTREAM_CREDENTIALS_NOT_CONFIGURED",
+        "ThaiPHC Worker Secrets are not configured for this environment.",
+      );
     }
 
     const operator = c.get("operator");
@@ -84,15 +79,7 @@ export function createApp(deps?: AppDependencies): Hono<AppBindings> {
     return c.json(report, 200);
   });
 
-  app.all("/api/*", (c) => {
-    const errorBody: ApiErrorResponse = {
-      error: {
-        code: "NOT_FOUND",
-        message: "API route not found.",
-      },
-    };
-    return c.json(errorBody, 404);
-  });
+  app.all("/api/*", (c) => jsonApiError(c, 404, "NOT_FOUND", "API route not found."));
 
   app.all("*", async (c) => {
     if (c.env.ASSETS) {

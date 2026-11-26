@@ -1,3 +1,5 @@
+import { SONG_GEOGRAPHIC_SCOPE } from "../../shared/contracts.ts";
+
 export const THAIPHC_ORIGIN = "https://api-thaiphc.hss.moph.go.th" as const;
 
 export interface RawUpstreamCallResult {
@@ -7,6 +9,22 @@ export interface RawUpstreamCallResult {
   responseBytes: number;
   errorCode: string | null;
   json: unknown;
+}
+
+function makeFailure(
+  errorCode: string,
+  latencyMs: number,
+  httpStatus: number | null = null,
+  responseBytes = 0,
+): RawUpstreamCallResult {
+  return {
+    ok: false,
+    httpStatus,
+    latencyMs,
+    responseBytes,
+    errorCode,
+    json: null,
+  };
 }
 
 function buildHardcodedUrl(pathAndQuery: string): string {
@@ -32,55 +50,27 @@ async function executeUpstreamCall(
       redirect: "manual",
     });
   } catch {
-    return {
-      ok: false,
-      httpStatus: null,
-      latencyMs: Math.max(0, Date.now() - startedAt),
-      responseBytes: 0,
-      errorCode: "NETWORK_ERROR",
-      json: null,
-    };
+    return makeFailure("NETWORK_ERROR", Math.max(0, Date.now() - startedAt));
   }
 
   const latencyMs = Math.max(0, Date.now() - startedAt);
   const status = response.status;
 
   if (status >= 300 && status < 400) {
-    return {
-      ok: false,
-      httpStatus: status,
-      latencyMs,
-      responseBytes: 0,
-      errorCode: "REDIRECT_REJECTED",
-      json: null,
-    };
+    return makeFailure("REDIRECT_REJECTED", latencyMs, status);
   }
 
   let rawBody: string;
   try {
     rawBody = await response.text();
   } catch {
-    return {
-      ok: false,
-      httpStatus: status,
-      latencyMs,
-      responseBytes: 0,
-      errorCode: "BODY_READ_ERROR",
-      json: null,
-    };
+    return makeFailure("BODY_READ_ERROR", latencyMs, status);
   }
 
   const responseBytes = new TextEncoder().encode(rawBody).byteLength;
 
   if (status < 200 || status >= 300) {
-    return {
-      ok: false,
-      httpStatus: status,
-      latencyMs,
-      responseBytes,
-      errorCode: `HTTP_${status}`,
-      json: null,
-    };
+    return makeFailure(`HTTP_${status}`, latencyMs, status, responseBytes);
   }
 
   try {
@@ -94,14 +84,7 @@ async function executeUpstreamCall(
       json: parsed,
     };
   } catch {
-    return {
-      ok: false,
-      httpStatus: status,
-      latencyMs,
-      responseBytes,
-      errorCode: "INVALID_JSON",
-      json: null,
-    };
+    return makeFailure("INVALID_JSON", latencyMs, status, responseBytes);
   }
 }
 
@@ -126,8 +109,8 @@ export function createThaiPhcGate0Gateway(fetchImpl: typeof fetch = fetch): Thai
 
     fetchAssignmentsPage1(accessToken) {
       const params = new URLSearchParams({
-        provinceCode: "54",
-        districtCode: "5406",
+        provinceCode: SONG_GEOGRAPHIC_SCOPE.provinceCode,
+        districtCode: SONG_GEOGRAPHIC_SCOPE.districtCode,
         approval_status: "approved",
         osmStatus: "",
         osm_status: "",
