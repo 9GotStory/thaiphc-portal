@@ -1,0 +1,15 @@
+# Local development variables for `wrangler dev` (copy to `.dev.vars`, never commit)
+APP_ENV=local
+GATE0_PROBE_ENABLED=true
+
+# Strictly local-dev-only mock identity (rejected automatically when APP_ENV != local)
+LOCAL_DEV_AUTH_ENABLED=true
+LOCAL_DEV_OPERATOR_EMAIL=officer.song@moph.go.th
+
+# Cloudflare Access (required in staging & production; leave unset for local-dev override)
+# CF_ACCESS_TEAM_DOMAIN=https://your-team.cloudflareaccess.com
+# CF_ACCESS_AUD=your-application-audience-tag
+
+# ThaiPHC credentials (configure via `wrangler secret put` in staging/production; optional for local Gate 0 tests)
+# THAIPHC_USERNAME=
+# THAIPHC_PASSWORD=

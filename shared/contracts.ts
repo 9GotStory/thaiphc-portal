@@ -1,0 +1,100 @@
+export type AppEnvironment = "local" | "staging" | "production";
+
+export type AuthMode = "cloudflare_access" | "local_dev";
+
+export type AuditActionType =
+  | "SYNC_START"
+  | "SYNC_COMPLETE"
+  | "PII_REVEAL"
+  | "EXPORT_SAFE"
+  | "EXPORT_FULL"
+  | "NOTE_UPSERT"
+  | "GATE0_PROBE";
+
+export interface GeographicScopeInfo {
+  provinceCode: "54";
+  provinceNameTh: "แพร่";
+  districtCode: "5406";
+  districtNameTh: "สอง";
+}
+
+export const SONG_GEOGRAPHIC_SCOPE: GeographicScopeInfo = {
+  provinceCode: "54",
+  provinceNameTh: "แพร่",
+  districtCode: "5406",
+  districtNameTh: "สอง",
+};
+
+export interface OperatorSessionResponse {
+  operator: {
+    email: string;
+    authMode: AuthMode;
+  };
+  environment: {
+    appEnv: AppEnvironment;
+    geographicScope: GeographicScopeInfo;
+    gate0ProbeEnabled: boolean;
+  };
+}
+
+export interface ApiErrorResponse {
+  error: {
+    code: string;
+    message: string;
+  };
+}
+
+export interface Gate0StepDiagnostic {
+  ok: boolean;
+  httpStatus: number | null;
+  latencyMs: number;
+  responseBytes: number;
+  errorCode: string | null;
+}
+
+export interface Gate0LoginDiagnostic extends Gate0StepDiagnostic {
+  hasAccessToken: boolean;
+  hasRefreshToken: boolean;
+  expiresInSeconds: number | null;
+}
+
+export interface Gate0AssignmentsDiagnostic extends Gate0StepDiagnostic {
+  returnedCount: number;
+  reportedTotal: number | null;
+  inScopeCount: number;
+  outOfScopeCount: number;
+  sampleProfileAvailable: boolean;
+}
+
+export interface Gate0ProfileSchemaChecks {
+  hasCoreIdentity: boolean;
+  withinGeographicScope5406: boolean;
+  hasSpouseField: boolean;
+  hasChildrenField: boolean;
+  hasOfficialPositionsField: boolean;
+  hasSpecialSkillsField: boolean;
+  hasClubPositionsField: boolean;
+  hasTrainingsField: boolean;
+  hasElearningField: boolean;
+  unexpectedTopLevelKeys: string[];
+}
+
+export interface Gate0SingleProfileDiagnostic extends Gate0StepDiagnostic {
+  schemaChecks: Gate0ProfileSchemaChecks | null;
+}
+
+export interface Gate0ProbeReport {
+  executedAtUtc: string;
+  overallStatus: "PASS" | "FAIL";
+  goNoGoRecommendation: "GO_CANDIDATE" | "NO_GO";
+  upstreamOrigin: "https://api-thaiphc.hss.moph.go.th";
+  readOnlyEnforced: true;
+  redirectsDisabled: true;
+  totalLatencyMs: number;
+  subrequestCount: number;
+  steps: {
+    login: Gate0LoginDiagnostic;
+    assignments: Gate0AssignmentsDiagnostic;
+    singleProfile: Gate0SingleProfileDiagnostic;
+  };
+}

@@ -1,0 +1,8 @@
+dist/
+.wrangler/
+node_modules/
+coverage/
+package-lock.json
+design-system/
+docs/
+GLOSSARY.md
