@@ -245,7 +245,7 @@ function skippedSingleProfile(): Gate0SingleProfileDiagnostic {
 
 export async function runGate0EgressProbe(
   gateway: ThaiPhcGate0Gateway,
-  credentials: { username: string; password: string },
+  credentials: { username: string; password: string; clientId: string },
 ): Promise<Gate0ProbeReport> {
   const startedAt = Date.now();
   const executedAtUtc = new Date(startedAt).toISOString();
@@ -253,7 +253,11 @@ export async function runGate0EgressProbe(
 
   // Step 1: Login via JSON endpoint
   subrequestCount += 1;
-  const loginRaw = await gateway.loginJson(credentials.username, credentials.password);
+  const loginRaw = await gateway.loginJson(
+    credentials.username,
+    credentials.password,
+    credentials.clientId,
+  );
   const loginObj = loginRaw.ok ? unwrapDataObject(loginRaw.json) : null;
   const accessToken =
     loginObj && typeof loginObj.access_token === "string" && loginObj.access_token.trim().length > 0

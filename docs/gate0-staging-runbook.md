@@ -32,6 +32,7 @@ This runbook guides the `District Operator` / developer through executing **Gate
    npx wrangler secret put CF_ACCESS_AUD --env staging           # Application Audience (AUD) tag
    npx wrangler secret put THAIPHC_USERNAME --env staging
    npx wrangler secret put THAIPHC_PASSWORD --env staging
+   npx wrangler secret put THAIPHC_CLIENT_ID --env staging
    ```
 
 ## 2. Deploy Staging Worker

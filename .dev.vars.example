@@ -13,3 +13,4 @@ LOCAL_DEV_OPERATOR_EMAIL=officer.song@moph.go.th
 # ThaiPHC credentials (configure via `wrangler secret put` in staging/production; optional for local Gate 0 tests)
 # THAIPHC_USERNAME=
 # THAIPHC_PASSWORD=
+# THAIPHC_CLIENT_ID=

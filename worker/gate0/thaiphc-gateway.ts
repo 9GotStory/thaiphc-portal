@@ -89,21 +89,25 @@ async function executeUpstreamCall(
 }
 
 export interface ThaiPhcGate0Gateway {
-  loginJson: (username: string, password: string) => Promise<RawUpstreamCallResult>;
+  loginJson: (
+    username: string,
+    password: string,
+    clientId: string,
+  ) => Promise<RawUpstreamCallResult>;
   fetchAssignmentsPage1: (accessToken: string) => Promise<RawUpstreamCallResult>;
   fetchSingleProfile: (accessToken: string, osmId: string) => Promise<RawUpstreamCallResult>;
 }
 
 export function createThaiPhcGate0Gateway(fetchImpl: typeof fetch = fetch): ThaiPhcGate0Gateway {
   return {
-    loginJson(username, password) {
+    loginJson(username, password, clientId) {
       return executeUpstreamCall(fetchImpl, "/api/v1/auth/login/json", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Accept: "application/json",
         },
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify({ username, password, client_id: clientId }),
       });
     },
 

@@ -9,11 +9,13 @@ interface CapturedFetchCall {
   method: string;
   redirect: string | undefined;
   authorization: string | null;
+  body: string | null;
 }
 
 const SENSITIVE_SENTINELS = [
   "secret-operator-user",
   "super-secret-thaiphc-pass",
+  "secret-thaiphc-client-id",
   "eyJhbGciOiJSUzI1NiJ9.fake-access-token",
   "fake-refresh-token-xyz",
   "1540600123456",
@@ -34,6 +36,7 @@ function createHappyThaiPhcFetch(captured: CapturedFetchCall[]): typeof fetch {
       method: init?.method ?? "GET",
       redirect: init?.redirect,
       authorization: headers.get("Authorization"),
+      body: typeof init?.body === "string" ? init.body : null,
     });
 
     if (url === "https://api-thaiphc.hss.moph.go.th/api/v1/auth/login/json") {
@@ -134,6 +137,7 @@ describe("Seam 1 — Staging-Only Read-Only Gate 0 Egress Probe (POST /api/gate0
       CF_ACCESS_AUD: "staging-aud-5406",
       THAIPHC_USERNAME: "secret-operator-user",
       THAIPHC_PASSWORD: "super-secret-thaiphc-pass",
+      THAIPHC_CLIENT_ID: "secret-thaiphc-client-id",
       ...overrides,
     };
   }
@@ -243,6 +247,11 @@ describe("Seam 1 — Staging-Only Read-Only Gate 0 Egress Probe (POST /api/gate0
     expect(captured[0]?.method).toBe("POST");
     expect(captured[0]?.url).toBe("https://api-thaiphc.hss.moph.go.th/api/v1/auth/login/json");
     expect(captured[0]?.redirect).toBe("manual");
+    expect(JSON.parse(captured[0]?.body ?? "{}")).toEqual({
+      username: "secret-operator-user",
+      password: "super-secret-thaiphc-pass",
+      client_id: "secret-thaiphc-client-id",
+    });
 
     expect(captured[1]?.method).toBe("GET");
     expect(captured[1]?.url).toContain(

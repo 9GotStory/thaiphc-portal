@@ -48,17 +48,18 @@ export function createApp(deps?: AppDependencies): Hono<AppBindings> {
 
     const username = c.env.THAIPHC_USERNAME?.trim() ?? "";
     const password = c.env.THAIPHC_PASSWORD?.trim() ?? "";
-    if (!username || !password) {
+    const clientId = c.env.THAIPHC_CLIENT_ID?.trim() ?? "";
+    if (!username || !password || !clientId) {
       return jsonApiError(
         c,
         503,
         "UPSTREAM_CREDENTIALS_NOT_CONFIGURED",
-        "ThaiPHC Worker Secrets are not configured for this environment.",
+        "ThaiPHC Worker Secrets (username, password, client_id) are not configured for this environment.",
       );
     }
 
     const operator = c.get("operator");
-    const report = await runGate0EgressProbe(thaiPhcGateway, { username, password });
+    const report = await runGate0EgressProbe(thaiPhcGateway, { username, password, clientId });
 
     await writeAuditLog(c.env.DB, {
       actorEmail: operator.email,

@@ -12,6 +12,7 @@ export interface WorkerEnv {
   LOCAL_DEV_OPERATOR_EMAIL?: string;
   THAIPHC_USERNAME?: string;
   THAIPHC_PASSWORD?: string;
+  THAIPHC_CLIENT_ID?: string;
 }
 
 export interface AuthenticatedOperator {
