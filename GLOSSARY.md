@@ -1,0 +1,67 @@
+# ThaiPHC D1 Portal
+
+Domain language for the Song district (`54 / 5406`) Village Health Volunteer (อสม.) data quality audit portal backed by authorized ThaiPHC Volunteer Profiles.
+
+## Language
+
+### Scope & Entities
+
+**ThaiPHC**:
+The authoritative Thai Primary Health Care information system for Village Health Volunteers (อสม.) and local health facilities, serving as the sole upstream source of truth.
+_Avoid_: Source portal, upstream database, MOPH scraper
+
+**Geographic Scope (`54 / 5406`)**:
+The fixed administrative boundary covered by the portal: Phrae province (`54`) and Song district (`5406`), encompassing 8 subdistricts (`540601`–`540608`) and 85 villages.
+_Avoid_: Area filter, region config
+
+**Volunteer Profile**:
+The complete six-section personal record of an active approved Village Health Volunteer (อสม.), covering general identity and locality, family (spouse and children), official positions, special skills, club positions, training and e-learning history, and allowance eligibility.
+_Avoid_: OSM detail, volunteer dump, full row
+
+**Profile Lookup**:
+One of the eleven reference catalogs (geographic areas, health services, prefixes, occupations, education levels, banks, official positions, special skills, club positions, and training courses) used to interpret coded values inside a Volunteer Profile.
+_Avoid_: Dropdown list, master table, static list
+
+**District Operator**:
+An authorized Song district public health officer (เจ้าหน้าที่ สสอ.) with full, equal permissions to inspect Volunteer Profiles, trigger Manual Sync runs, record Tracking Notes, and generate exports.
+_Avoid_: Admin user, staff account, viewer
+
+### Synchronization
+
+**Manual Sync**:
+An operator-initiated, read-only synchronization cycle that retrieves current Volunteer Profiles and Profile Lookups from ThaiPHC into the portal without ever modifying upstream ThaiPHC records.
+_Avoid_: Scheduled job, automated sync, bulk import
+
+**Sync Mode**:
+The scope selector for a Manual Sync run: `Incremental Sync` (new, unsynced, or changed Volunteer Profiles), `Subdistrict Refresh` (forced reload of one subdistrict), or `Full Refresh` (forced reload of all active approved volunteers in the district).
+_Avoid_: Sync type, crawl mode
+
+**Sync Queue**:
+The ordered per-volunteer work list belonging to a Manual Sync run, enabling resumable retrieval and targeted retry of individual volunteer fetch failures.
+_Avoid_: Job list, task table, batch buffer
+
+**Missing in Source**:
+The preserved state of a previously synchronized Volunteer Profile that no longer appears in the active approved ThaiPHC population; surfaced for operator review and never deleted automatically.
+_Avoid_: Deleted volunteer, orphaned row, stale record
+
+### Data Quality & Export
+
+**Quality Rule**:
+A formal completeness, format, or cross-section consistency requirement evaluated against a Volunteer Profile, classified as either `Critical` (missing, placeholder, or malformed required core or allowance-bank data) or `Warning` (cross-section inconsistency or missing training history).
+_Avoid_: Validation error, lint rule, data check
+
+**Quality Defect**:
+A specific violation of a Quality Rule detected on a Volunteer Profile, automatically resolved when a subsequent Manual Sync confirms the upstream ThaiPHC record has been corrected.
+_Avoid_: Bad row, broken record, data bug
+
+**Tracking Note**:
+An internal follow-up annotation recorded by a District Operator against a Volunteer Profile to coordinate corrections with local health facilities (รพ.สต.); stored solely within the portal and never pushed back to ThaiPHC.
+_Avoid_: Comment, ticket note, remark field
+
+**Safe Handoff Export**:
+A privacy-reduced workbook generated for subdistrict health facilities (รพ.สต.) that masks citizen IDs, omits bank and family details, and lists each volunteer's open Quality Defects for upstream correction in ThaiPHC.
+_Avoid_: Masked sheet, public export, sanitized dump
+
+**Full Audit Export**:
+An unmasked workbook generated strictly for District Operators containing complete Volunteer Profile fields across all six sections.
+_Avoid_: Raw export, admin dump, full backup
