@@ -80,7 +80,10 @@ function inspectProfileSchema(profile: JsonRecord): Gate0ProfileSchemaChecks {
     hasClubPositionsField: "club_positions" in profile || "clubPositions" in profile,
     hasTrainingsField: "trainings" in profile,
     hasElearningField:
-      "elearning" in profile || "elearning_courses" in profile || "elearningCourses" in profile,
+      "elearning" in profile ||
+      "elearning_courses" in profile ||
+      "elearningCourses" in profile ||
+      "elearning_trainings" in profile,
     unexpectedTopLevelKeys,
   };
 }

@@ -1208,4 +1208,124 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     const conflictBody = (await conflictRes.json()) as { error: { code: string } };
     expect(conflictBody.error.code).toBe("SYNC_ALREADY_RUNNING");
   });
+
+  it("recognizes all 22 live-observed ThaiPHC top-level fields (flat actor metadata, inline *_name_th labels, and elearning_trainings) with zero unexpected_fields drift", async () => {
+    const volunteers = makeVolunteerFixtures(1);
+    volunteers[0]!.detailOverrides = {
+      // Remove synthetic drift key and nested elearning/actor objects from default fixture
+      upstream_drift_beta_flag: undefined,
+      elearning: undefined,
+      created_by: "user-c1",
+      created_by_name: "จนท. สร้าง",
+      created_by_position_name: "นักวิชาการสาธารณสุข",
+      created_by_scope_label: "สสอ.สอง",
+      created_by_scope_level: "district",
+      updated_by: "user-u1",
+      updated_by_name: "จนท. แก้ไข",
+      updated_by_position_name: "เจ้าพนักงานสาธารณสุข",
+      updated_by_scope_label: "รพ.สต.บ้านหนุน",
+      updated_by_scope_level: "subdistrict",
+      approved_by: undefined,
+      approval_by: "user-a1",
+      approval_by_name: "ผอ. อนุมัติ",
+      approval_by_position_name: "สาธารณสุขอำเภอ",
+      approval_by_scope_label: "สสอ.สอง",
+      approval_by_scope_level: "district",
+      prefix_name_th: "นาย",
+      occupation_name_th: "เกษตรกร",
+      education_name_th: "มัธยมศึกษาตอนปลาย",
+      bank_name_th: "ธนาคารเพื่อการเกษตรและสหกรณ์การเกษตร",
+      health_service_name_th: "รพ.สต.บ้านหนุน",
+      province_name_th: "แพร่",
+      district_name_th: "สอง",
+      subdistrict_name_th: "บ้านหนุน",
+      elearning_trainings: {
+        total_completed: 2,
+        courses: [
+          {
+            course_key: "el-live-01",
+            label: "หลักสูตร อสม. ออนไลน์",
+            completed: true,
+            completed_lessons: 4,
+            total_lessons: 4,
+          },
+        ],
+      },
+    };
+
+    // Strip keys set to undefined to mirror JSON serialization
+    const baseFetch = createFakeThaiPhcServer(volunteers).fetchImpl;
+    const app = createApp({
+      verifyAccessJwt: acceptOperatorJwt,
+      thaiPhcFetch: baseFetch,
+    });
+
+    const planRes = await app.fetch(
+      new Request("https://portal.example/api/sync/plan", {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    const { run } = (await planRes.json()) as { run: { runId: string } };
+
+    const stepRes = await app.fetch(
+      new Request(`https://portal.example/api/sync/${run.runId}/step`, {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    expect(stepRes.status).toBe(200);
+    const step = (await stepRes.json()) as { run: { unexpectedFields: string[] } };
+    expect(step.run.unexpectedFields).toEqual([]);
+
+    const profileRow = await d1.db
+      .prepare(
+        `SELECT created_by_json, updated_by_json, approved_by_json, elearning_meta_json, unexpected_fields_json
+         FROM osm_profiles WHERE osm_id = ?`,
+      )
+      .bind("osm-5406-001")
+      .first<{
+        created_by_json: string;
+        updated_by_json: string;
+        approved_by_json: string;
+        elearning_meta_json: string;
+        unexpected_fields_json: string;
+      }>();
+
+    expect(JSON.parse(profileRow?.unexpected_fields_json ?? "null")).toEqual([]);
+    expect(JSON.parse(profileRow?.created_by_json ?? "{}")).toEqual({
+      id: "user-c1",
+      name: "จนท. สร้าง",
+      position_name: "นักวิชาการสาธารณสุข",
+      scope_label: "สสอ.สอง",
+      scope_level: "district",
+    });
+    expect(JSON.parse(profileRow?.updated_by_json ?? "{}")).toEqual({
+      id: "user-u1",
+      name: "จนท. แก้ไข",
+      position_name: "เจ้าพนักงานสาธารณสุข",
+      scope_label: "รพ.สต.บ้านหนุน",
+      scope_level: "subdistrict",
+    });
+    expect(JSON.parse(profileRow?.approved_by_json ?? "{}")).toEqual({
+      id: "user-a1",
+      name: "ผอ. อนุมัติ",
+      position_name: "สาธารณสุขอำเภอ",
+      scope_label: "สสอ.สอง",
+      scope_level: "district",
+    });
+    expect(JSON.parse(profileRow?.elearning_meta_json ?? "{}")).toEqual({ total_completed: 2 });
+
+    const courseRow = await d1.db
+      .prepare("SELECT course_key, label, completed FROM osm_elearning_courses WHERE osm_id = ?")
+      .bind("osm-5406-001")
+      .first<{ course_key: string; label: string; completed: number }>();
+    expect(courseRow).toEqual({
+      course_key: "el-live-01",
+      label: "หลักสูตร อสม. ออนไลน์",
+      completed: 1,
+    });
+  });
 });

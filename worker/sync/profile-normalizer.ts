@@ -12,6 +12,7 @@ export const KNOWN_PROFILE_TOP_LEVEL_KEYS = new Set<string>([
   "prefix_id",
   "prefixId",
   "prefix",
+  "prefix_name_th",
   "first_name",
   "firstName",
   "last_name",
@@ -35,14 +36,18 @@ export const KNOWN_PROFILE_TOP_LEVEL_KEYS = new Set<string>([
   "numberOfChildren",
   "occupation_id",
   "occupationId",
+  "occupation_name_th",
   "education_id",
   "educationId",
+  "education_name_th",
   "blood_type",
   "bloodType",
   "health_service_id",
   "healthServiceId",
+  "health_service_name_th",
   "bank_id",
   "bankId",
+  "bank_name_th",
   "bank_account_number",
   "bankAccountNumber",
   "volunteer_status",
@@ -67,14 +72,17 @@ export const KNOWN_PROFILE_TOP_LEVEL_KEYS = new Set<string>([
   "provinceId",
   "province_code",
   "provinceCode",
+  "province_name_th",
   "district_id",
   "districtId",
   "district_code",
   "districtCode",
+  "district_name_th",
   "subdistrict_id",
   "subdistrictId",
   "subdistrict_code",
   "subdistrictCode",
+  "subdistrict_name_th",
   "postal_code",
   "postalCode",
   "is_active",
@@ -96,8 +104,21 @@ export const KNOWN_PROFILE_TOP_LEVEL_KEYS = new Set<string>([
   "approvalDate",
   "created_by",
   "createdBy",
+  "created_by_name",
+  "created_by_position_name",
+  "created_by_scope_label",
+  "created_by_scope_level",
   "updated_by",
   "updatedBy",
+  "updated_by_name",
+  "updated_by_position_name",
+  "updated_by_scope_label",
+  "updated_by_scope_level",
+  "approval_by",
+  "approval_by_name",
+  "approval_by_position_name",
+  "approval_by_scope_label",
+  "approval_by_scope_level",
   "approved_by",
   "approvedBy",
   "spouse",
@@ -112,6 +133,7 @@ export const KNOWN_PROFILE_TOP_LEVEL_KEYS = new Set<string>([
   "elearning",
   "elearning_courses",
   "elearningCourses",
+  "elearning_trainings",
 ]);
 
 function isRecord(value: unknown): value is JsonRecord {
@@ -677,11 +699,43 @@ function readRecordArray(record: JsonRecord, keys: readonly string[]): JsonRecor
   return [];
 }
 
+function extractActorMetadataJson(
+  record: JsonRecord,
+  baseKeys: readonly string[],
+  flatPrefix: "created_by" | "updated_by" | "approval_by",
+): string | null {
+  for (const key of baseKeys) {
+    const val = record[key];
+    if (isRecord(val)) {
+      return JSON.stringify(val);
+    }
+  }
+
+  const id = readText(record, baseKeys);
+  const name = readText(record, [`${flatPrefix}_name`]);
+  const positionName = readText(record, [`${flatPrefix}_position_name`]);
+  const scopeLabel = readText(record, [`${flatPrefix}_scope_label`]);
+  const scopeLevel = readText(record, [`${flatPrefix}_scope_level`]);
+
+  const actor: JsonRecord = {};
+  if (id !== null) actor.id = id;
+  if (name !== null) actor.name = name;
+  if (positionName !== null) actor.position_name = positionName;
+  if (scopeLabel !== null) actor.scope_label = scopeLabel;
+  if (scopeLevel !== null) actor.scope_level = scopeLevel;
+
+  if (Object.keys(actor).length > 0) {
+    return JSON.stringify(actor);
+  }
+
+  return readJsonOrNull(record, baseKeys);
+}
+
 function extractElearning(record: JsonRecord): {
   metaJson: string | null;
   courses: NormalizedElearningCourse[];
 } {
-  const rawElearning = record.elearning;
+  const rawElearning = record.elearning ?? record.elearning_trainings;
   let rawCourses: JsonRecord[] = [];
   let metaJson: string | null = null;
 
@@ -703,7 +757,11 @@ function extractElearning(record: JsonRecord): {
   }
 
   if (rawCourses.length === 0) {
-    rawCourses = readRecordArray(record, ["elearning_courses", "elearningCourses"]);
+    rawCourses = readRecordArray(record, [
+      "elearning_courses",
+      "elearningCourses",
+      "elearning_trainings",
+    ]);
   }
 
   const seenKeys = new Set<string>();
@@ -879,9 +937,13 @@ export function normalizeVolunteerProfile(
       sourceCreatedAt: readText(record, ["created_at", "createdAt"]),
       sourceUpdatedAt: assignmentUpdatedAt ?? detailUpdatedAt,
       approvalDate: readText(record, ["approval_date", "approvalDate"]),
-      createdByJson: readJsonOrNull(record, ["created_by", "createdBy"]),
-      updatedByJson: readJsonOrNull(record, ["updated_by", "updatedBy"]),
-      approvedByJson: readJsonOrNull(record, ["approved_by", "approvedBy"]),
+      createdByJson: extractActorMetadataJson(record, ["created_by", "createdBy"], "created_by"),
+      updatedByJson: extractActorMetadataJson(record, ["updated_by", "updatedBy"], "updated_by"),
+      approvedByJson: extractActorMetadataJson(
+        record,
+        ["approval_by", "approved_by", "approvedBy"],
+        "approval_by",
+      ),
       elearningMetaJson,
       unexpectedFields,
       spouse,
