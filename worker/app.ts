@@ -1,5 +1,10 @@
 import { Hono } from "hono";
-import { SONG_GEOGRAPHIC_SCOPE, type OperatorSessionResponse } from "../shared/contracts.ts";
+import {
+  SONG_GEOGRAPHIC_SCOPE,
+  type OperatorSessionResponse,
+  type PlanSyncRequest,
+  type SyncRunsResponse,
+} from "../shared/contracts.ts";
 import { writeAuditLog } from "./audit/audit-log.ts";
 import { createJoseAccessJwtVerifier, type AccessJwtVerifier } from "./auth/access-jwt.ts";
 import { createAccessAuthMiddleware } from "./auth/middleware.ts";
@@ -7,16 +12,27 @@ import { isGate0ProbeEnabled, resolveAppEnvironment, type AppBindings } from "./
 import { runGate0EgressProbe } from "./gate0/probe.ts";
 import { createThaiPhcGate0Gateway } from "./gate0/thaiphc-gateway.ts";
 import { jsonApiError } from "./http/errors.ts";
+import {
+  getActiveSyncRun,
+  listSyncRuns,
+  planManualSync,
+  stepManualSync,
+  SyncEngineError,
+} from "./sync/sync-engine.ts";
+import { createThaiPhcSyncGateway } from "./sync/thaiphc-sync-gateway.ts";
 
 export interface AppDependencies {
   verifyAccessJwt?: AccessJwtVerifier;
   thaiPhcFetch?: typeof fetch;
+  now?: () => number;
 }
 
 export function createApp(deps?: AppDependencies): Hono<AppBindings> {
   const app = new Hono<AppBindings>();
   const verifyAccessJwt = deps?.verifyAccessJwt ?? createJoseAccessJwtVerifier();
-  const thaiPhcGateway = createThaiPhcGate0Gateway(deps?.thaiPhcFetch);
+  const thaiPhcGate0Gateway = createThaiPhcGate0Gateway(deps?.thaiPhcFetch);
+  const thaiPhcSyncGateway = createThaiPhcSyncGateway(deps?.thaiPhcFetch);
+  const nowFn = deps?.now ?? Date.now;
 
   app.use("/api/*", createAccessAuthMiddleware(verifyAccessJwt));
 
@@ -59,7 +75,7 @@ export function createApp(deps?: AppDependencies): Hono<AppBindings> {
     }
 
     const operator = c.get("operator");
-    const report = await runGate0EgressProbe(thaiPhcGateway, { username, password, clientId });
+    const report = await runGate0EgressProbe(thaiPhcGate0Gateway, { username, password, clientId });
 
     await writeAuditLog(c.env.DB, {
       actorEmail: operator.email,
@@ -78,6 +94,90 @@ export function createApp(deps?: AppDependencies): Hono<AppBindings> {
     });
 
     return c.json(report, 200);
+  });
+
+  app.get("/api/sync/runs", async (c) => {
+    const runs = await listSyncRuns(c.env.DB);
+    const payload: SyncRunsResponse = { runs };
+    return c.json(payload, 200);
+  });
+
+  app.get("/api/sync/active", async (c) => {
+    const active = await getActiveSyncRun(c.env.DB, nowFn);
+    return c.json(active, 200);
+  });
+
+  app.post("/api/sync/plan", async (c) => {
+    let body: PlanSyncRequest = {};
+    const rawBody = await c.req.text();
+    if (rawBody.trim().length > 0) {
+      try {
+        const parsed: unknown = JSON.parse(rawBody);
+        if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+          return jsonApiError(
+            c,
+            400,
+            "INVALID_SYNC_REQUEST",
+            "Request body must be a JSON object.",
+          );
+        }
+        body = parsed as PlanSyncRequest;
+      } catch {
+        return jsonApiError(c, 400, "INVALID_SYNC_REQUEST", "Request body contains invalid JSON.");
+      }
+    }
+
+    const operator = c.get("operator");
+    try {
+      const result = await planManualSync(
+        c.env.DB,
+        thaiPhcSyncGateway,
+        c.env,
+        operator.email,
+        body,
+        nowFn,
+      );
+      return c.json(result, 200);
+    } catch (error) {
+      if (error instanceof SyncEngineError) {
+        if (error.activeRun) {
+          return c.json(
+            {
+              error: { code: error.code, message: error.message },
+              activeRun: error.activeRun,
+            },
+            error.status,
+          );
+        }
+        return jsonApiError(c, error.status, error.code, error.message);
+      }
+      throw error;
+    }
+  });
+
+  app.post("/api/sync/:runId/step", async (c) => {
+    const runId = c.req.param("runId").trim();
+    if (!runId) {
+      return jsonApiError(c, 400, "INVALID_RUN_ID", "Run ID is required.");
+    }
+
+    const operator = c.get("operator");
+    try {
+      const result = await stepManualSync(
+        c.env.DB,
+        thaiPhcSyncGateway,
+        c.env,
+        operator.email,
+        runId,
+        nowFn,
+      );
+      return c.json(result, 200);
+    } catch (error) {
+      if (error instanceof SyncEngineError) {
+        return jsonApiError(c, error.status, error.code, error.message);
+      }
+      throw error;
+    }
   });
 
   app.all("/api/*", (c) => jsonApiError(c, 404, "NOT_FOUND", "API route not found."));

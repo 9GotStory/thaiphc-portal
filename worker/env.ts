@@ -13,6 +13,7 @@ export interface WorkerEnv {
   THAIPHC_USERNAME?: string;
   THAIPHC_PASSWORD?: string;
   THAIPHC_CLIENT_ID?: string;
+  SYNC_SESSION_ENC_KEY?: string;
 }
 
 export interface AuthenticatedOperator {

@@ -1,0 +1,1132 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createApp } from "../../worker/app.ts";
+import type { WorkerEnv } from "../../worker/env.ts";
+import { createLocalD1Harness, type LocalD1Harness } from "./helpers/test-d1.ts";
+
+interface FakeVolunteerFixture {
+  id: string;
+  osmCode: string;
+  citizenId: string;
+  firstName: string;
+  lastName: string;
+  subdistrictCode: string;
+  villageNo: string;
+  updatedAt: string;
+  provinceCode?: string;
+  districtCode?: string;
+  detailOverrides?: Record<string, unknown>;
+}
+
+const LOOKUP_PATHS = [
+  "/api/v1/lookups/subdistricts",
+  "/api/v1/lookups/villages",
+  "/api/v1/lookups/health-services",
+  "/api/v1/lookups/prefixes",
+  "/api/v1/lookups/occupations",
+  "/api/v1/lookups/education-levels",
+  "/api/v1/lookups/banks",
+  "/api/v1/lookups/official-positions",
+  "/api/v1/lookups/special-skills",
+  "/api/v1/lookups/club-positions",
+  "/api/v1/lookups/training-courses",
+] as const;
+
+const TEST_SYNC_ENC_KEY = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
+
+function makeVolunteerFixtures(count: number): FakeVolunteerFixture[] {
+  return Array.from({ length: count }, (_, index) => {
+    const seq = String(index + 1).padStart(3, "0");
+    return {
+      id: `osm-5406-${seq}`,
+      osmCode: `0054060000${seq}`,
+      citizenId: `0540600000${seq}`,
+      firstName: `อาสา${seq}`,
+      lastName: `อำเภอสอง`,
+      subdistrictCode: index % 2 === 0 ? "540601" : "540602",
+      villageNo: `0${(index % 9) + 1}`,
+      updatedAt: "2026-10-12T13:07:33.000Z",
+    };
+  });
+}
+
+function buildDetailPayload(fixture: FakeVolunteerFixture): Record<string, unknown> {
+  const isFirst = fixture.id === "osm-5406-001";
+  const base: Record<string, unknown> = {
+    id: fixture.id,
+    osm_code: fixture.osmCode,
+    citizen_id: fixture.citizenId,
+    prefix_id: "01",
+    first_name: fixture.firstName,
+    last_name: fixture.lastName,
+    full_name: `นาย${fixture.firstName} ${fixture.lastName}`,
+    phone: "0891234567",
+    email: null,
+    profile_image: null,
+    gender: "male",
+    osm_year: "2560",
+    osm_registered_date: "2017-01-15",
+    // Observed alias: camelCase birthDate
+    birthDate: "1980-05-20",
+    marital_status: isFirst ? "married" : "single",
+    number_of_children: isFirst ? 1 : 0,
+    occupation_id: "occ-01",
+    education_id: "edu-01",
+    blood_type: "O",
+    health_service_id: "GA0006419",
+    bank_id: "006",
+    bank_account_number: "0123456789",
+    volunteer_status: "already_volunteer",
+    is_smartphone_owner: true,
+    address_number: "001/2",
+    // Observed aliases: soi and road
+    soi: "ซอย 01",
+    road: "ถนนยันตรกิจโกศล",
+    village_no: fixture.villageNo,
+    village_name: "บ้านหนุน",
+    village_code: "540601001",
+    province_id: fixture.provinceCode ?? "54",
+    district_id: fixture.districtCode ?? "5406",
+    subdistrict_id: fixture.subdistrictCode,
+    postal_code: "05412",
+    is_active: true,
+    approval_status: "approved",
+    osm_status: "",
+    // Observed alias: showbody
+    showbody: "1",
+    new_registration_allowance_status: "eligible",
+    created_at: "2025-11-10T05:36:01.000Z",
+    updated_at: fixture.updatedAt,
+    approval_date: "2025-11-12T00:00:00.000Z",
+    created_by: { id: "u-1", name: "เจ้าหน้าที่" },
+    updated_by: { id: "u-1", name: "เจ้าหน้าที่" },
+    approved_by: { id: "u-2", name: "ผู้อนุมัติ" },
+    spouse: isFirst
+      ? {
+          citizen_id: "0123456789012",
+          prefix_id: "02",
+          first_name: "สมหญิง",
+          last_name: "อำเภอสอง",
+          phone: "0812345678",
+          gender: "female",
+          birth_date: "1982-08-10",
+          occupation_id: "occ-01",
+          education_id: "edu-01",
+          blood_type: "A",
+          is_same_address: true,
+          address_number: "001/2",
+          alley: "ซอย 01",
+          street: "ถนนยันตรกิจโกศล",
+          village_no: "01",
+          village_name: "บ้านหนุน",
+          province_id: "54",
+          district_id: "5406",
+          subdistrict_id: "540601",
+          postal_code: "05412",
+        }
+      : null,
+    // Observed alias: children: null when empty
+    children: isFirst
+      ? [
+          {
+            order_of_children: 1,
+            citizen_id: "0987654321012",
+            prefix_id: "03",
+            first_name: "เด็กชายหนึ่ง",
+            last_name: "อำเภอสอง",
+            phone: "0823456789",
+            gender: "male",
+            birth_date: "2010-03-01",
+            occupation_id: "occ-02",
+            education_id: "edu-02",
+            blood_type: "O",
+            is_same_address: true,
+            address_number: "001/2",
+            alley: "ซอย 01",
+            street: "ถนนยันตรกิจโกศล",
+            village_no: "01",
+            village_name: "บ้านหนุน",
+            province_id: "54",
+            district_id: "5406",
+            subdistrict_id: "540601",
+            postal_code: "05412",
+          },
+        ]
+      : null,
+    official_positions: isFirst
+      ? [
+          {
+            position_id: "pos-01",
+            custom_title: null,
+            record_id: "rec-pos-1",
+            name_th: "ประธาน อสม. หมู่บ้าน",
+            legacy_code: "001",
+          },
+        ]
+      : [],
+    special_skills: isFirst ? [{ skill_id: "skill-01", custom_skill: "ดูแลผู้สูงอายุ" }] : [],
+    club_positions: isFirst
+      ? [
+          {
+            club_position_id: "club-01",
+            appointed_level: "district",
+            term_start_year: "2566",
+            term_end_year: "2570",
+            appointed_date: "2023-06-01",
+            image_path: "/img/club-1.jpg",
+            certificate_path: "/cert/club-1.pdf",
+          },
+        ]
+      : [],
+    trainings: isFirst
+      ? [
+          {
+            record_id: "trn-rec-1",
+            course_id: "course-01",
+            course_name_th: "หลักสูตร อสม. มาตรฐาน",
+            legacy_code: "010",
+            trained_year: "2567",
+            topic: "การคัดกรองโรคเรื้อรัง",
+            channel: "onsite",
+            elearning_course_key: null,
+          },
+        ]
+      : [],
+    elearning: isFirst
+      ? {
+          total_completed: 1,
+          courses: [
+            {
+              course_key: "el-ncd-01",
+              label: "การดูแลผู้ป่วย NCD",
+              note: "ผ่านเกณฑ์",
+              selectable_until: "2027-12-31",
+              curriculum_id: "curr-01",
+              completed: true,
+              completed_at: "2026-02-01T10:00:00Z",
+              completed_lessons: 5,
+              total_lessons: 5,
+            },
+          ],
+        }
+      : { courses: [] },
+    ...(isFirst ? { upstream_drift_beta_flag: "v2" } : {}),
+  };
+
+  return { ...base, ...fixture.detailOverrides };
+}
+
+function createFakeThaiPhcServer(volunteers: FakeVolunteerFixture[]) {
+  const calls: Array<{ method: string; url: string; authorization: string | null }> = [];
+  const volunteerMap = new Map(volunteers.map((v) => [v.id, v]));
+
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const url =
+      typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    const method = init?.method ?? "GET";
+    const headers = new Headers(init?.headers);
+    calls.push({ method, url, authorization: headers.get("Authorization") });
+
+    const parsed = new URL(url);
+
+    if (parsed.pathname === "/api/v1/auth/login/json" && method === "POST") {
+      return Response.json({
+        access_token: "fake-access-token-initial",
+        refresh_token: "fake-refresh-token-initial",
+        expires_in: 600,
+      });
+    }
+
+    if (parsed.pathname === "/api/v1/lookups/subdistricts") {
+      return Response.json({
+        items: [
+          {
+            code: "540601",
+            id: "540601",
+            name_th: "บ้านหนุน",
+            name_en: "Ban Nun",
+            postal_code: "54120",
+            label: "บ้านหนุน / Ban Nun",
+            district_code: "5406",
+            district_name_th: "สอง",
+            district_name_en: "Song",
+            province_code: "54",
+            province_name_th: "แพร่",
+            province_name_en: "Phrae",
+          },
+          {
+            code: "540602",
+            id: "540602",
+            name_th: "บ้านกลาง",
+            name_en: "Ban Klang",
+            postal_code: "54120",
+            label: "บ้านกลาง / Ban Klang",
+            district_code: "5406",
+            district_name_th: "สอง",
+            district_name_en: "Song",
+            province_code: "54",
+            province_name_th: "แพร่",
+            province_name_en: "Phrae",
+          },
+        ],
+      });
+    }
+
+    if (parsed.pathname === "/api/v1/lookups/villages") {
+      return Response.json({
+        items: [
+          {
+            code: "540601001",
+            village_code_8digit: "54060101",
+            id: "540601001",
+            name_th: "หนุนเหนือ",
+            name_en: null,
+            village_no: 1,
+            metro_status: null,
+            label: "หนุนเหนือ",
+            subdistrict_code: "540601",
+            subdistrict_name_th: "บ้านหนุน",
+            subdistrict_name_en: "Ban Nun",
+            district_code: "5406",
+            district_name_th: "สอง",
+            district_name_en: "Song",
+            province_code: "54",
+            province_name_th: "แพร่",
+            province_name_en: "Phrae",
+            health_service_code: "GA0006419",
+            health_service_name_th: "รพ.สต.บ้านหนุน",
+            health_service_name_en: null,
+          },
+        ],
+      });
+    }
+
+    if (parsed.pathname === "/api/v1/lookups/health-services") {
+      return Response.json({
+        items: [
+          {
+            health_service_code: "GA0006419",
+            health_service_name_th: "รพ.สต.บ้านหนุน",
+            health_service_name_en: null,
+            legacy_5digit_code: "06419",
+            legacy_9digit_code: "000641900",
+            village_no: "01",
+            subdistrict: { subdistrict_code: "540601", subdistrict_name_th: "บ้านหนุน" },
+            district: { district_code: "5406" },
+            province: { province_code: "54" },
+            health_service_type: { id: "type-1", name_th: "รพ.สต." },
+            service_areas: [{ subdistrict_code: "540601", village_nos: ["01"], is_primary: true }],
+          },
+        ],
+      });
+    }
+
+    if (LOOKUP_PATHS.includes(parsed.pathname as (typeof LOOKUP_PATHS)[number])) {
+      const slug = parsed.pathname.split("/").pop() ?? "lookup";
+      return Response.json({
+        items: [
+          {
+            id: `${slug}-01`,
+            code: `${slug}-01`,
+            name_th: `รายการ ${slug} 01`,
+            name_en: `${slug} 01`,
+            label: `รายการ ${slug} 01`,
+          },
+        ],
+      });
+    }
+
+    if (parsed.pathname === "/api/v1/dashboard/assignments") {
+      const page = Number(parsed.searchParams.get("page") ?? "1");
+      const pageSize = Number(parsed.searchParams.get("pageSize") ?? "1000");
+      const start = (page - 1) * pageSize;
+      const slice = volunteers.slice(start, start + pageSize);
+      return Response.json({
+        items: slice.map((v) => ({
+          id: v.id,
+          osmCode: v.osmCode,
+          citizenId: v.citizenId,
+          firstName: v.firstName,
+          lastName: v.lastName,
+          provinceCode: v.provinceCode ?? "54",
+          districtCode: v.districtCode ?? "5406",
+          subdistrictCode: v.subdistrictCode,
+          villageNo: v.villageNo,
+          updatedAt: v.updatedAt,
+        })),
+        pagination: {
+          page,
+          limit: pageSize,
+          total: volunteers.length,
+          pages: Math.max(1, Math.ceil(volunteers.length / pageSize)),
+        },
+      });
+    }
+
+    if (parsed.pathname.startsWith("/api/v1/osm/")) {
+      const osmId = decodeURIComponent(parsed.pathname.slice("/api/v1/osm/".length));
+      const fixture = volunteerMap.get(osmId);
+      if (!fixture) {
+        return new Response("Not Found", { status: 404 });
+      }
+      return Response.json(buildDetailPayload(fixture));
+    }
+
+    return new Response(`Unexpected URL: ${url}`, { status: 404 });
+  };
+
+  return { fetchImpl, calls };
+}
+
+describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups & Sync Queue)", () => {
+  let d1: LocalD1Harness;
+
+  beforeEach(async () => {
+    d1 = await createLocalD1Harness();
+  });
+
+  afterEach(async () => {
+    await d1.dispose();
+  });
+
+  const acceptOperatorJwt = async () => ({
+    email: "operator.song@moph.go.th",
+    subject: "sub-op-1",
+  });
+
+  function makeEnv(overrides?: Partial<WorkerEnv>): WorkerEnv {
+    return {
+      DB: d1.db,
+      APP_ENV: "production",
+      CF_ACCESS_TEAM_DOMAIN: "https://song-district.cloudflareaccess.com",
+      CF_ACCESS_AUD: "prod-aud-5406",
+      THAIPHC_USERNAME: "secret-thaiphc-user",
+      THAIPHC_PASSWORD: "secret-thaiphc-password",
+      THAIPHC_CLIENT_ID: "secret-thaiphc-client",
+      SYNC_SESSION_ENC_KEY: TEST_SYNC_ENC_KEY,
+      ...overrides,
+    };
+  }
+
+  it("executes a full 2-phase Incremental Sync across >20 volunteers, persists all 11 lookups and 6-section profiles with leading zeros, encrypts/purges sync_sessions, logs audit_logs, and skips unchanged volunteers on the next incremental run", async () => {
+    const volunteers = makeVolunteerFixtures(23);
+    const fakeServer = createFakeThaiPhcServer(volunteers);
+    const app = createApp({
+      verifyAccessJwt: acceptOperatorJwt,
+      thaiPhcFetch: fakeServer.fetchImpl,
+    });
+
+    // Phase 1: Plan
+    const planResponse = await app.fetch(
+      new Request("https://portal.example/api/sync/plan", {
+        method: "POST",
+        headers: {
+          "Cf-Access-Jwt-Assertion": "valid-jwt",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ mode: "INCREMENTAL" }),
+      }),
+      makeEnv(),
+    );
+
+    expect(planResponse.status).toBe(200);
+    const planBody = (await planResponse.json()) as {
+      run: {
+        runId: string;
+        syncMode: string;
+        status: string;
+        totalQueued: number;
+        processedCount: number;
+        succeededCount: number;
+        failedCount: number;
+        missingInSourceCount: number;
+        remainingPending: number;
+      };
+      lookupsRefreshed: number;
+      done: boolean;
+    };
+
+    expect(planBody.run.syncMode).toBe("INCREMENTAL");
+    expect(planBody.run.status).toBe("RUNNING");
+    expect(planBody.run.totalQueued).toBe(23);
+    expect(planBody.run.remainingPending).toBe(23);
+    expect(planBody.lookupsRefreshed).toBe(11);
+    expect(planBody.done).toBe(false);
+
+    // Verify sync_sessions holds encrypted payload (never plaintext token)
+    const sessionRow = await d1.db
+      .prepare("SELECT encrypted_payload, iv_b64 FROM sync_sessions WHERE run_id = ?")
+      .bind(planBody.run.runId)
+      .first<{ encrypted_payload: string; iv_b64: string }>();
+    expect(sessionRow).not.toBeNull();
+    expect(sessionRow?.encrypted_payload).not.toContain("fake-access-token-initial");
+    expect(sessionRow?.encrypted_payload).not.toContain("fake-refresh-token-initial");
+
+    // Verify all 11 Profile Lookup tables were populated
+    const lookupTables = [
+      "lookup_subdistricts",
+      "lookup_villages",
+      "lookup_health_services",
+      "lookup_prefixes",
+      "lookup_occupations",
+      "lookup_education_levels",
+      "lookup_banks",
+      "lookup_official_positions",
+      "lookup_special_skills",
+      "lookup_club_positions",
+      "lookup_training_courses",
+    ];
+    for (const table of lookupTables) {
+      const countRow = await d1.db
+        .prepare(`SELECT COUNT(*) AS cnt FROM ${table}`)
+        .first<{ cnt: number }>();
+      expect(countRow?.cnt, `expected ${table} to have rows`).toBeGreaterThan(0);
+    }
+
+    // Phase 2: Step 1 (processes 20 of 23)
+    const step1Res = await app.fetch(
+      new Request(`https://portal.example/api/sync/${planBody.run.runId}/step`, {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    expect(step1Res.status).toBe(200);
+    const step1 = (await step1Res.json()) as {
+      batchProcessed: number;
+      batchSucceeded: number;
+      batchFailed: number;
+      remainingPending: number;
+      done: boolean;
+      run: { status: string; processedCount: number; succeededCount: number };
+    };
+    expect(step1.batchProcessed).toBe(20);
+    expect(step1.batchSucceeded).toBe(20);
+    expect(step1.batchFailed).toBe(0);
+    expect(step1.remainingPending).toBe(3);
+    expect(step1.done).toBe(false);
+    expect(step1.run.status).toBe("RUNNING");
+
+    // Phase 2: Step 2 (processes remaining 3 and completes run)
+    const step2Res = await app.fetch(
+      new Request(`https://portal.example/api/sync/${planBody.run.runId}/step`, {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    expect(step2Res.status).toBe(200);
+    const step2 = (await step2Res.json()) as {
+      batchProcessed: number;
+      batchSucceeded: number;
+      remainingPending: number;
+      done: boolean;
+      run: {
+        status: string;
+        processedCount: number;
+        succeededCount: number;
+        unexpectedFields: string[];
+      };
+    };
+    expect(step2.batchProcessed).toBe(3);
+    expect(step2.batchSucceeded).toBe(3);
+    expect(step2.remainingPending).toBe(0);
+    expect(step2.done).toBe(true);
+    expect(step2.run.status).toBe("COMPLETED");
+    expect(step2.run.processedCount).toBe(23);
+    expect(step2.run.succeededCount).toBe(23);
+    expect(step2.run.unexpectedFields).toContain("upstream_drift_beta_flag");
+
+    // Verify sync_sessions was purged on completion
+    const purgedSession = await d1.db
+      .prepare("SELECT run_id FROM sync_sessions WHERE run_id = ?")
+      .bind(planBody.run.runId)
+      .first();
+    expect(purgedSession).toBeNull();
+
+    // Verify leading-zero text preservation & alias normalization on osm-5406-001
+    const profile1 = await d1.db
+      .prepare(
+        `SELECT osm_code, citizen_id, phone, postal_code, bank_account_number, village_no,
+                birth_date, alley, street, osm_showbbody, unexpected_fields_json
+         FROM osm_profiles WHERE osm_id = ?`,
+      )
+      .bind("osm-5406-001")
+      .first<Record<string, string>>();
+    expect(profile1).toEqual({
+      osm_code: "0054060000001",
+      citizen_id: "0540600000001",
+      phone: "0891234567",
+      postal_code: "05412",
+      bank_account_number: "0123456789",
+      village_no: "01",
+      birth_date: "1980-05-20",
+      alley: "ซอย 01",
+      street: "ถนนยันตรกิจโกศล",
+      osm_showbbody: "1",
+      unexpected_fields_json: JSON.stringify(["upstream_drift_beta_flag"]),
+    });
+
+    // Verify all 7 child relational tables populated for osm-5406-001
+    for (const childTable of [
+      "osm_spouses",
+      "osm_children",
+      "osm_official_positions",
+      "osm_special_skills",
+      "osm_club_positions",
+      "osm_trainings",
+      "osm_elearning_courses",
+    ]) {
+      const row = await d1.db
+        .prepare(`SELECT COUNT(*) AS cnt FROM ${childTable} WHERE osm_id = ?`)
+        .bind("osm-5406-001")
+        .first<{ cnt: number }>();
+      expect(row?.cnt, `expected ${childTable} to have row for osm-5406-001`).toBe(1);
+    }
+
+    // Verify children: null normalized cleanly to 0 rows for osm-5406-002
+    const children2 = await d1.db
+      .prepare("SELECT COUNT(*) AS cnt FROM osm_children WHERE osm_id = ?")
+      .bind("osm-5406-002")
+      .first<{ cnt: number }>();
+    expect(children2?.cnt).toBe(0);
+
+    // Verify SYNC_START and SYNC_COMPLETE recorded in audit_logs with zero PII or credentials
+    const auditRows = await d1.db
+      .prepare(
+        "SELECT actor_email, action_type, target_id, metadata_json FROM audit_logs ORDER BY id ASC",
+      )
+      .all<{
+        actor_email: string;
+        action_type: string;
+        target_id: string;
+        metadata_json: string;
+      }>();
+    expect(auditRows.results.map((r) => r.action_type)).toEqual(["SYNC_START", "SYNC_COMPLETE"]);
+    const allAuditText = JSON.stringify(auditRows.results);
+    expect(allAuditText).not.toContain("secret-thaiphc-password");
+    expect(allAuditText).not.toContain("0540600000001");
+    expect(allAuditText).not.toContain("fake-access-token");
+
+    // Verify GET /api/sync/runs returns the completed run
+    const runsRes = await app.fetch(
+      new Request("https://portal.example/api/sync/runs", {
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    expect(runsRes.status).toBe(200);
+    const runsBody = (await runsRes.json()) as { runs: Array<{ runId: string; status: string }> };
+    expect(runsBody.runs).toHaveLength(1);
+    expect(runsBody.runs[0]?.runId).toBe(planBody.run.runId);
+    expect(runsBody.runs[0]?.status).toBe("COMPLETED");
+
+    // Second Incremental Sync: change updatedAt on 1 volunteer and add 1 new volunteer
+    const updatedVolunteers = volunteers.map((v) =>
+      v.id === "osm-5406-005" ? { ...v, updatedAt: "2026-11-26T09:00:00.000Z" } : v,
+    );
+    updatedVolunteers.push({
+      id: "osm-5406-024",
+      osmCode: "0054060000024",
+      citizenId: "0540600000024",
+      firstName: "อาสาใหม่",
+      lastName: "อำเภอสอง",
+      subdistrictCode: "540601",
+      villageNo: "02",
+      updatedAt: "2026-11-26T09:00:00.000Z",
+    });
+
+    const app2 = createApp({
+      verifyAccessJwt: acceptOperatorJwt,
+      thaiPhcFetch: createFakeThaiPhcServer(updatedVolunteers).fetchImpl,
+    });
+    const plan2Res = await app2.fetch(
+      new Request("https://portal.example/api/sync/plan", {
+        method: "POST",
+        headers: {
+          "Cf-Access-Jwt-Assertion": "valid-jwt",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ mode: "INCREMENTAL" }),
+      }),
+      makeEnv(),
+    );
+    expect(plan2Res.status).toBe(200);
+    const plan2Body = (await plan2Res.json()) as {
+      run: { totalQueued: number; unchangedCount: number };
+    };
+    expect(plan2Body.run.totalQueued).toBe(2);
+    expect(plan2Body.run.unchangedCount).toBe(22);
+  });
+
+  it("enforces Single Active Sync Lock (409 SYNC_ALREADY_RUNNING) while fresh and allows takeover when heartbeat is stale (>= 15 min)", async () => {
+    let currentTimeMs = Date.parse("2026-11-26T10:00:00.000Z");
+    const volunteers = makeVolunteerFixtures(3);
+    const fakeServer = createFakeThaiPhcServer(volunteers);
+
+    let currentOperatorEmail = "operator.a@moph.go.th";
+    const app = createApp({
+      verifyAccessJwt: async () => ({ email: currentOperatorEmail, subject: "sub-op" }),
+      thaiPhcFetch: fakeServer.fetchImpl,
+      now: () => currentTimeMs,
+    });
+
+    // Operator A starts a run
+    const planA = await app.fetch(
+      new Request("https://portal.example/api/sync/plan", {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    expect(planA.status).toBe(200);
+    const planABody = (await planA.json()) as { run: { runId: string } };
+
+    // 5 minutes later: GET /api/sync/active shows non-stale active run, Operator B gets 409
+    currentTimeMs += 5 * 60 * 1000;
+    currentOperatorEmail = "operator.b@moph.go.th";
+
+    const activeFreshRes = await app.fetch(
+      new Request("https://portal.example/api/sync/active", {
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    expect(activeFreshRes.status).toBe(200);
+    const activeFresh = (await activeFreshRes.json()) as {
+      activeRun: { runId: string; startedByEmail: string } | null;
+      isStale: boolean;
+    };
+    expect(activeFresh.activeRun?.runId).toBe(planABody.run.runId);
+    expect(activeFresh.activeRun?.startedByEmail).toBe("operator.a@moph.go.th");
+    expect(activeFresh.isStale).toBe(false);
+
+    const conflictRes = await app.fetch(
+      new Request("https://portal.example/api/sync/plan", {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    expect(conflictRes.status).toBe(409);
+    const conflictBody = (await conflictRes.json()) as {
+      error: { code: string };
+      activeRun?: { runId: string; startedByEmail: string };
+    };
+    expect(conflictBody.error.code).toBe("SYNC_ALREADY_RUNNING");
+    expect(conflictBody.activeRun?.runId).toBe(planABody.run.runId);
+
+    // 16 minutes after start (>= 15 min TTL): lock is stale and Operator B can start a new run
+    currentTimeMs += 11 * 60 * 1000;
+    const activeStaleRes = await app.fetch(
+      new Request("https://portal.example/api/sync/active", {
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    const activeStale = (await activeStaleRes.json()) as { isStale: boolean };
+    expect(activeStale.isStale).toBe(true);
+
+    const takeoverRes = await app.fetch(
+      new Request("https://portal.example/api/sync/plan", {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    expect(takeoverRes.status).toBe(200);
+
+    const oldRunRow = await d1.db
+      .prepare("SELECT status, error_summary FROM sync_runs WHERE run_id = ?")
+      .bind(planABody.run.runId)
+      .first<{ status: string; error_summary: string | null }>();
+    expect(oldRunRow?.status).toBe("FAILED");
+    expect(oldRunRow?.error_summary).toBe("STALE_LOCK_EXPIRED");
+
+    const oldSessionRow = await d1.db
+      .prepare("SELECT run_id FROM sync_sessions WHERE run_id = ?")
+      .bind(planABody.run.runId)
+      .first();
+    expect(oldSessionRow).toBeNull();
+  });
+
+  it("refreshes the upstream access token proactively near its 10-minute TTL and falls back to login on 401", async () => {
+    let currentTimeMs = Date.parse("2026-11-26T10:00:00.000Z");
+    const volunteers = makeVolunteerFixtures(2);
+    const baseServer = createFakeThaiPhcServer(volunteers);
+    let loginCount = 0;
+    let refreshCount = 0;
+    let failRefreshWith401 = false;
+    let activeToken = "tok-initial";
+
+    const authAwareFetch: typeof fetch = async (input, init) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const parsed = new URL(url);
+      const headers = new Headers(init?.headers);
+
+      if (parsed.pathname === "/api/v1/auth/login/json") {
+        loginCount += 1;
+        activeToken = `tok-login-${loginCount}`;
+        return Response.json({
+          access_token: activeToken,
+          refresh_token: `ref-login-${loginCount}`,
+          expires_in: 600,
+        });
+      }
+
+      if (parsed.pathname === "/api/v1/auth/token/refresh") {
+        refreshCount += 1;
+        if (failRefreshWith401) {
+          return new Response(JSON.stringify({ detail: "Refresh expired" }), { status: 401 });
+        }
+        activeToken = `tok-refreshed-${refreshCount}`;
+        return Response.json({
+          access_token: activeToken,
+          refresh_token: `ref-rotated-${refreshCount}`,
+          expires_in: 600,
+        });
+      }
+
+      if (parsed.pathname.startsWith("/api/v1/osm/")) {
+        if (headers.get("Authorization") !== `Bearer ${activeToken}`) {
+          return new Response(JSON.stringify({ detail: "Token expired" }), { status: 401 });
+        }
+      }
+
+      return baseServer.fetchImpl(input, init);
+    };
+
+    const app = createApp({
+      verifyAccessJwt: acceptOperatorJwt,
+      thaiPhcFetch: authAwareFetch,
+      now: () => currentTimeMs,
+    });
+
+    // Run 1: proactive refresh when 55s remain (< 90s buffer)
+    const plan1 = await app.fetch(
+      new Request("https://portal.example/api/sync/plan", {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    expect(plan1.status).toBe(200);
+    const { run: run1 } = (await plan1.json()) as { run: { runId: string } };
+    expect(loginCount).toBe(1);
+
+    currentTimeMs += 545 * 1000;
+    const step1 = await app.fetch(
+      new Request(`https://portal.example/api/sync/${run1.runId}/step`, {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    expect(step1.status).toBe(200);
+    const step1Body = (await step1.json()) as {
+      tokenRefreshed: boolean;
+      batchSucceeded: number;
+      done: boolean;
+    };
+    expect(step1Body.tokenRefreshed).toBe(true);
+    expect(step1Body.batchSucceeded).toBe(2);
+    expect(step1Body.done).toBe(true);
+    expect(refreshCount).toBe(1);
+    expect(loginCount).toBe(1);
+
+    // Run 2: refresh endpoint returns 401 -> falls back to login/json cleanly
+    failRefreshWith401 = true;
+    volunteers[0]!.updatedAt = "2026-11-26T11:00:00.000Z";
+    const plan2 = await app.fetch(
+      new Request("https://portal.example/api/sync/plan", {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    expect(plan2.status).toBe(200);
+    const { run: run2 } = (await plan2.json()) as { run: { runId: string } };
+    expect(loginCount).toBe(2);
+
+    // Simulate upstream revoking the token before TTL expires -> reactive 401 triggers refresh -> 401 -> login fallback
+    activeToken = "tok-revoked-by-upstream";
+    const step2 = await app.fetch(
+      new Request(`https://portal.example/api/sync/${run2.runId}/step`, {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    expect(step2.status).toBe(200);
+    const step2Body = (await step2.json()) as {
+      tokenRefreshed: boolean;
+      batchSucceeded: number;
+      done: boolean;
+    };
+    expect(step2Body.tokenRefreshed).toBe(true);
+    expect(step2Body.batchSucceeded).toBe(1);
+    expect(step2Body.done).toBe(true);
+    expect(refreshCount).toBe(2);
+    expect(loginCount).toBe(3);
+  });
+
+  it("preserves disappeared volunteers as Missing in Source without deleting child records and refuses incomplete assignments indexes", async () => {
+    const initialVolunteers = makeVolunteerFixtures(3);
+    const appInitial = createApp({
+      verifyAccessJwt: acceptOperatorJwt,
+      thaiPhcFetch: createFakeThaiPhcServer(initialVolunteers).fetchImpl,
+    });
+
+    const p1 = await appInitial.fetch(
+      new Request("https://portal.example/api/sync/plan", {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    const { run: r1 } = (await p1.json()) as { run: { runId: string } };
+    await appInitial.fetch(
+      new Request(`https://portal.example/api/sync/${r1.runId}/step`, {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+
+    // First: simulate incomplete assignments index (returned 2 items when pagination.total claims 3)
+    const incompleteServer = createFakeThaiPhcServer(initialVolunteers.slice(1));
+    const incompleteFetch: typeof fetch = async (input, init) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (new URL(url).pathname === "/api/v1/dashboard/assignments") {
+        const res = await incompleteServer.fetchImpl(input, init);
+        const json = (await res.json()) as { items: unknown[]; pagination: { total: number } };
+        json.pagination.total = 3; // mismatch: only 2 items returned
+        return Response.json(json);
+      }
+      return incompleteServer.fetchImpl(input, init);
+    };
+
+    const appIncomplete = createApp({
+      verifyAccessJwt: acceptOperatorJwt,
+      thaiPhcFetch: incompleteFetch,
+    });
+    const incompleteRes = await appIncomplete.fetch(
+      new Request("https://portal.example/api/sync/plan", {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    expect(incompleteRes.status).toBe(502);
+    const incompleteBody = (await incompleteRes.json()) as { error: { code: string } };
+    expect(incompleteBody.error.code).toBe("INCOMPLETE_ASSIGNMENTS_INDEX");
+
+    // Verify osm-5406-001 is STILL ACTIVE (not falsely flagged missing)
+    const stillActive = await d1.db
+      .prepare("SELECT presence_status FROM osm_profiles WHERE osm_id = ?")
+      .bind("osm-5406-001")
+      .first<{ presence_status: string }>();
+    expect(stillActive?.presence_status).toBe("ACTIVE");
+
+    // Second: legitimate disappearance of osm-5406-001 (total = 2, items = 2)
+    const remainingVolunteers = initialVolunteers.slice(1);
+    const appMissing = createApp({
+      verifyAccessJwt: acceptOperatorJwt,
+      thaiPhcFetch: createFakeThaiPhcServer(remainingVolunteers).fetchImpl,
+    });
+    const missingPlanRes = await appMissing.fetch(
+      new Request("https://portal.example/api/sync/plan", {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    expect(missingPlanRes.status).toBe(200);
+    const missingPlan = (await missingPlanRes.json()) as {
+      done: boolean;
+      run: { status: string; totalQueued: number; missingInSourceCount: number };
+    };
+    expect(missingPlan.done).toBe(true);
+    expect(missingPlan.run.status).toBe("COMPLETED");
+    expect(missingPlan.run.totalQueued).toBe(0);
+    expect(missingPlan.run.missingInSourceCount).toBe(1);
+
+    // Verify osm-5406-001 is flagged MISSING_IN_SOURCE and its spouse/children remain preserved
+    const preservedProfile = await d1.db
+      .prepare("SELECT presence_status, first_name FROM osm_profiles WHERE osm_id = ?")
+      .bind("osm-5406-001")
+      .first<{ presence_status: string; first_name: string }>();
+    expect(preservedProfile).toEqual({
+      presence_status: "MISSING_IN_SOURCE",
+      first_name: "อาสา001",
+    });
+
+    const preservedSpouse = await d1.db
+      .prepare("SELECT first_name FROM osm_spouses WHERE osm_id = ?")
+      .bind("osm-5406-001")
+      .first<{ first_name: string }>();
+    expect(preservedSpouse?.first_name).toBe("สมหญิง");
+  });
+
+  it("rejects out-of-scope profiles outside Geographic Scope (54 / 5406) without persisting them", async () => {
+    const volunteers = makeVolunteerFixtures(2);
+    volunteers[1]!.detailOverrides = {
+      province_id: "54",
+      district_id: "5401", // Out of Song district (5406)
+    };
+
+    const app = createApp({
+      verifyAccessJwt: acceptOperatorJwt,
+      thaiPhcFetch: createFakeThaiPhcServer(volunteers).fetchImpl,
+    });
+
+    const planRes = await app.fetch(
+      new Request("https://portal.example/api/sync/plan", {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    const { run } = (await planRes.json()) as { run: { runId: string } };
+
+    const stepRes = await app.fetch(
+      new Request(`https://portal.example/api/sync/${run.runId}/step`, {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    expect(stepRes.status).toBe(200);
+    const step = (await stepRes.json()) as {
+      batchSucceeded: number;
+      batchFailed: number;
+      done: boolean;
+      run: { status: string; succeededCount: number; failedCount: number };
+    };
+    expect(step.batchSucceeded).toBe(1);
+    expect(step.batchFailed).toBe(1);
+    expect(step.done).toBe(true);
+    expect(step.run.status).toBe("COMPLETED");
+
+    // In-scope volunteer persisted; out-of-scope volunteer NOT persisted
+    const inScopeRow = await d1.db
+      .prepare("SELECT osm_id FROM osm_profiles WHERE osm_id = ?")
+      .bind("osm-5406-001")
+      .first();
+    expect(inScopeRow).not.toBeNull();
+
+    const outOfScopeRow = await d1.db
+      .prepare("SELECT osm_id FROM osm_profiles WHERE osm_id = ?")
+      .bind("osm-5406-002")
+      .first();
+    expect(outOfScopeRow).toBeNull();
+
+    const failedQueueRow = await d1.db
+      .prepare(
+        "SELECT status, attempts, last_error_code FROM sync_queue WHERE run_id = ? AND osm_id = ?",
+      )
+      .bind(run.runId, "osm-5406-002")
+      .first<{ status: string; attempts: number; last_error_code: string }>();
+    expect(failedQueueRow).toEqual({
+      status: "FAILED",
+      attempts: 1,
+      last_error_code: "SCOPE_MISMATCH",
+    });
+  });
+
+  it("rolls back all volunteer, child, and queue updates atomically when env.DB.batch() fails mid-transaction", async () => {
+    const volunteers = makeVolunteerFixtures(2);
+    const app = createApp({
+      verifyAccessJwt: acceptOperatorJwt,
+      thaiPhcFetch: createFakeThaiPhcServer(volunteers).fetchImpl,
+    });
+
+    const planRes = await app.fetch(
+      new Request("https://portal.example/api/sync/plan", {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    const { run } = (await planRes.json()) as { run: { runId: string } };
+
+    // Install a real SQLite trigger that aborts the final sync_runs update inside env.DB.batch()
+    await d1.db
+      .prepare(
+        `CREATE TRIGGER trg_abort_sync_runs_update
+         BEFORE UPDATE ON sync_runs
+         WHEN NEW.processed_count > 0
+         BEGIN
+           SELECT RAISE(ABORT, 'SIMULATED_ATOMIC_ROLLBACK');
+         END`,
+      )
+      .run();
+
+    const stepRes = await app.fetch(
+      new Request(`https://portal.example/api/sync/${run.runId}/step`, {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    expect(stepRes.status).toBe(500);
+
+    // Zero partial rows should have committed across profiles, child tables, or sync_queue
+    const profileCount = await d1.db
+      .prepare("SELECT COUNT(*) AS cnt FROM osm_profiles")
+      .first<{ cnt: number }>();
+    const spouseCount = await d1.db
+      .prepare("SELECT COUNT(*) AS cnt FROM osm_spouses")
+      .first<{ cnt: number }>();
+    const pendingQueueCount = await d1.db
+      .prepare("SELECT COUNT(*) AS cnt FROM sync_queue WHERE run_id = ? AND status = 'PENDING'")
+      .bind(run.runId)
+      .first<{ cnt: number }>();
+
+    expect(profileCount?.cnt).toBe(0);
+    expect(spouseCount?.cnt).toBe(0);
+    expect(pendingQueueCount?.cnt).toBe(2);
+  });
+
+  it("enforces ON DELETE CASCADE from osm_profiles to all 7 child relational tables", async () => {
+    const volunteers = makeVolunteerFixtures(1);
+    const app = createApp({
+      verifyAccessJwt: acceptOperatorJwt,
+      thaiPhcFetch: createFakeThaiPhcServer(volunteers).fetchImpl,
+    });
+
+    const planRes = await app.fetch(
+      new Request("https://portal.example/api/sync/plan", {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    const { run } = (await planRes.json()) as { run: { runId: string } };
+    await app.fetch(
+      new Request(`https://portal.example/api/sync/${run.runId}/step`, {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+
+    await d1.db.prepare("DELETE FROM osm_profiles WHERE osm_id = ?").bind("osm-5406-001").run();
+
+    for (const childTable of [
+      "osm_spouses",
+      "osm_children",
+      "osm_official_positions",
+      "osm_special_skills",
+      "osm_club_positions",
+      "osm_trainings",
+      "osm_elearning_courses",
+    ]) {
+      const row = await d1.db
+        .prepare(`SELECT COUNT(*) AS cnt FROM ${childTable}`)
+        .first<{ cnt: number }>();
+      expect(row?.cnt, `expected ${childTable} to cascade-delete`).toBe(0);
+    }
+  });
+});

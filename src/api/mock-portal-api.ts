@@ -1,7 +1,13 @@
 import {
   SONG_GEOGRAPHIC_SCOPE,
+  type ActiveSyncResponse,
   type Gate0ProbeReport,
   type OperatorSessionResponse,
+  type PlanSyncRequest,
+  type PlanSyncResponse,
+  type SyncRunsResponse,
+  type SyncRunSummary,
+  type SyncStepResponse,
 } from "../../shared/contracts.ts";
 import { PortalApiError, type PortalApiClient } from "./portal-api-client.ts";
 
@@ -10,6 +16,10 @@ export interface MockPortalApiOptions {
   meError?: PortalApiError;
   gate0Report?: Gate0ProbeReport;
   gate0Error?: PortalApiError;
+  syncRuns?: SyncRunSummary[];
+  activeSync?: ActiveSyncResponse;
+  planSyncError?: PortalApiError;
+  stepSyncError?: PortalApiError;
 }
 
 export const DEFAULT_MOCK_SESSION: OperatorSessionResponse = {
@@ -81,6 +91,12 @@ export const DEFAULT_MOCK_GATE0_REPORT: Gate0ProbeReport = {
 export function createMockPortalApi(options?: MockPortalApiOptions): PortalApiClient {
   const session = options?.session ?? DEFAULT_MOCK_SESSION;
   const gate0Report = options?.gate0Report ?? DEFAULT_MOCK_GATE0_REPORT;
+  const runs: SyncRunSummary[] = [...(options?.syncRuns ?? [])];
+  let activeState: ActiveSyncResponse = options?.activeSync ?? {
+    activeRun: null,
+    isStale: false,
+  };
+  let runCounter = 0;
 
   return {
     async getMe() {
@@ -101,6 +117,92 @@ export function createMockPortalApi(options?: MockPortalApiOptions): PortalApiCl
         );
       }
       return gate0Report;
+    },
+    async getSyncRuns(): Promise<SyncRunsResponse> {
+      return { runs: [...runs] };
+    },
+    async getActiveSync(): Promise<ActiveSyncResponse> {
+      return { ...activeState };
+    },
+    async planSync(request?: PlanSyncRequest): Promise<PlanSyncResponse> {
+      if (options?.planSyncError) {
+        throw options.planSyncError;
+      }
+      if (
+        activeState.activeRun &&
+        activeState.activeRun.status === "RUNNING" &&
+        !activeState.isStale
+      ) {
+        throw new PortalApiError(
+          409,
+          "SYNC_ALREADY_RUNNING",
+          `Another Manual Sync run (${activeState.activeRun.runId}) is currently active.`,
+          activeState.activeRun,
+        );
+      }
+
+      runCounter += 1;
+      const nowIso = new Date().toISOString();
+      const newRun: SyncRunSummary = {
+        runId: `sync_mock_${String(runCounter).padStart(3, "0")}`,
+        syncMode: request?.mode ?? "INCREMENTAL",
+        targetSubdistrictCode: request?.targetSubdistrictCode ?? null,
+        status: "RUNNING",
+        startedByEmail: session.operator.email,
+        totalInSource: 1571,
+        unchangedCount: 1546,
+        totalQueued: 25,
+        processedCount: 0,
+        succeededCount: 0,
+        failedCount: 0,
+        missingInSourceCount: 1,
+        remainingPending: 25,
+        unexpectedFields: [],
+        startedAtUtc: nowIso,
+        heartbeatAtUtc: nowIso,
+        finishedAtUtc: null,
+        errorSummary: null,
+      };
+      runs.unshift(newRun);
+      activeState = { activeRun: newRun, isStale: false };
+      return { run: newRun, lookupsRefreshed: 11, done: false };
+    },
+    async stepSync(runId: string): Promise<SyncStepResponse> {
+      if (options?.stepSyncError) {
+        throw options.stepSyncError;
+      }
+      const targetIndex = runs.findIndex((r) => r.runId === runId);
+      if (targetIndex < 0) {
+        throw new PortalApiError(404, "SYNC_RUN_NOT_FOUND", `Sync run "${runId}" was not found.`);
+      }
+      const current = runs[targetIndex]!;
+      const batchProcessed = Math.min(20, current.remainingPending);
+      const remainingPending = current.remainingPending - batchProcessed;
+      const done = remainingPending === 0;
+      const nowIso = new Date().toISOString();
+      const updated: SyncRunSummary = {
+        ...current,
+        processedCount: current.processedCount + batchProcessed,
+        succeededCount: current.succeededCount + batchProcessed,
+        remainingPending,
+        status: done ? "COMPLETED" : "RUNNING",
+        heartbeatAtUtc: nowIso,
+        finishedAtUtc: done ? nowIso : null,
+      };
+      runs[targetIndex] = updated;
+      activeState = done
+        ? { activeRun: null, isStale: false }
+        : { activeRun: updated, isStale: false };
+
+      return {
+        run: updated,
+        batchProcessed,
+        batchSucceeded: batchProcessed,
+        batchFailed: 0,
+        remainingPending,
+        done,
+        tokenRefreshed: false,
+      };
     },
   };
 }

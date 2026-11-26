@@ -1,7 +1,8 @@
-import { CheckCircle2, Database, Lock, RefreshCw, ShieldCheck } from "lucide-react";
+import { CheckCircle2, Lock, RefreshCw } from "lucide-react";
 import type { OperatorSessionResponse } from "../../shared/contracts.ts";
 import type { PortalApiClient } from "../api/portal-api-client.ts";
 import { Gate0ProbePanel } from "./Gate0ProbePanel.tsx";
+import { ManualSyncConsole } from "./ManualSyncConsole.tsx";
 import type { PortalTabId } from "./TopNavShell.tsx";
 
 interface WorkspaceViewProps {
@@ -15,27 +16,7 @@ export function WorkspaceView({ activeTab, session, apiClient, onNavigate }: Wor
   if (activeTab === "sync") {
     return (
       <div className="space-y-5">
-        <section className="rounded-xl border border-border bg-card p-5 shadow-[var(--shadow-card)]">
-          <h1 className="text-xl font-semibold tracking-tight text-foreground">
-            ซิงก์ข้อมูลจากระบบ ThaiPHC (Manual Sync Console)
-          </h1>
-          <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-            โหมดอ่านอย่างเดียว (Read-Only Mirror) ภายใต้ขอบเขต{" "}
-            <span className="font-mono text-xs text-foreground">Geographic Scope (54 / 5406)</span>{" "}
-            — ยืนยันตัวตนฝั่ง Server ด้วย Cloudflare Secrets โดยไม่ส่งรหัสผ่านมายังเบราว์เซอร์
-          </p>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-md border border-clean-border bg-clean-bg px-2.5 py-1 text-xs font-medium text-clean-fg">
-              <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              Cloudflare Access Auth พร้อมใช้งาน
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-md border border-border bg-muted px-2.5 py-1 font-mono text-xs text-muted-foreground">
-              <Database className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              D1 audit_logs initialized
-            </span>
-          </div>
-        </section>
-
+        <ManualSyncConsole session={session} apiClient={apiClient} />
         {session.environment.gate0ProbeEnabled ? <Gate0ProbePanel apiClient={apiClient} /> : null}
       </div>
     );

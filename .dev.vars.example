@@ -14,3 +14,4 @@ LOCAL_DEV_OPERATOR_EMAIL=officer.song@moph.go.th
 # THAIPHC_USERNAME=
 # THAIPHC_PASSWORD=
 # THAIPHC_CLIENT_ID=
+# SYNC_SESSION_ENC_KEY=base64-encoded-32-byte-secret-for-ephemeral-sync-sessions

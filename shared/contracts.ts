@@ -98,3 +98,60 @@ export interface Gate0ProbeReport {
     singleProfile: Gate0SingleProfileDiagnostic;
   };
 }
+
+export type SyncMode = "INCREMENTAL" | "SUBDISTRICT_REFRESH" | "FULL_REFRESH";
+
+export type SyncRunStatus = "RUNNING" | "PAUSED" | "COMPLETED" | "FAILED";
+
+export type PresenceStatus = "ACTIVE" | "MISSING_IN_SOURCE";
+
+export interface SyncRunSummary {
+  runId: string;
+  syncMode: SyncMode;
+  targetSubdistrictCode: string | null;
+  status: SyncRunStatus;
+  startedByEmail: string;
+  totalInSource: number;
+  unchangedCount: number;
+  totalQueued: number;
+  processedCount: number;
+  succeededCount: number;
+  failedCount: number;
+  missingInSourceCount: number;
+  remainingPending: number;
+  unexpectedFields: string[];
+  startedAtUtc: string;
+  heartbeatAtUtc: string;
+  finishedAtUtc: string | null;
+  errorSummary: string | null;
+}
+
+export interface PlanSyncRequest {
+  mode?: SyncMode;
+  targetSubdistrictCode?: string;
+}
+
+export interface PlanSyncResponse {
+  run: SyncRunSummary;
+  lookupsRefreshed: number;
+  done: boolean;
+}
+
+export interface SyncStepResponse {
+  run: SyncRunSummary;
+  batchProcessed: number;
+  batchSucceeded: number;
+  batchFailed: number;
+  remainingPending: number;
+  done: boolean;
+  tokenRefreshed: boolean;
+}
+
+export interface ActiveSyncResponse {
+  activeRun: SyncRunSummary | null;
+  isStale: boolean;
+}
+
+export interface SyncRunsResponse {
+  runs: SyncRunSummary[];
+}

@@ -1,24 +1,40 @@
 import type {
+  ActiveSyncResponse,
   ApiErrorResponse,
   Gate0ProbeReport,
   OperatorSessionResponse,
+  PlanSyncRequest,
+  PlanSyncResponse,
+  SyncRunsResponse,
+  SyncRunSummary,
+  SyncStepResponse,
 } from "../../shared/contracts.ts";
 
 export class PortalApiError extends Error {
   readonly status: number;
   readonly code: string;
+  readonly activeRun?: SyncRunSummary;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(status: number, code: string, message: string, activeRun?: SyncRunSummary) {
     super(message);
     this.name = "PortalApiError";
     this.status = status;
     this.code = code;
+    this.activeRun = activeRun;
   }
 }
 
 export interface PortalApiClient {
   getMe: () => Promise<OperatorSessionResponse>;
   runGate0Probe: () => Promise<Gate0ProbeReport>;
+  getSyncRuns: () => Promise<SyncRunsResponse>;
+  getActiveSync: () => Promise<ActiveSyncResponse>;
+  planSync: (request?: PlanSyncRequest) => Promise<PlanSyncResponse>;
+  stepSync: (runId: string) => Promise<SyncStepResponse>;
+}
+
+interface ExtendedApiErrorResponse extends Partial<ApiErrorResponse> {
+  activeRun?: SyncRunSummary;
 }
 
 async function requestJson<T>(input: string, init?: RequestInit): Promise<T> {
@@ -34,18 +50,22 @@ async function requestJson<T>(input: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     let code = `HTTP_${response.status}`;
     let message = `Request failed with status ${response.status}`;
+    let activeRun: SyncRunSummary | undefined;
     try {
-      const payload = (await response.json()) as Partial<ApiErrorResponse>;
+      const payload = (await response.json()) as ExtendedApiErrorResponse;
       if (payload.error?.code) {
         code = payload.error.code;
       }
       if (payload.error?.message) {
         message = payload.error.message;
       }
+      if (payload.activeRun) {
+        activeRun = payload.activeRun;
+      }
     } catch {
       // Keep safe HTTP status fallback when response is non-JSON.
     }
-    throw new PortalApiError(response.status, code, message);
+    throw new PortalApiError(response.status, code, message, activeRun);
   }
 
   return (await response.json()) as T;
@@ -56,6 +76,18 @@ export function createHttpPortalApiClient(): PortalApiClient {
     getMe: () => requestJson<OperatorSessionResponse>("/api/me"),
     runGate0Probe: () =>
       requestJson<Gate0ProbeReport>("/api/gate0/probe", {
+        method: "POST",
+      }),
+    getSyncRuns: () => requestJson<SyncRunsResponse>("/api/sync/runs"),
+    getActiveSync: () => requestJson<ActiveSyncResponse>("/api/sync/active"),
+    planSync: (request?: PlanSyncRequest) =>
+      requestJson<PlanSyncResponse>("/api/sync/plan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(request ?? { mode: "INCREMENTAL" }),
+      }),
+    stepSync: (runId: string) =>
+      requestJson<SyncStepResponse>(`/api/sync/${encodeURIComponent(runId)}/step`, {
         method: "POST",
       }),
   };
