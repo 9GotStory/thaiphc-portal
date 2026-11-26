@@ -14,6 +14,9 @@ import { runGate0EgressProbe } from "./gate0/probe.ts";
 import { createThaiPhcGate0Gateway } from "./gate0/thaiphc-gateway.ts";
 import { jsonApiError } from "./http/errors.ts";
 import { listVolunteerAuditRows, VolunteerQueryError } from "./volunteers/volunteer-list.ts";
+import { getVolunteerProfileDetail } from "./volunteers/volunteer-detail.ts";
+import { revealVolunteerPii } from "./volunteers/volunteer-reveal.ts";
+import { createTrackingNote, updateTrackingNote } from "./volunteers/tracking-notes.ts";
 import {
   getActiveSyncRun,
   listSyncRunFailures,
@@ -46,6 +49,26 @@ function mapSyncEngineError(c: Context<AppBindings>, error: unknown): Response {
     return jsonApiError(c, error.status, error.code, error.message);
   }
   throw error;
+}
+
+function mapVolunteerError(c: Context<AppBindings>, error: unknown): Response {
+  if (error instanceof VolunteerQueryError) {
+    return jsonApiError(c, error.status, error.code, error.message);
+  }
+  throw error;
+}
+
+async function parseNoteJsonBody(
+  c: Context<AppBindings>,
+): Promise<{ ok: true; body: unknown } | { ok: false; response: Response }> {
+  try {
+    return { ok: true, body: JSON.parse(await c.req.text()) };
+  } catch {
+    return {
+      ok: false,
+      response: jsonApiError(c, 400, "INVALID_NOTE_REQUEST", "Request body contains invalid JSON."),
+    };
+  }
 }
 
 export function createApp(deps?: AppDependencies): Hono<AppBindings> {
@@ -107,10 +130,74 @@ export function createApp(deps?: AppDependencies): Hono<AppBindings> {
       });
       return c.json(response, 200);
     } catch (error) {
-      if (error instanceof VolunteerQueryError) {
-        return jsonApiError(c, error.status, error.code, error.message);
-      }
-      throw error;
+      return mapVolunteerError(c, error);
+    }
+  });
+
+  app.get("/api/volunteers/:osmId", async (c) => {
+    try {
+      const detail = await getVolunteerProfileDetail(c.env.DB, c.req.param("osmId"));
+      return c.json(detail, 200);
+    } catch (error) {
+      return mapVolunteerError(c, error);
+    }
+  });
+
+  app.post("/api/volunteers/:osmId/reveal", async (c) => {
+    const operator = c.get("operator");
+    try {
+      const revealed = await revealVolunteerPii(
+        c.env.DB,
+        c.req.param("osmId"),
+        operator.email,
+        nowFn,
+      );
+      return c.json(revealed, 200);
+    } catch (error) {
+      return mapVolunteerError(c, error);
+    }
+  });
+
+  app.post("/api/volunteers/:osmId/notes", async (c) => {
+    const parsed = await parseNoteJsonBody(c);
+    if (!parsed.ok) {
+      return parsed.response;
+    }
+
+    const operator = c.get("operator");
+    try {
+      const result = await createTrackingNote(
+        c.env.DB,
+        c.req.param("osmId"),
+        parsed.body,
+        operator.email,
+        nowFn,
+      );
+      return c.json(result, 201);
+    } catch (error) {
+      return mapVolunteerError(c, error);
+    }
+  });
+
+  app.patch("/api/volunteers/:osmId/notes/:noteId", async (c) => {
+    const parsed = await parseNoteJsonBody(c);
+    if (!parsed.ok) {
+      return parsed.response;
+    }
+
+    const operator = c.get("operator");
+    try {
+      const result = await updateTrackingNote(
+        c.env.DB,
+        c.req.param("osmId"),
+        c.req.param("noteId"),
+        parsed.body,
+        operator.email,
+        nowFn,
+      );
+      return c.json(result, 200);
+    } catch (error) {
+      return mapVolunteerError(c, error);
     }
   });
 

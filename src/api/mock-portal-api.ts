@@ -16,8 +16,14 @@ import {
   type SyncRunsResponse,
   type SyncRunSummary,
   type SyncStepResponse,
+  type TrackingNoteItem,
+  type TrackingNoteMutationResponse,
+  type UpdateTrackingNoteRequest,
+  type UpsertTrackingNoteRequest,
   type VolunteerListFilters,
   type VolunteerListResponse,
+  type VolunteerPiiRevealResponse,
+  type VolunteerProfileDetailResponse,
 } from "../../shared/contracts.ts";
 import { PortalApiError, type PortalApiClient } from "./portal-api-client.ts";
 
@@ -29,6 +35,15 @@ export interface MockPortalApiOptions {
   dashboardSummaryError?: PortalApiError;
   volunteers?: VolunteerListResponse | ((filters?: VolunteerListFilters) => VolunteerListResponse);
   volunteersError?: PortalApiError;
+  volunteerDetails?:
+    | Record<string, VolunteerProfileDetailResponse>
+    | ((osmId: string) => VolunteerProfileDetailResponse);
+  volunteerDetailError?: PortalApiError;
+  volunteerPiiReveals?:
+    Record<string, VolunteerPiiRevealResponse> | ((osmId: string) => VolunteerPiiRevealResponse);
+  volunteerPiiRevealError?: PortalApiError;
+  onCreateTrackingNote?: (osmId: string, note: TrackingNoteItem) => void;
+  onUpdateTrackingNote?: (osmId: string, note: TrackingNoteItem) => void;
   gate0Report?: Gate0ProbeReport;
   gate0Error?: PortalApiError;
   syncRuns?: SyncRunSummary[];
@@ -179,6 +194,15 @@ export function createMockPortalApi(options?: MockPortalApiOptions): PortalApiCl
     isStale: false,
   };
   let runCounter = 0;
+  let nextNoteId = 1000;
+  const detailsStore = new Map<string, VolunteerProfileDetailResponse>(
+    options?.volunteerDetails && typeof options.volunteerDetails !== "function"
+      ? Object.entries(options.volunteerDetails).map(([id, detail]) => [
+          id,
+          { ...detail, trackingNotes: [...detail.trackingNotes] },
+        ])
+      : [],
+  );
 
   return {
     async getMe() {
@@ -210,6 +234,100 @@ export function createMockPortalApi(options?: MockPortalApiOptions): PortalApiCl
         return options.volunteers;
       }
       return EMPTY_MOCK_VOLUNTEER_LIST;
+    },
+    async getVolunteerDetail(osmId: string): Promise<VolunteerProfileDetailResponse> {
+      if (options?.volunteerDetailError) {
+        throw options.volunteerDetailError;
+      }
+      if (typeof options?.volunteerDetails === "function") {
+        return options.volunteerDetails(osmId);
+      }
+      const found = detailsStore.get(osmId);
+      if (!found) {
+        throw new PortalApiError(
+          404,
+          "VOLUNTEER_NOT_FOUND",
+          `Volunteer profile "${osmId}" was not found.`,
+        );
+      }
+      return { ...found, trackingNotes: [...found.trackingNotes] };
+    },
+    async revealVolunteerPii(osmId: string): Promise<VolunteerPiiRevealResponse> {
+      if (options?.volunteerPiiRevealError) {
+        throw options.volunteerPiiRevealError;
+      }
+      if (typeof options?.volunteerPiiReveals === "function") {
+        return options.volunteerPiiReveals(osmId);
+      }
+      const found = options?.volunteerPiiReveals?.[osmId];
+      if (!found) {
+        throw new PortalApiError(
+          404,
+          "VOLUNTEER_NOT_FOUND",
+          `Volunteer profile "${osmId}" was not found.`,
+        );
+      }
+      return {
+        ...found,
+        childrenCitizenIds: [...found.childrenCitizenIds],
+      };
+    },
+    async createTrackingNote(
+      osmId: string,
+      request: UpsertTrackingNoteRequest,
+    ): Promise<TrackingNoteMutationResponse> {
+      const trimmedText = request.noteText.trim();
+      if (!trimmedText) {
+        throw new PortalApiError(400, "INVALID_NOTE_TEXT", "noteText is required.");
+      }
+      nextNoteId += 1;
+      const nowIso = new Date().toISOString();
+      const created: TrackingNoteItem = {
+        id: nextNoteId,
+        osmId,
+        followUpStatus: request.followUpStatus ?? "NOT_STARTED",
+        noteText: trimmedText,
+        authorEmail: session.operator.email,
+        createdAtUtc: nowIso,
+        updatedAtUtc: nowIso,
+      };
+      const existing = detailsStore.get(osmId);
+      if (existing) {
+        existing.trackingNotes = [created, ...existing.trackingNotes];
+      }
+      options?.onCreateTrackingNote?.(osmId, created);
+      return { note: created };
+    },
+    async updateTrackingNote(
+      osmId: string,
+      noteId: number,
+      request: UpdateTrackingNoteRequest,
+    ): Promise<TrackingNoteMutationResponse> {
+      const nowIso = new Date().toISOString();
+      const existing = detailsStore.get(osmId);
+      const currentNote = existing?.trackingNotes.find((n) => n.id === noteId);
+      const nextText =
+        request.noteText !== undefined ? request.noteText.trim() : (currentNote?.noteText ?? "");
+      if (!nextText) {
+        throw new PortalApiError(400, "INVALID_NOTE_TEXT", "noteText is required.");
+      }
+      const updated: TrackingNoteItem = {
+        id: noteId,
+        osmId,
+        followUpStatus: request.followUpStatus ?? currentNote?.followUpStatus ?? "NOT_STARTED",
+        noteText: nextText,
+        authorEmail: session.operator.email,
+        createdAtUtc: currentNote?.createdAtUtc ?? nowIso,
+        updatedAtUtc: nowIso,
+      };
+      if (existing) {
+        existing.trackingNotes = [
+          updated,
+          ...existing.trackingNotes.filter((n) => n.id !== noteId),
+        ];
+      }
+      options?.onUpdateTrackingNote?.(osmId, updated);
+      return { note: updated };
     },
     async runGate0Probe() {
       if (options?.gate0Error) {

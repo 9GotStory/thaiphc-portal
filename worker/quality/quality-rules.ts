@@ -1,5 +1,6 @@
 import {
   getQualityRuleDefinition,
+  type QualityDefectReason,
   type QualityRuleCode,
   type QualityRuleSection,
   type QualitySeverity,
@@ -11,22 +12,7 @@ import type {
   NormalizedVolunteerProfile,
 } from "../sync/profile-normalizer.ts";
 
-export type QualityDefectReason =
-  | "MISSING_OR_PLACEHOLDER"
-  | "MISSING_VALUE"
-  | "INVALID_FORMAT"
-  | "INVALID_CHECKSUM"
-  | "INVALID_PHONE_FORMAT"
-  | "INVALID_DATE"
-  | "FUTURE_DATE"
-  | "INVALID_POSTAL_CODE"
-  | "INVALID_DUMMY_VALUE"
-  | "BLOOD_TYPE_OTHER"
-  | "NON_ACTIVE_VOLUNTEER_STATUS"
-  | "MARRIED_WITHOUT_SPOUSE"
-  | "CHILDREN_LIST_EMPTY"
-  | "CHILDREN_COUNT_MISMATCH"
-  | "TRAININGS_LIST_EMPTY";
+export type { QualityDefectReason };
 
 export interface EvaluatedQualityDefect {
   ruleCode: QualityRuleCode;

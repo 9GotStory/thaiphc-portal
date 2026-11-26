@@ -30,6 +30,11 @@ import {
   normalizeVillageNoKey,
   OPEN_DEFECT_COUNTS_JOIN,
 } from "../quality/profile-sql.ts";
+import {
+  normalizeAllowanceStatus,
+  resolveVolunteerFullName,
+  trimOrNull,
+} from "./volunteer-helpers.ts";
 
 export class VolunteerQueryError extends Error {
   readonly status: ContentfulStatusCode;
@@ -141,16 +146,8 @@ function escapeLikePattern(value: string): string {
   return value.replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_");
 }
 
-function parseOptionalTrimmed(value: string | null | undefined): string | null {
-  if (!value) {
-    return null;
-  }
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : null;
-}
-
 function validateVolunteerListQuery(raw: RawVolunteerListQueryParams): ValidatedVolunteerListQuery {
-  const subdistrictCode = parseOptionalTrimmed(raw.subdistrict);
+  const subdistrictCode = trimOrNull(raw.subdistrict);
   if (subdistrictCode !== null && !isValidSongSubdistrictCode(subdistrictCode)) {
     throw new VolunteerQueryError(
       400,
@@ -159,10 +156,10 @@ function validateVolunteerListQuery(raw: RawVolunteerListQueryParams): Validated
     );
   }
 
-  const villageNo = parseOptionalTrimmed(raw.village);
-  const healthServiceCode = parseOptionalTrimmed(raw.healthService);
+  const villageNo = trimOrNull(raw.village);
+  const healthServiceCode = trimOrNull(raw.healthService);
 
-  const severityRaw = parseOptionalTrimmed(raw.severity);
+  const severityRaw = trimOrNull(raw.severity);
   let severity: VolunteerSeverityFilter | null = null;
   if (severityRaw !== null) {
     if (severityRaw !== "CRITICAL" && severityRaw !== "WARNING" && severityRaw !== "CLEAN") {
@@ -175,7 +172,7 @@ function validateVolunteerListQuery(raw: RawVolunteerListQueryParams): Validated
     severity = severityRaw;
   }
 
-  const ruleCodeRaw = parseOptionalTrimmed(raw.ruleCode);
+  const ruleCodeRaw = trimOrNull(raw.ruleCode);
   let ruleCode: QualityRuleCode | null = null;
   if (ruleCodeRaw !== null) {
     if (!isValidQualityRuleCode(ruleCodeRaw)) {
@@ -188,7 +185,7 @@ function validateVolunteerListQuery(raw: RawVolunteerListQueryParams): Validated
     ruleCode = ruleCodeRaw;
   }
 
-  const presenceRaw = parseOptionalTrimmed(raw.presenceStatus);
+  const presenceRaw = trimOrNull(raw.presenceStatus);
   let presenceStatus: PresenceStatus | null = null;
   if (presenceRaw !== null) {
     if (presenceRaw !== "ACTIVE" && presenceRaw !== "MISSING_IN_SOURCE") {
@@ -201,7 +198,7 @@ function validateVolunteerListQuery(raw: RawVolunteerListQueryParams): Validated
     presenceStatus = presenceRaw;
   }
 
-  const allowanceRaw = parseOptionalTrimmed(raw.allowanceStatus);
+  const allowanceRaw = trimOrNull(raw.allowanceStatus);
   let allowanceStatus: AllowanceStatusCode | null = null;
   if (allowanceRaw !== null) {
     if (!isValidAllowanceStatusCode(allowanceRaw)) {
@@ -214,7 +211,7 @@ function validateVolunteerListQuery(raw: RawVolunteerListQueryParams): Validated
     allowanceStatus = allowanceRaw;
   }
 
-  const hasNoteRaw = parseOptionalTrimmed(raw.hasNote);
+  const hasNoteRaw = trimOrNull(raw.hasNote);
   let hasNote: boolean | null = null;
   if (hasNoteRaw !== null) {
     if (hasNoteRaw === "true") {
@@ -230,9 +227,9 @@ function validateVolunteerListQuery(raw: RawVolunteerListQueryParams): Validated
     }
   }
 
-  const q = parseOptionalTrimmed(raw.q);
+  const q = trimOrNull(raw.q);
 
-  const pageRaw = parseOptionalTrimmed(raw.page);
+  const pageRaw = trimOrNull(raw.page);
   let page = 1;
   if (pageRaw !== null) {
     if (!/^\d+$/.test(pageRaw)) {
@@ -245,7 +242,7 @@ function validateVolunteerListQuery(raw: RawVolunteerListQueryParams): Validated
     page = parsedPage;
   }
 
-  const pageSizeRaw = parseOptionalTrimmed(raw.pageSize);
+  const pageSizeRaw = trimOrNull(raw.pageSize);
   let pageSize: VolunteerPageSize = 25;
   if (pageSizeRaw !== null) {
     if (!/^\d+$/.test(pageSizeRaw)) {
@@ -279,26 +276,6 @@ function validateVolunteerListQuery(raw: RawVolunteerListQueryParams): Validated
     page,
     pageSize,
   };
-}
-
-function normalizeAllowanceStatus(raw: string | null): AllowanceStatusCode {
-  const trimmed = raw?.trim() ?? "";
-  if (trimmed === "1" || trimmed === "2") {
-    return trimmed;
-  }
-  return "0";
-}
-
-function resolveFullName(row: VolunteerDbRow, prefixMap: ReadonlyMap<string, string>): string {
-  const full = row.full_name?.trim();
-  if (full) {
-    return full;
-  }
-  const prefix = row.prefix_id ? (prefixMap.get(row.prefix_id.trim()) ?? "") : "";
-  const first = row.first_name?.trim() ?? "";
-  const last = row.last_name?.trim() ?? "";
-  const combined = `${prefix}${first}${first && last ? " " : ""}${last}`.trim();
-  return combined.length > 0 ? combined : "ไม่ระบุชื่อ";
 }
 
 function deriveCitizenSearchPattern(q: string): string | null {
@@ -672,7 +649,7 @@ export async function listVolunteerAuditRows(
     return {
       osmId: row.osm_id,
       osmCode: row.osm_code,
-      fullName: resolveFullName(row, prefixMap),
+      fullName: resolveVolunteerFullName(row, prefixMap),
       citizenIdMasked: maskThaiCitizenId(row.citizen_id),
       subdistrictCode,
       subdistrictNameTh,

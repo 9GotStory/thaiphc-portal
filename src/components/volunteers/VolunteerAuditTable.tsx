@@ -29,7 +29,10 @@ interface VolunteerAuditTableProps {
   totalPages: number;
   onChangePage: (page: number) => void;
   onChangePageSize: (pageSize: VolunteerPageSize) => void;
-  onInspectVolunteer: (volunteer: VolunteerAuditListItem) => void;
+  onInspectVolunteer: (
+    volunteer: VolunteerAuditListItem,
+    triggerElement: HTMLElement | null,
+  ) => void;
 }
 
 function SeverityPill({ item }: { item: VolunteerAuditListItem }) {
@@ -124,7 +127,12 @@ export function VolunteerAuditTable({
               return (
                 <tr
                   key={item.osmId}
-                  onClick={() => onInspectVolunteer(item)}
+                  onClick={(e) => {
+                    const rowButton = e.currentTarget.querySelector<HTMLButtonElement>(
+                      'button[data-inspect-trigger="true"]',
+                    );
+                    onInspectVolunteer(item, rowButton);
+                  }}
                   className="cursor-pointer transition-colors duration-150 hover:bg-muted/50 motion-reduce:transition-none"
                 >
                   {/* 1. Full Name / OSM Code / MISSING_IN_SOURCE */}
@@ -249,9 +257,10 @@ export function VolunteerAuditTable({
                   <td className="px-3 py-2.5 text-right align-top">
                     <button
                       type="button"
+                      data-inspect-trigger="true"
                       onClick={(e) => {
                         e.stopPropagation();
-                        onInspectVolunteer(item);
+                        onInspectVolunteer(item, e.currentTarget);
                       }}
                       aria-label={`ตรวจสอบ 6 แท็บ ${item.fullName}`}
                       className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-input bg-card px-2.5 py-1 text-xs font-medium text-foreground transition-colors duration-150 hover:bg-muted motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"

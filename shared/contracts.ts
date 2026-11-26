@@ -216,6 +216,48 @@ export type QualitySeverity = "CRITICAL" | "WARNING";
 
 export type QualityDefectStatus = "OPEN" | "RESOLVED";
 
+export type QualityDefectReason =
+  | "MISSING_OR_PLACEHOLDER"
+  | "MISSING_VALUE"
+  | "INVALID_FORMAT"
+  | "INVALID_CHECKSUM"
+  | "INVALID_PHONE_FORMAT"
+  | "INVALID_DATE"
+  | "FUTURE_DATE"
+  | "INVALID_POSTAL_CODE"
+  | "INVALID_DUMMY_VALUE"
+  | "BLOOD_TYPE_OTHER"
+  | "NON_ACTIVE_VOLUNTEER_STATUS"
+  | "MARRIED_WITHOUT_SPOUSE"
+  | "CHILDREN_LIST_EMPTY"
+  | "CHILDREN_COUNT_MISMATCH"
+  | "TRAININGS_LIST_EMPTY";
+
+export const QUALITY_DEFECT_REASON_LABELS_TH: Readonly<Record<QualityDefectReason, string>> = {
+  MISSING_OR_PLACEHOLDER: "ไม่ระบุข้อมูลหรือใช้ค่าแทน (เช่น -, unknown, 0000)",
+  MISSING_VALUE: "ไม่ระบุข้อมูล",
+  INVALID_FORMAT: "รูปแบบไม่ถูกต้อง (ต้องเป็นตัวเลข 13 หลัก)",
+  INVALID_CHECKSUM: "เลขประจำตัวประชาชนไม่ผ่านหลักตรวจสอบ (Mod-11)",
+  INVALID_PHONE_FORMAT: "รูปแบบเบอร์โทรศัพท์ไม่ถูกต้อง (ต้องเป็นตัวเลข 9–10 หลักขึ้นต้นด้วย 0)",
+  INVALID_DATE: "รูปแบบวันเดือนปีเกิดไม่ถูกต้อง",
+  FUTURE_DATE: "วันเดือนปีเกิดเป็นวันที่ในอนาคต",
+  INVALID_POSTAL_CODE: "รหัสไปรษณีย์ไม่ถูกต้อง (ต้องเป็นตัวเลข 5 หลัก)",
+  INVALID_DUMMY_VALUE: "เลขบัญชีธนาคารเป็นค่าซ้ำ/ค่าหลอกไม่ถูกต้อง",
+  BLOOD_TYPE_OTHER: 'หมู่เลือดระบุเป็น "อื่นๆ" (other) ควรตรวจสอบให้ตรงหมู่เลือดจริง',
+  NON_ACTIVE_VOLUNTEER_STATUS: "สถานะการเป็น อสม. ไม่ตรงสถานะปฏิบัติงานจริง (ไม่ใช่ already_volunteer)",
+  MARRIED_WITHOUT_SPOUSE: "ระบุสถานภาพสมรสแต่ไม่พบข้อมูลคู่สมรสในแท็บ 1.2",
+  CHILDREN_LIST_EMPTY: "ระบุจำนวนบุตรมากกว่า 0 แต่ไม่พบรายการบุตรในแท็บ 1.3",
+  CHILDREN_COUNT_MISMATCH: "จำนวนรายการบุตรในแท็บ 1.3 ไม่ตรงกับจำนวนบุตรที่ระบุ",
+  TRAININGS_LIST_EMPTY: "ไม่พบประวัติการอบรมในแท็บ 5",
+};
+
+export function getQualityDefectReasonLabelTh(reason: string): string {
+  if (reason in QUALITY_DEFECT_REASON_LABELS_TH) {
+    return QUALITY_DEFECT_REASON_LABELS_TH[reason as QualityDefectReason];
+  }
+  return reason;
+}
+
 export type QualityRuleSection =
   | "tab1_general"
   | "tab1_address"
@@ -686,4 +728,239 @@ export interface VolunteerListResponse {
     villages: VolunteerVillageFilterOption[];
     healthServices: DashboardFilterHealthServiceOption[];
   };
+}
+
+export interface VolunteerDetailDefectItem {
+  ruleCode: QualityRuleCode;
+  severity: QualitySeverity;
+  section: QualityRuleSection;
+  fieldName: string;
+  labelTh: string;
+  defectReason: string;
+  defectReasonTh: string;
+  status: QualityDefectStatus;
+  firstDetectedAtUtc: string;
+  lastDetectedAtUtc: string;
+  resolvedAtUtc: string | null;
+}
+
+export interface TrackingNoteItem {
+  id: number;
+  osmId: string;
+  followUpStatus: TrackingFollowUpStatus;
+  noteText: string;
+  authorEmail: string;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+}
+
+export interface UpsertTrackingNoteRequest {
+  followUpStatus?: TrackingFollowUpStatus;
+  noteText: string;
+}
+
+export interface UpdateTrackingNoteRequest {
+  followUpStatus?: TrackingFollowUpStatus;
+  noteText?: string;
+}
+
+export interface TrackingNoteMutationResponse {
+  note: TrackingNoteItem;
+}
+
+export interface VolunteerActorInfo {
+  id: string | null;
+  name: string | null;
+  positionName: string | null;
+  scopeLabel: string | null;
+  scopeLevel: string | null;
+}
+
+export interface VolunteerFamilyMemberDetail {
+  citizenIdMasked: string | null;
+  hasCitizenId: boolean;
+  prefixId: string | null;
+  prefixNameTh: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  phone: string | null;
+  gender: string | null;
+  birthDate: string | null;
+  occupationId: string | null;
+  occupationNameTh: string | null;
+  educationId: string | null;
+  educationNameTh: string | null;
+  bloodType: string | null;
+  isSameAddress: boolean | null;
+  addressNumber: string | null;
+  alley: string | null;
+  street: string | null;
+  villageNo: string | null;
+  villageName: string | null;
+  villageNameTh: string | null;
+  provinceId: string | null;
+  provinceNameTh: string | null;
+  districtId: string | null;
+  districtNameTh: string | null;
+  subdistrictId: string | null;
+  subdistrictNameTh: string | null;
+  postalCode: string | null;
+}
+
+export interface VolunteerChildDetail extends VolunteerFamilyMemberDetail {
+  orderOfChildren: number;
+}
+
+export interface VolunteerOfficialPositionDetail {
+  id: number;
+  positionId: string | null;
+  positionNameTh: string | null;
+  customTitle: string | null;
+  recordId: string | null;
+  legacyCode: string | null;
+}
+
+export interface VolunteerSpecialSkillDetail {
+  id: number;
+  skillId: string | null;
+  skillNameTh: string | null;
+  customSkill: string | null;
+}
+
+export interface VolunteerClubPositionDetail {
+  id: number;
+  clubPositionId: string | null;
+  clubPositionNameTh: string | null;
+  appointedLevel: string | null;
+  termStartYear: string | null;
+  termEndYear: string | null;
+  appointedDate: string | null;
+  imagePath: string | null;
+  certificatePath: string | null;
+}
+
+export interface VolunteerTrainingDetail {
+  id: number;
+  recordId: string | null;
+  courseId: string | null;
+  courseNameTh: string | null;
+  legacyCode: string | null;
+  trainedYear: string | null;
+  topic: string | null;
+  channel: string | null;
+  elearningCourseKey: string | null;
+}
+
+export interface VolunteerElearningCourseDetail {
+  courseKey: string;
+  label: string | null;
+  note: string | null;
+  selectableUntil: string | null;
+  curriculumId: string | null;
+  completed: boolean | null;
+  completedAt: string | null;
+  completedLessons: number | null;
+  totalLessons: number | null;
+}
+
+export interface VolunteerProfileDetailResponse {
+  osmId: string;
+  osmCode: string | null;
+  fullName: string;
+  presenceStatus: PresenceStatus;
+  severity: VolunteerSeverityFilter;
+  openCriticalCount: number;
+  openWarningCount: number;
+  general: {
+    citizenIdMasked: string | null;
+    hasCitizenId: boolean;
+    prefixId: string | null;
+    prefixNameTh: string | null;
+    firstName: string | null;
+    lastName: string | null;
+    phone: string | null;
+    email: string | null;
+    profileImage: string | null;
+    gender: string | null;
+    osmYear: string | null;
+    osmRegisteredDate: string | null;
+    birthDate: string | null;
+    maritalStatus: string | null;
+    numberOfChildren: number | null;
+    occupationId: string | null;
+    occupationNameTh: string | null;
+    educationId: string | null;
+    educationNameTh: string | null;
+    bloodType: string | null;
+    volunteerStatus: string | null;
+    isSmartphoneOwner: boolean | null;
+  };
+  address: {
+    addressNumber: string | null;
+    alley: string | null;
+    street: string | null;
+    villageNo: string | null;
+    villageName: string | null;
+    villageCode: string | null;
+    villageNameTh: string | null;
+    subdistrictId: string | null;
+    subdistrictNameTh: string | null;
+    districtId: string | null;
+    districtNameTh: string | null;
+    provinceId: string | null;
+    provinceNameTh: string | null;
+    postalCode: string | null;
+    healthServiceId: string | null;
+    healthServiceCode: string;
+    healthServiceNameTh: string;
+    isHealthServiceUnassigned: boolean;
+  };
+  spouse: VolunteerFamilyMemberDetail | null;
+  children: VolunteerChildDetail[];
+  officialPositions: VolunteerOfficialPositionDetail[];
+  specialSkills: VolunteerSpecialSkillDetail[];
+  clubPositions: VolunteerClubPositionDetail[];
+  trainings: VolunteerTrainingDetail[];
+  elearning: {
+    meta: Record<string, unknown> | null;
+    courses: VolunteerElearningCourseDetail[];
+  };
+  allowanceAndSystem: {
+    allowanceStatus: AllowanceStatusCode;
+    osmShowbbody: string | null;
+    newRegistrationAllowanceStatus: string | null;
+    bankId: string | null;
+    bankNameTh: string | null;
+    bankAccountNumberMasked: string | null;
+    hasBankAccountNumber: boolean;
+    isActive: boolean | null;
+    approvalStatus: string | null;
+    osmStatus: string | null;
+    approvalDate: string | null;
+    sourceCreatedAt: string | null;
+    sourceUpdatedAt: string | null;
+    createdBy: VolunteerActorInfo | null;
+    updatedBy: VolunteerActorInfo | null;
+    approvedBy: VolunteerActorInfo | null;
+    lastSeenRunId: string | null;
+    detailSyncedAtUtc: string | null;
+    unexpectedFields: string[];
+  };
+  defects: {
+    open: VolunteerDetailDefectItem[];
+    resolved: VolunteerDetailDefectItem[];
+  };
+  trackingNotes: TrackingNoteItem[];
+}
+
+export interface VolunteerPiiRevealResponse {
+  osmId: string;
+  revealedAtUtc: string;
+  citizenId: string | null;
+  bankAccountNumber: string | null;
+  spouseCitizenId: string | null;
+  childrenCitizenIds: Array<{
+    orderOfChildren: number;
+    citizenId: string | null;
+  }>;
 }

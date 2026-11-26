@@ -1,0 +1,676 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  getQualityDefectReasonLabelTh,
+  type TrackingNoteItem,
+  type VolunteerAuditListItem,
+  type VolunteerListFilters,
+  type VolunteerListResponse,
+  type VolunteerPiiRevealResponse,
+  type VolunteerProfileDetailResponse,
+} from "../../shared/contracts.ts";
+import { App } from "../../src/App.tsx";
+import { createMockPortalApi } from "../../src/api/mock-portal-api.ts";
+import type { PortalApiClient } from "../../src/api/portal-api-client.ts";
+
+function renderApp(apiClient: PortalApiClient) {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+      },
+    },
+  });
+
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <App apiClient={apiClient} />
+    </QueryClientProvider>,
+  );
+}
+
+const MOCK_LIST_ITEM: VolunteerAuditListItem = {
+  osmId: "osm-drawer-01",
+  osmCode: "0054060101",
+  fullName: "นายสมชาย ใจดี",
+  citizenIdMasked: "1-5406-xxxxx-xx-x",
+  subdistrictCode: "540601",
+  subdistrictNameTh: "บ้านหนุน",
+  villageNo: "1",
+  villageCode: "540601001",
+  villageNameTh: "บ้านหนุนเหนือ",
+  healthServiceCode: "GA0006419",
+  healthServiceNameTh: "รพ.สต.บ้านหนุน",
+  isHealthServiceUnassigned: false,
+  presenceStatus: "ACTIVE",
+  allowanceStatus: "1",
+  severity: "CRITICAL",
+  openCriticalCount: 2,
+  openWarningCount: 0,
+  openDefects: [
+    { ruleCode: "CRITICAL_PHONE", severity: "CRITICAL", labelTh: "เบอร์โทรศัพท์" },
+    {
+      ruleCode: "CRITICAL_BANK_ACCOUNT_NUMBER",
+      severity: "CRITICAL",
+      labelTh: "เลขบัญชีธนาคาร (รับค่าป่วยการ)",
+    },
+  ],
+  latestNote: null,
+  detailSyncedAtUtc: "2026-11-26T09:00:00.000Z",
+};
+
+const MOCK_LIST_RESPONSE: VolunteerListResponse = {
+  items: [MOCK_LIST_ITEM],
+  pagination: {
+    page: 1,
+    pageSize: 25,
+    total: 1,
+    totalPages: 1,
+    districtTotal: 1,
+  },
+  appliedFilters: {
+    subdistrictCode: null,
+    villageNo: null,
+    healthServiceCode: null,
+    severity: null,
+    ruleCode: null,
+    presenceStatus: null,
+    allowanceStatus: null,
+    hasNote: null,
+    hasSearchQuery: false,
+  },
+  filterOptions: {
+    villages: [],
+    healthServices: [],
+  },
+};
+
+function makeMockDetail(): VolunteerProfileDetailResponse {
+  return {
+    osmId: "osm-drawer-01",
+    osmCode: "0054060101",
+    fullName: "นายสมชาย ใจดี",
+    presenceStatus: "ACTIVE",
+    severity: "CRITICAL",
+    openCriticalCount: 2,
+    openWarningCount: 0,
+    general: {
+      citizenIdMasked: "1-5406-xxxxx-xx-x",
+      hasCitizenId: true,
+      prefixId: "01",
+      prefixNameTh: "นาย",
+      firstName: "สมชาย",
+      lastName: "ใจดี",
+      phone: "0000000000",
+      email: "somchai@example.test",
+      profileImage: null,
+      gender: "male",
+      osmYear: "2560",
+      osmRegisteredDate: "2017-01-15",
+      birthDate: "1985-04-12",
+      maritalStatus: "married",
+      numberOfChildren: 1,
+      occupationId: "occ-01",
+      occupationNameTh: "เกษตรกรรม",
+      educationId: "edu-02",
+      educationNameTh: "มัธยมศึกษาตอนปลาย",
+      bloodType: "O",
+      volunteerStatus: "already_volunteer",
+      isSmartphoneOwner: true,
+    },
+    address: {
+      addressNumber: "12/3",
+      alley: "ซอย 1",
+      street: "ถนนสอง-แพร่",
+      villageNo: "01",
+      villageName: null,
+      villageCode: "540601001",
+      villageNameTh: "บ้านหนุนเหนือ",
+      subdistrictId: "540601",
+      subdistrictNameTh: "บ้านหนุน",
+      districtId: "5406",
+      districtNameTh: "สอง",
+      provinceId: "54",
+      provinceNameTh: "แพร่",
+      postalCode: "54120",
+      healthServiceId: "GA0006419",
+      healthServiceCode: "GA0006419",
+      healthServiceNameTh: "รพ.สต.บ้านหนุน",
+      isHealthServiceUnassigned: false,
+    },
+    spouse: {
+      citizenIdMasked: "1-5406-xxxxx-xx-x",
+      hasCitizenId: true,
+      prefixId: "02",
+      prefixNameTh: "นาง",
+      firstName: "มาลี",
+      lastName: "ใจดี",
+      phone: "0812345678",
+      gender: "female",
+      birthDate: "1987-06-20",
+      occupationId: "occ-02",
+      occupationNameTh: "ค้าขาย",
+      educationId: "edu-01",
+      educationNameTh: "ประถมศึกษา",
+      bloodType: "A",
+      isSameAddress: true,
+      addressNumber: "12/3",
+      alley: null,
+      street: null,
+      villageNo: "01",
+      villageName: null,
+      villageNameTh: "บ้านหนุนเหนือ",
+      provinceId: "54",
+      provinceNameTh: "แพร่",
+      districtId: "5406",
+      districtNameTh: "สอง",
+      subdistrictId: "540601",
+      subdistrictNameTh: "บ้านหนุน",
+      postalCode: "54120",
+    },
+    children: [
+      {
+        orderOfChildren: 1,
+        citizenIdMasked: "3-5406-xxxxx-xx-x",
+        hasCitizenId: true,
+        prefixId: "03",
+        prefixNameTh: "เด็กชาย",
+        firstName: "ต้นกล้า",
+        lastName: "ใจดี",
+        phone: null,
+        gender: "male",
+        birthDate: "2010-05-01",
+        occupationId: "occ-03",
+        occupationNameTh: "นักเรียน/นักศึกษา",
+        educationId: "edu-01",
+        educationNameTh: "ประถมศึกษา",
+        bloodType: "O",
+        isSameAddress: true,
+        addressNumber: null,
+        alley: null,
+        street: null,
+        villageNo: null,
+        villageName: null,
+        villageNameTh: null,
+        provinceId: "54",
+        provinceNameTh: "แพร่",
+        districtId: "5406",
+        districtNameTh: "สอง",
+        subdistrictId: "540601",
+        subdistrictNameTh: "บ้านหนุน",
+        postalCode: null,
+      },
+    ],
+    officialPositions: [
+      {
+        id: 1,
+        positionId: "pos-01",
+        positionNameTh: "ประธาน อสม. หมู่บ้าน",
+        customTitle: null,
+        recordId: "op-1",
+        legacyCode: "L01",
+      },
+    ],
+    specialSkills: [
+      {
+        id: 1,
+        skillId: "sk-01",
+        skillNameTh: "อสม. เชี่ยวชาญการดูแลผู้สูงอายุ",
+        customSkill: "ดูแลผู้สูงอายุติดเตียง",
+      },
+    ],
+    clubPositions: [
+      {
+        id: 1,
+        clubPositionId: "club-01",
+        clubPositionNameTh: "กรรมการชมรม อสม. ตำบล",
+        appointedLevel: "subdistrict",
+        termStartYear: "2567",
+        termEndYear: "2571",
+        appointedDate: "2024-03-01",
+        imagePath: null,
+        certificatePath: null,
+      },
+    ],
+    trainings: [
+      {
+        id: 1,
+        recordId: "trn-1",
+        courseId: "crs-01",
+        courseNameTh: "หลักสูตร อสม. มาตรฐาน (43 ชั่วโมง)",
+        legacyCode: "T01",
+        trainedYear: "2568",
+        topic: "การคัดกรองโรคไม่ติดต่อเรื้อรัง",
+        channel: "onsite",
+        elearningCourseKey: null,
+      },
+    ],
+    elearning: {
+      meta: { total_completed: 1 },
+      courses: [
+        {
+          courseKey: "el-ncd-2568",
+          label: "หลักสูตร NCDs ออนไลน์",
+          note: "ผ่านเกณฑ์ 100%",
+          selectableUntil: null,
+          curriculumId: "cur-01",
+          completed: true,
+          completedAt: "2026-02-10T09:00:00.000Z",
+          completedLessons: 5,
+          totalLessons: 5,
+        },
+      ],
+    },
+    allowanceAndSystem: {
+      allowanceStatus: "1",
+      osmShowbbody: "1",
+      newRegistrationAllowanceStatus: "eligible",
+      bankId: "478fa3bb-942d-4605-9cb6-db82d263ea05",
+      bankNameTh: "ธนาคารเพื่อการเกษตรและสหกรณ์การเกษตร (ธ.ก.ส.)",
+      bankAccountNumberMasked: "xxx-x-xx432-1",
+      hasBankAccountNumber: true,
+      isActive: true,
+      approvalStatus: "approved",
+      osmStatus: "",
+      approvalDate: "2024-01-10T00:00:00.000Z",
+      sourceCreatedAt: "2024-01-01T00:00:00.000Z",
+      sourceUpdatedAt: "2026-11-26T08:00:00.000Z",
+      createdBy: {
+        id: "u1",
+        name: "จนท.บันทึก",
+        positionName: "นักวิชาการสาธารณสุข",
+        scopeLabel: null,
+        scopeLevel: null,
+      },
+      updatedBy: {
+        id: "u2",
+        name: "จนท.แก้ไข",
+        positionName: null,
+        scopeLabel: "อ.สอง",
+        scopeLevel: null,
+      },
+      approvedBy: {
+        id: "u3",
+        name: "สสอ.สอง",
+        positionName: null,
+        scopeLabel: null,
+        scopeLevel: "district",
+      },
+      lastSeenRunId: "sync_20261126_001",
+      detailSyncedAtUtc: "2026-11-26T09:00:00.000Z",
+      unexpectedFields: [],
+    },
+    defects: {
+      open: [
+        {
+          ruleCode: "CRITICAL_PHONE",
+          severity: "CRITICAL",
+          section: "tab1_general",
+          fieldName: "phone",
+          labelTh: "เบอร์โทรศัพท์",
+          defectReason: "MISSING_OR_PLACEHOLDER",
+          defectReasonTh: getQualityDefectReasonLabelTh("MISSING_OR_PLACEHOLDER"),
+          status: "OPEN",
+          firstDetectedAtUtc: "2026-11-20T09:00:00.000Z",
+          lastDetectedAtUtc: "2026-11-26T09:00:00.000Z",
+          resolvedAtUtc: null,
+        },
+        {
+          ruleCode: "CRITICAL_BANK_ACCOUNT_NUMBER",
+          severity: "CRITICAL",
+          section: "tab6_allowance",
+          fieldName: "bank_account_number",
+          labelTh: "เลขบัญชีธนาคาร (รับค่าป่วยการ)",
+          defectReason: "INVALID_DUMMY_VALUE",
+          defectReasonTh: getQualityDefectReasonLabelTh("INVALID_DUMMY_VALUE"),
+          status: "OPEN",
+          firstDetectedAtUtc: "2026-11-20T09:00:00.000Z",
+          lastDetectedAtUtc: "2026-11-26T09:00:00.000Z",
+          resolvedAtUtc: null,
+        },
+      ],
+      resolved: [
+        {
+          ruleCode: "CRITICAL_POSTAL_CODE",
+          severity: "CRITICAL",
+          section: "tab1_address",
+          fieldName: "postal_code",
+          labelTh: "รหัสไปรษณีย์",
+          defectReason: "MISSING_OR_PLACEHOLDER",
+          defectReasonTh: getQualityDefectReasonLabelTh("MISSING_OR_PLACEHOLDER"),
+          status: "RESOLVED",
+          firstDetectedAtUtc: "2026-11-20T09:00:00.000Z",
+          lastDetectedAtUtc: "2026-11-20T09:00:00.000Z",
+          resolvedAtUtc: "2026-11-25T10:30:00.000Z",
+        },
+      ],
+    },
+    trackingNotes: [],
+  };
+}
+
+describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Reveal & Tracking Notes", () => {
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    globalThis.fetch = vi.fn(() => {
+      throw new Error("Seam 2 tests must never invoke live network fetch()");
+    }) as unknown as typeof fetch;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    vi.restoreAllMocks();
+  });
+
+  it("opens the accessible slide-over Detail Drawer across all 6 ThaiPHC tabs with resolved lookup labels, inline defect highlights, collapsible resolved history, Escape dismissal, and focus restoration", async () => {
+    const user = userEvent.setup();
+    const api = createMockPortalApi({
+      volunteers: MOCK_LIST_RESPONSE,
+      volunteerDetails: { "osm-drawer-01": makeMockDetail() },
+    });
+
+    renderApp(api);
+    await screen.findByText("officer.song@moph.go.th");
+    await user.click(screen.getByRole("button", { name: /ตรวจสอบรายชื่อ อสม\./ }));
+
+    const inspectButton = await screen.findByRole("button", {
+      name: /ตรวจสอบ 6 แท็บ นายสมชาย ใจดี/,
+    });
+    await user.click(inspectButton);
+
+    const dialog = await screen.findByRole("dialog", { name: /นายสมชาย ใจดี/ });
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+
+    // Verify all 6 ThaiPHC tab names exist in the tablist
+    const tablist = within(dialog).getByRole("tablist");
+    const tabs = within(tablist).getAllByRole("tab");
+    expect(tabs).toHaveLength(6);
+    expect(tabs.map((t) => t.textContent)).toEqual([
+      expect.stringContaining("ข้อมูลทั่วไปและครอบครัว"),
+      expect.stringContaining("ตำแหน่งทางการ"),
+      expect.stringContaining("ความชำนาญพิเศษ"),
+      expect.stringContaining("ตำแหน่งชมรม"),
+      expect.stringContaining("การอบรมและ e-Learning"),
+      expect.stringContaining("สิทธิ์ค่าป่วยการและประวัติระบบ"),
+    ]);
+
+    // Tab 1: resolved lookups + inline defect highlight on phone field
+    const tab1Panel = within(dialog).getByRole("tabpanel");
+    expect(tab1Panel).toHaveTextContent("เกษตรกรรม");
+    expect(tab1Panel).toHaveTextContent("มัธยมศึกษาตอนปลาย");
+    expect(tab1Panel).toHaveTextContent("บ้านหนุนเหนือ");
+    expect(tab1Panel).toHaveTextContent("รพ.สต.บ้านหนุน");
+    expect(tab1Panel).toHaveTextContent("มาลี");
+    expect(tab1Panel).toHaveTextContent("ต้นกล้า");
+    // Inline defect highlight on phone field
+    const phoneField = within(tab1Panel).getByTestId("profile-field-phone");
+    expect(phoneField).toHaveAttribute("data-defect-severity", "CRITICAL");
+    expect(phoneField).toHaveTextContent(getQualityDefectReasonLabelTh("MISSING_OR_PLACEHOLDER"));
+
+    // Collapsible resolved defects history starts collapsed and reveals resolved item when expanded
+    const resolvedToggle = within(dialog).getByRole("button", {
+      name: /รายการที่แก้ไขแล้ว/,
+    });
+    expect(resolvedToggle).toHaveAttribute("aria-expanded", "false");
+    expect(within(dialog).queryByText(/ยืนยันเมื่อ/)).not.toBeInTheDocument();
+    await user.click(resolvedToggle);
+    expect(resolvedToggle).toHaveAttribute("aria-expanded", "true");
+    expect(within(dialog).getByText(/ยืนยันเมื่อ/)).toBeInTheDocument();
+
+    // Switch through Tabs 2–6 and verify resolved labels + Tab 6 inline bank defect highlight
+    await user.click(tabs[1]!);
+    expect(within(dialog).getByRole("tabpanel")).toHaveTextContent("ประธาน อสม. หมู่บ้าน");
+
+    await user.click(tabs[2]!);
+    expect(within(dialog).getByRole("tabpanel")).toHaveTextContent("อสม. เชี่ยวชาญการดูแลผู้สูงอายุ");
+
+    await user.click(tabs[3]!);
+    expect(within(dialog).getByRole("tabpanel")).toHaveTextContent("กรรมการชมรม อสม. ตำบล");
+
+    await user.click(tabs[4]!);
+    const tab5Panel = within(dialog).getByRole("tabpanel");
+    expect(tab5Panel).toHaveTextContent("หลักสูตร อสม. มาตรฐาน (43 ชั่วโมง)");
+    expect(tab5Panel).toHaveTextContent("หลักสูตร NCDs ออนไลน์");
+
+    await user.click(tabs[5]!);
+    const tab6Panel = within(dialog).getByRole("tabpanel");
+    expect(tab6Panel).toHaveTextContent("ธนาคารเพื่อการเกษตรและสหกรณ์การเกษตร (ธ.ก.ส.)");
+    expect(tab6Panel).toHaveTextContent("xxx-x-xx432-1");
+    const bankField = within(tab6Panel).getByTestId("profile-field-bank_account_number");
+    expect(bankField).toHaveAttribute("data-defect-severity", "CRITICAL");
+    expect(bankField).toHaveTextContent(getQualityDefectReasonLabelTh("INVALID_DUMMY_VALUE"));
+
+    // Focus trap exercises real wrap-around at both boundaries (first <-> last focusable inside dialog)
+    const focusables = Array.from(
+      dialog.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      ),
+    );
+    expect(focusables.length).toBeGreaterThan(2);
+    const firstFocusable = focusables[0]!;
+    const lastFocusable = focusables[focusables.length - 1]!;
+
+    firstFocusable.focus();
+    await user.keyboard("{Shift>}{Tab}{/Shift}");
+    expect(document.activeElement).toBe(lastFocusable);
+
+    await user.keyboard("{Tab}");
+    expect(document.activeElement).toBe(firstFocusable);
+
+    // Escape dismisses the drawer and restores focus to the triggering button
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(inspectButton);
+  });
+
+  it("renders WARNING-only profiles with amber warning summary banner styling instead of CRITICAL tokens", async () => {
+    const user = userEvent.setup();
+    const warningDetail: VolunteerProfileDetailResponse = {
+      ...makeMockDetail(),
+      severity: "WARNING",
+      openCriticalCount: 0,
+      openWarningCount: 1,
+      trainings: [],
+      defects: {
+        open: [
+          {
+            ruleCode: "WARNING_TRAININGS_EMPTY",
+            severity: "WARNING",
+            section: "tab5_trainings",
+            fieldName: "trainings",
+            labelTh: "ประวัติการอบรม",
+            defectReason: "TRAININGS_LIST_EMPTY",
+            defectReasonTh: getQualityDefectReasonLabelTh("TRAININGS_LIST_EMPTY"),
+            status: "OPEN",
+            firstDetectedAtUtc: "2026-11-26T09:00:00.000Z",
+            lastDetectedAtUtc: "2026-11-26T09:00:00.000Z",
+            resolvedAtUtc: null,
+          },
+        ],
+        resolved: [],
+      },
+    };
+
+    const api = createMockPortalApi({
+      volunteers: MOCK_LIST_RESPONSE,
+      volunteerDetails: { "osm-drawer-01": warningDetail },
+    });
+
+    renderApp(api);
+    await screen.findByText("officer.song@moph.go.th");
+    await user.click(screen.getByRole("button", { name: /ตรวจสอบรายชื่อ อสม\./ }));
+    await user.click(await screen.findByRole("button", { name: /ตรวจสอบ 6 แท็บ นายสมชาย ใจดี/ }));
+
+    const dialog = await screen.findByRole("dialog", { name: /นายสมชาย ใจดี/ });
+    const defectSummary = within(dialog).getByRole("region", {
+      name: /สรุปรายการข้อมูลไม่สมบูรณ์/,
+    });
+    expect(defectSummary).toHaveAttribute("data-banner-severity", "WARNING");
+    expect(defectSummary).toHaveTextContent("WARNING");
+  });
+
+  it("masks citizen IDs and bank account by default, reveals unmasked PII on explicit audited click, and automatically re-masks when the drawer closes", async () => {
+    const user = userEvent.setup();
+    const RAW_CITIZEN = "1540600000013";
+    const RAW_SPOUSE_CITIZEN = "1540600000021";
+    const RAW_CHILD_CITIZEN = "3540600000044";
+    const RAW_BANK = "0987654321";
+
+    const revealedCalls: string[] = [];
+    const revealFixture: VolunteerPiiRevealResponse = {
+      osmId: "osm-drawer-01",
+      revealedAtUtc: "2026-11-26T10:15:00.000Z",
+      citizenId: RAW_CITIZEN,
+      bankAccountNumber: RAW_BANK,
+      spouseCitizenId: RAW_SPOUSE_CITIZEN,
+      childrenCitizenIds: [{ orderOfChildren: 1, citizenId: RAW_CHILD_CITIZEN }],
+    };
+
+    const api = createMockPortalApi({
+      volunteers: MOCK_LIST_RESPONSE,
+      volunteerDetails: { "osm-drawer-01": makeMockDetail() },
+      volunteerPiiReveals: (osmId) => {
+        revealedCalls.push(osmId);
+        return revealFixture;
+      },
+    });
+
+    renderApp(api);
+    await screen.findByText("officer.song@moph.go.th");
+    await user.click(screen.getByRole("button", { name: /ตรวจสอบรายชื่อ อสม\./ }));
+
+    const inspectButton = await screen.findByRole("button", {
+      name: /ตรวจสอบ 6 แท็บ นายสมชาย ใจดี/,
+    });
+    await user.click(inspectButton);
+
+    const dialog = await screen.findByRole("dialog", { name: /นายสมชาย ใจดี/ });
+
+    // Strictly masked by default across header and Tab 1
+    expect(dialog).toHaveTextContent("1-5406-xxxxx-xx-x");
+    expect(dialog).not.toHaveTextContent(RAW_CITIZEN);
+    expect(dialog).not.toHaveTextContent(RAW_SPOUSE_CITIZEN);
+    expect(dialog).not.toHaveTextContent(RAW_CHILD_CITIZEN);
+    expect(dialog).not.toHaveTextContent(RAW_BANK);
+
+    // Click explicit audited PII Reveal button
+    const revealButton = within(dialog).getByRole("button", {
+      name: /แสดงข้อมูลเต็ม/,
+    });
+    await user.click(revealButton);
+
+    expect(revealedCalls).toEqual(["osm-drawer-01"]);
+    // Unmasked citizen_id appears in both the sticky drawer header and Tab 1.1 citizen_id field
+    expect(await within(dialog).findAllByText(RAW_CITIZEN)).toHaveLength(2);
+    expect(within(dialog).getByText(RAW_SPOUSE_CITIZEN)).toBeInTheDocument();
+    expect(within(dialog).getByText(RAW_CHILD_CITIZEN)).toBeInTheDocument();
+
+    // Switch to Tab 6 -> bank account is also revealed in the current session
+    await user.click(within(dialog).getByRole("tab", { name: /สิทธิ์ค่าป่วยการและประวัติระบบ/ }));
+    expect(within(dialog).getByText(RAW_BANK)).toBeInTheDocument();
+
+    // Close drawer via Escape -> re-open same volunteer -> MUST automatically re-mask all PII
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    await user.click(inspectButton);
+    const reopenedDialog = await screen.findByRole("dialog", { name: /นายสมชาย ใจดี/ });
+    expect(reopenedDialog).toHaveTextContent("1-5406-xxxxx-xx-x");
+    expect(reopenedDialog).not.toHaveTextContent(RAW_CITIZEN);
+    expect(reopenedDialog).not.toHaveTextContent(RAW_SPOUSE_CITIZEN);
+    expect(reopenedDialog).not.toHaveTextContent(RAW_CHILD_CITIZEN);
+    expect(reopenedDialog).not.toHaveTextContent(RAW_BANK);
+    expect(revealedCalls).toHaveLength(1);
+  });
+
+  it("creates and updates internal Tracking Notes inside the drawer with internal-only notice and immediately reflects saved notes in the Volunteer Audit table & hasNote filter", async () => {
+    const user = userEvent.setup();
+    let latestSavedNote: TrackingNoteItem | null = null;
+
+    const api = createMockPortalApi({
+      volunteers: (filters?: VolunteerListFilters) => {
+        const item: VolunteerAuditListItem = {
+          ...MOCK_LIST_ITEM,
+          latestNote: latestSavedNote
+            ? {
+                id: latestSavedNote.id,
+                followUpStatus: latestSavedNote.followUpStatus,
+                noteText: latestSavedNote.noteText,
+                authorEmail: latestSavedNote.authorEmail,
+                updatedAtUtc: latestSavedNote.updatedAtUtc,
+              }
+            : null,
+        };
+        const matchesHasNote = filters?.hasNote === true ? item.latestNote !== null : true;
+        const items = matchesHasNote ? [item] : [];
+        return {
+          ...MOCK_LIST_RESPONSE,
+          items,
+          pagination: {
+            ...MOCK_LIST_RESPONSE.pagination,
+            total: items.length,
+            totalPages: items.length > 0 ? 1 : 0,
+          },
+          appliedFilters: {
+            ...MOCK_LIST_RESPONSE.appliedFilters,
+            hasNote: filters?.hasNote ?? null,
+          },
+        };
+      },
+      volunteerDetails: { "osm-drawer-01": makeMockDetail() },
+      onCreateTrackingNote: (_osmId, note) => {
+        latestSavedNote = note;
+      },
+      onUpdateTrackingNote: (_osmId, note) => {
+        latestSavedNote = note;
+      },
+    });
+
+    renderApp(api);
+    await screen.findByText("officer.song@moph.go.th");
+    await user.click(screen.getByRole("button", { name: /ตรวจสอบรายชื่อ อสม\./ }));
+
+    // Open drawer for osm-drawer-01
+    await user.click(await screen.findByRole("button", { name: /ตรวจสอบ 6 แท็บ นายสมชาย ใจดี/ }));
+    const dialog = await screen.findByRole("dialog", { name: /นายสมชาย ใจดี/ });
+
+    // Internal-only ThaiPHC isolation notice must be clearly visible
+    expect(dialog).toHaveTextContent("บันทึกภายใน สสอ. — ไม่ส่งกลับไปยัง ThaiPHC");
+
+    // Create a new Tracking Note
+    await user.selectOptions(within(dialog).getByLabelText("สถานะติดตามงาน"), "NOTIFIED_FACILITY");
+    await user.type(
+      within(dialog).getByLabelText("รายละเอียดบันทึกติดตาม"),
+      "แจ้ง รพ.สต.บ้านหนุน แก้ไขเบอร์โทรแล้ว",
+    );
+    await user.click(within(dialog).getByRole("button", { name: /บันทึกโน้ต/ }));
+
+    expect(await within(dialog).findByText("แจ้ง รพ.สต.บ้านหนุน แก้ไขเบอร์โทรแล้ว")).toBeInTheDocument();
+    expect(within(dialog).getByText("officer.song@moph.go.th")).toBeInTheDocument();
+
+    // Edit the existing Tracking Note inline
+    await user.click(within(dialog).getByRole("button", { name: /แก้ไขบันทึกติดตาม/ }));
+    const editStatusSelect = within(dialog).getByLabelText("แก้ไขสถานะติดตามงาน");
+    const editTextarea = within(dialog).getByLabelText("แก้ไขรายละเอียดบันทึกติดตาม");
+    await user.selectOptions(editStatusSelect, "AWAITING_SYNC_VERIFY");
+    await user.clear(editTextarea);
+    await user.type(editTextarea, "รพ.สต. แก้ไขใน ThaiPHC แล้ว รอซิงก์ยืนยัน");
+    await user.click(within(dialog).getByRole("button", { name: /บันทึกการแก้ไข/ }));
+
+    expect(
+      await within(dialog).findByText("รพ.สต. แก้ไขใน ThaiPHC แล้ว รอซิงก์ยืนยัน"),
+    ).toBeInTheDocument();
+
+    // Close drawer -> table row & hasNote filter immediately show the saved note
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /เฉพาะมีบันทึกติดตาม/ }));
+    const table = await screen.findByRole("table", { name: /ตารางตรวจสอบรายชื่อ อสม\./ });
+    expect(table).toHaveTextContent("รอซิงก์ยืนยัน");
+    expect(table).toHaveTextContent("รพ.สต. แก้ไขใน ThaiPHC แล้ว รอซิงก์ยืนยัน");
+  });
+});

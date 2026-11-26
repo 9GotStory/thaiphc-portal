@@ -13,8 +13,13 @@ import type {
   SyncRunsResponse,
   SyncRunSummary,
   SyncStepResponse,
+  TrackingNoteMutationResponse,
+  UpdateTrackingNoteRequest,
+  UpsertTrackingNoteRequest,
   VolunteerListFilters,
   VolunteerListResponse,
+  VolunteerPiiRevealResponse,
+  VolunteerProfileDetailResponse,
 } from "../../shared/contracts.ts";
 
 export class PortalApiError extends Error {
@@ -35,6 +40,17 @@ export interface PortalApiClient {
   getMe: () => Promise<OperatorSessionResponse>;
   getDashboardSummary: (filters?: DashboardSummaryFilters) => Promise<DashboardSummaryResponse>;
   getVolunteers: (filters?: VolunteerListFilters) => Promise<VolunteerListResponse>;
+  getVolunteerDetail: (osmId: string) => Promise<VolunteerProfileDetailResponse>;
+  revealVolunteerPii: (osmId: string) => Promise<VolunteerPiiRevealResponse>;
+  createTrackingNote: (
+    osmId: string,
+    request: UpsertTrackingNoteRequest,
+  ) => Promise<TrackingNoteMutationResponse>;
+  updateTrackingNote: (
+    osmId: string,
+    noteId: number,
+    request: UpdateTrackingNoteRequest,
+  ) => Promise<TrackingNoteMutationResponse>;
   runGate0Probe: () => Promise<Gate0ProbeReport>;
   getSyncRuns: () => Promise<SyncRunsResponse>;
   getActiveSync: () => Promise<ActiveSyncResponse>;
@@ -139,6 +155,33 @@ export function createHttpPortalApiClient(): PortalApiClient {
         query.length > 0 ? `/api/volunteers?${query}` : "/api/volunteers",
       );
     },
+    getVolunteerDetail: (osmId: string) =>
+      requestJson<VolunteerProfileDetailResponse>(`/api/volunteers/${encodeURIComponent(osmId)}`),
+    revealVolunteerPii: (osmId: string) =>
+      requestJson<VolunteerPiiRevealResponse>(
+        `/api/volunteers/${encodeURIComponent(osmId)}/reveal`,
+        {
+          method: "POST",
+        },
+      ),
+    createTrackingNote: (osmId: string, request: UpsertTrackingNoteRequest) =>
+      requestJson<TrackingNoteMutationResponse>(
+        `/api/volunteers/${encodeURIComponent(osmId)}/notes`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(request),
+        },
+      ),
+    updateTrackingNote: (osmId: string, noteId: number, request: UpdateTrackingNoteRequest) =>
+      requestJson<TrackingNoteMutationResponse>(
+        `/api/volunteers/${encodeURIComponent(osmId)}/notes/${noteId}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(request),
+        },
+      ),
     runGate0Probe: () =>
       requestJson<Gate0ProbeReport>("/api/gate0/probe", {
         method: "POST",

@@ -1,0 +1,317 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Check, OctagonAlert, Pencil, Save, StickyNote, X } from "lucide-react";
+import { useState, type FormEvent } from "react";
+import {
+  getTrackingFollowUpLabel,
+  TRACKING_FOLLOW_UP_STATUS_LABELS,
+  type TrackingFollowUpStatus,
+  type TrackingNoteItem,
+} from "../../../shared/contracts.ts";
+import type { PortalApiClient } from "../../api/portal-api-client.ts";
+import { formatBangkokTimestamp } from "../../lib/formatters.ts";
+
+const FOLLOW_UP_STATUS_KEYS = Object.keys(
+  TRACKING_FOLLOW_UP_STATUS_LABELS,
+) as TrackingFollowUpStatus[];
+
+interface NoteEditorFieldsProps {
+  statusInputId: string;
+  textInputId: string;
+  statusLabel: string;
+  textLabel: string;
+  placeholder?: string;
+  followUpStatus: TrackingFollowUpStatus;
+  noteText: string;
+  error: string | null;
+  onChangeStatus: (status: TrackingFollowUpStatus) => void;
+  onChangeText: (text: string) => void;
+}
+
+function NoteEditorFields({
+  statusInputId,
+  textInputId,
+  statusLabel,
+  textLabel,
+  placeholder,
+  followUpStatus,
+  noteText,
+  error,
+  onChangeStatus,
+  onChangeText,
+}: NoteEditorFieldsProps) {
+  return (
+    <>
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+        <div className="sm:col-span-1">
+          <label
+            htmlFor={statusInputId}
+            className="mb-1 block text-[11px] font-semibold text-muted-foreground"
+          >
+            {statusLabel}
+          </label>
+          <select
+            id={statusInputId}
+            value={followUpStatus}
+            onChange={(e) => onChangeStatus(e.target.value as TrackingFollowUpStatus)}
+            className="w-full rounded-md border border-input bg-card px-2.5 py-1.5 text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          >
+            {FOLLOW_UP_STATUS_KEYS.map((statusKey) => (
+              <option key={statusKey} value={statusKey}>
+                {getTrackingFollowUpLabel(statusKey)}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="sm:col-span-2">
+          <label
+            htmlFor={textInputId}
+            className="mb-1 block text-[11px] font-semibold text-muted-foreground"
+          >
+            {textLabel}
+          </label>
+          <textarea
+            id={textInputId}
+            rows={2}
+            value={noteText}
+            onChange={(e) => onChangeText(e.target.value)}
+            placeholder={placeholder}
+            className="w-full rounded-md border border-input bg-card px-2.5 py-1.5 text-xs leading-relaxed text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          />
+        </div>
+      </div>
+
+      {error ? (
+        <p role="alert" className="flex items-center gap-1.5 text-xs font-medium text-critical-fg">
+          <OctagonAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>{error}</span>
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+interface VolunteerTrackingNotesPanelProps {
+  osmId: string;
+  notes: readonly TrackingNoteItem[];
+  apiClient: PortalApiClient;
+}
+
+export function VolunteerTrackingNotesPanel({
+  osmId,
+  notes,
+  apiClient,
+}: VolunteerTrackingNotesPanelProps) {
+  const queryClient = useQueryClient();
+  const [followUpStatus, setFollowUpStatus] = useState<TrackingFollowUpStatus>("NOT_STARTED");
+  const [noteText, setNoteText] = useState("");
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const [editingNoteId, setEditingNoteId] = useState<number | null>(null);
+  const [editStatus, setEditStatus] = useState<TrackingFollowUpStatus>("NOT_STARTED");
+  const [editText, setEditText] = useState("");
+  const [editError, setEditError] = useState<string | null>(null);
+
+  const createMutation = useMutation({
+    mutationFn: () =>
+      apiClient.createTrackingNote(osmId, {
+        followUpStatus,
+        noteText: noteText.trim(),
+      }),
+    onSuccess: async () => {
+      setNoteText("");
+      setFormError(null);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["volunteer-detail", osmId] }),
+        queryClient.invalidateQueries({ queryKey: ["volunteers-audit"] }),
+      ]);
+    },
+    onError: (error) => {
+      setFormError(error instanceof Error ? error.message : "ไม่สามารถบันทึกโน้ตติดตามได้");
+    },
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: (payload: {
+      noteId: number;
+      followUpStatus: TrackingFollowUpStatus;
+      noteText: string;
+    }) =>
+      apiClient.updateTrackingNote(osmId, payload.noteId, {
+        followUpStatus: payload.followUpStatus,
+        noteText: payload.noteText,
+      }),
+    onSuccess: async () => {
+      setEditingNoteId(null);
+      setEditError(null);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["volunteer-detail", osmId] }),
+        queryClient.invalidateQueries({ queryKey: ["volunteers-audit"] }),
+      ]);
+    },
+    onError: (error) => {
+      setEditError(error instanceof Error ? error.message : "ไม่สามารถแก้ไขโน้ตติดตามได้");
+    },
+  });
+
+  function handleCreateSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const trimmed = noteText.trim();
+    if (trimmed.length === 0) {
+      setFormError("กรุณากรอกรายละเอียดบันทึกติดตามก่อนบันทึก");
+      return;
+    }
+    setFormError(null);
+    createMutation.mutate();
+  }
+
+  function startEdit(note: TrackingNoteItem) {
+    setEditingNoteId(note.id);
+    setEditStatus(note.followUpStatus);
+    setEditText(note.noteText);
+    setEditError(null);
+  }
+
+  function handleUpdateSubmit(event: FormEvent<HTMLFormElement>, noteId: number) {
+    event.preventDefault();
+    const trimmed = editText.trim();
+    if (trimmed.length === 0) {
+      setEditError("กรุณากรอกรายละเอียดบันทึกติดตาม");
+      return;
+    }
+    setEditError(null);
+    updateMutation.mutate({
+      noteId,
+      followUpStatus: editStatus,
+      noteText: trimmed,
+    });
+  }
+
+  return (
+    <section
+      aria-label="บันทึกติดตามงาน (Tracking Note)"
+      className="space-y-3 rounded-xl border border-border bg-muted/35 p-4"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+          <StickyNote className="h-4 w-4 text-primary" aria-hidden="true" />
+          <span>บันทึกติดตามงาน ({notes.length})</span>
+        </h3>
+        <span className="rounded border border-slate-300 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700">
+          บันทึกภายใน สสอ. — ไม่ส่งกลับไปยัง ThaiPHC
+        </span>
+      </div>
+
+      {/* Create Tracking Note Form */}
+      <form
+        onSubmit={handleCreateSubmit}
+        className="space-y-2.5 rounded-lg border border-border bg-card p-3"
+      >
+        <NoteEditorFields
+          statusInputId="tracking-note-status-select"
+          textInputId="tracking-note-text-input"
+          statusLabel="สถานะติดตามงาน"
+          textLabel="รายละเอียดบันทึกติดตาม"
+          placeholder="เช่น แจ้ง รพ.สต.บ้านหนุน ตรวจสอบเบอร์โทรและเลขบัญชีแล้ว..."
+          followUpStatus={followUpStatus}
+          noteText={noteText}
+          error={formError}
+          onChangeStatus={setFollowUpStatus}
+          onChangeText={setNoteText}
+        />
+
+        <div className="flex justify-end">
+          <button
+            type="submit"
+            disabled={createMutation.isPending}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-1.5 text-xs font-medium text-primary-foreground transition-colors duration-150 hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          >
+            <Save className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>{createMutation.isPending ? "กำลังบันทึก..." : "บันทึกโน้ต"}</span>
+          </button>
+        </div>
+      </form>
+
+      {/* Chronological Tracking Note History */}
+      {notes.length === 0 ? (
+        <p className="text-xs text-muted-foreground">
+          ยังไม่มีบันทึกติดตามสำหรับ อสม. รายนี้ — บันทึกที่นี่จะคงอยู่ตลอดทุกครั้งที่ซิงก์ข้อมูลใหม่
+        </p>
+      ) : (
+        <ul className="space-y-2">
+          {notes.map((note) => {
+            const isEditing = editingNoteId === note.id;
+            return (
+              <li key={note.id} className="rounded-lg border border-border bg-card p-3">
+                {isEditing ? (
+                  <form onSubmit={(e) => handleUpdateSubmit(e, note.id)} className="space-y-2.5">
+                    <NoteEditorFields
+                      statusInputId={`edit-note-status-${note.id}`}
+                      textInputId={`edit-note-text-${note.id}`}
+                      statusLabel="แก้ไขสถานะติดตามงาน"
+                      textLabel="แก้ไขรายละเอียดบันทึกติดตาม"
+                      followUpStatus={editStatus}
+                      noteText={editText}
+                      error={editError}
+                      onChangeStatus={setEditStatus}
+                      onChangeText={setEditText}
+                    />
+
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingNoteId(null);
+                          setEditError(null);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-md border border-input bg-card px-2.5 py-1 text-xs font-medium text-foreground transition-colors duration-150 hover:bg-muted motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                      >
+                        <X className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>ยกเลิก</span>
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={updateMutation.isPending}
+                        className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1 text-xs font-medium text-primary-foreground transition-colors duration-150 hover:bg-primary-hover disabled:opacity-60 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                      >
+                        <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>{updateMutation.isPending ? "กำลังบันทึก..." : "บันทึกการแก้ไข"}</span>
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1 rounded border border-slate-300 bg-slate-50 px-2 py-0.5 text-xs font-medium text-slate-700">
+                        <StickyNote className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        <span>{getTrackingFollowUpLabel(note.followUpStatus)}</span>
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={`แก้ไขบันทึกติดตาม #${note.id}`}
+                        onClick={() => startEdit(note)}
+                        className="inline-flex items-center gap-1 rounded border border-input bg-card px-2 py-0.5 text-[11px] font-medium text-foreground transition-colors duration-150 hover:bg-muted motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                      >
+                        <Pencil className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        <span>แก้ไข</span>
+                      </button>
+                    </div>
+
+                    <p className="whitespace-pre-wrap text-xs leading-relaxed text-foreground">
+                      {note.noteText}
+                    </p>
+
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[11px] tabular-nums text-muted-foreground">
+                      <span>{note.authorEmail}</span>
+                      <span>อัปเดต {formatBangkokTimestamp(note.updatedAtUtc)}</span>
+                    </div>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}

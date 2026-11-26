@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Database, FilterX, Info, OctagonAlert, RefreshCw, ShieldCheck, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type {
   VolunteerAuditListItem,
   VolunteerListFilters,
@@ -8,6 +8,7 @@ import type {
 } from "../../shared/contracts.ts";
 import type { PortalApiClient } from "../api/portal-api-client.ts";
 import { VolunteerAuditTable } from "./volunteers/VolunteerAuditTable.tsx";
+import { VolunteerDetailDrawer } from "./volunteers/VolunteerDetailDrawer.tsx";
 import { VolunteerFilterBar } from "./volunteers/VolunteerFilterBar.tsx";
 import type { VolunteerFilterDraft } from "./volunteers/volunteer-filter-draft.ts";
 
@@ -45,6 +46,11 @@ export function VolunteerAuditWorkspace({
   onNavigateSync,
 }: VolunteerAuditWorkspaceProps) {
   const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
+  const [selectedVolunteer, setSelectedVolunteer] = useState<{
+    osmId: string;
+    fullName: string;
+    triggerElement: HTMLElement | null;
+  } | null>(null);
 
   // Debounce non-empty free-text search so rapid typing does not fire redundant requests
   useEffect(() => {
@@ -107,11 +113,20 @@ export function VolunteerAuditWorkspace({
     draft.hasNoteOnly ||
     draft.searchText.trim().length > 0;
 
-  function handleInspectVolunteer(volunteer: VolunteerAuditListItem) {
-    setNoticeMessage(
-      `เลือกตรวจสอบระเบียน 6 แท็บของ ${volunteer.fullName} (${volunteer.osmCode ?? volunteer.osmId}) — หน้าต่างรายละเอียด 6 แท็บและระบบเปิดดูข้อมูลเต็มพร้อมบันทึกติดตามจะเปิดใช้งานใน Ticket 06`,
-    );
+  function handleInspectVolunteer(
+    volunteer: VolunteerAuditListItem,
+    triggerElement: HTMLElement | null,
+  ) {
+    setSelectedVolunteer({
+      osmId: volunteer.osmId,
+      fullName: volunteer.fullName,
+      triggerElement,
+    });
   }
+
+  const handleCloseDrawer = useCallback(() => {
+    setSelectedVolunteer(null);
+  }, []);
 
   function handleExportClick() {
     setNoticeMessage(
@@ -264,6 +279,17 @@ export function VolunteerAuditWorkspace({
           onInspectVolunteer={handleInspectVolunteer}
         />
       )}
+
+      {selectedVolunteer ? (
+        <VolunteerDetailDrawer
+          key={selectedVolunteer.osmId}
+          osmId={selectedVolunteer.osmId}
+          fallbackName={selectedVolunteer.fullName}
+          apiClient={apiClient}
+          returnFocusTo={selectedVolunteer.triggerElement}
+          onClose={handleCloseDrawer}
+        />
+      ) : null}
     </div>
   );
 }
