@@ -551,10 +551,139 @@ export interface DashboardSummaryResponse {
   };
 }
 
+export type VolunteerSeverityFilter = "CLEAN" | "CRITICAL" | "WARNING";
+
+export type AllowanceStatusCode = "1" | "2" | "0";
+
+export interface AllowanceStatusOption {
+  code: AllowanceStatusCode;
+  labelTh: string;
+}
+
+export const ALLOWANCE_STATUS_OPTIONS: readonly AllowanceStatusOption[] = [
+  { code: "1", labelTh: "ได้รับสิทธิ์" },
+  { code: "2", labelTh: "รอรับ" },
+  { code: "0", labelTh: "ไม่รับ" },
+] as const;
+
+export function isValidAllowanceStatusCode(value: string): value is AllowanceStatusCode {
+  return value === "1" || value === "2" || value === "0";
+}
+
+export type TrackingFollowUpStatus =
+  "NOT_STARTED" | "NOTIFIED_FACILITY" | "FACILITY_FIXING" | "AWAITING_SYNC_VERIFY";
+
+export const TRACKING_FOLLOW_UP_STATUS_LABELS: Readonly<Record<TrackingFollowUpStatus, string>> = {
+  NOT_STARTED: "ยังไม่ติดตาม",
+  NOTIFIED_FACILITY: "แจ้ง รพ.สต. แล้ว",
+  FACILITY_FIXING: "รพ.สต. กำลังแก้ไข",
+  AWAITING_SYNC_VERIFY: "รอซิงก์ยืนยัน",
+};
+
+export function isValidTrackingFollowUpStatus(value: string): value is TrackingFollowUpStatus {
+  return value in TRACKING_FOLLOW_UP_STATUS_LABELS;
+}
+
+export function getTrackingFollowUpLabel(status: TrackingFollowUpStatus): string {
+  return TRACKING_FOLLOW_UP_STATUS_LABELS[status];
+}
+
+export type VolunteerPageSize = 25 | 50 | 100;
+
+export const ALLOWED_VOLUNTEER_PAGE_SIZES: readonly VolunteerPageSize[] = [25, 50, 100] as const;
+
+export function isValidQualityRuleCode(value: string): value is QualityRuleCode {
+  return QUALITY_RULE_BY_CODE.has(value as QualityRuleCode);
+}
+
 export interface VolunteerAuditDrilldownFilter {
   subdistrictCode?: string;
   healthServiceCode?: string;
-  severity?: "CLEAN" | "CRITICAL" | "WARNING";
+  severity?: VolunteerSeverityFilter;
   ruleCode?: QualityRuleCode;
   presenceStatus?: PresenceStatus;
+}
+
+export interface VolunteerListFilters {
+  subdistrictCode?: string | null;
+  villageNo?: string | null;
+  healthServiceCode?: string | null;
+  severity?: VolunteerSeverityFilter | null;
+  ruleCode?: QualityRuleCode | null;
+  presenceStatus?: PresenceStatus | null;
+  allowanceStatus?: AllowanceStatusCode | null;
+  hasNote?: boolean | null;
+  q?: string | null;
+  page?: number;
+  pageSize?: VolunteerPageSize;
+}
+
+export interface VolunteerListDefectSummary {
+  ruleCode: QualityRuleCode;
+  severity: QualitySeverity;
+  labelTh: string;
+}
+
+export interface VolunteerLatestNotePreview {
+  id: number;
+  followUpStatus: TrackingFollowUpStatus;
+  noteText: string;
+  authorEmail: string;
+  updatedAtUtc: string;
+}
+
+export interface VolunteerAuditListItem {
+  osmId: string;
+  osmCode: string | null;
+  fullName: string;
+  citizenIdMasked: string | null;
+  subdistrictCode: string | null;
+  subdistrictNameTh: string | null;
+  villageNo: string | null;
+  villageCode: string | null;
+  villageNameTh: string | null;
+  healthServiceCode: string;
+  healthServiceNameTh: string;
+  isHealthServiceUnassigned: boolean;
+  presenceStatus: PresenceStatus;
+  allowanceStatus: AllowanceStatusCode;
+  severity: VolunteerSeverityFilter;
+  openCriticalCount: number;
+  openWarningCount: number;
+  openDefects: VolunteerListDefectSummary[];
+  latestNote: VolunteerLatestNotePreview | null;
+  detailSyncedAtUtc: string | null;
+}
+
+export interface VolunteerVillageFilterOption {
+  subdistrictCode: string;
+  villageNo: string;
+  villageCode: string | null;
+  villageNameTh: string | null;
+}
+
+export interface VolunteerListResponse {
+  items: VolunteerAuditListItem[];
+  pagination: {
+    page: number;
+    pageSize: VolunteerPageSize;
+    total: number;
+    totalPages: number;
+    districtTotal: number;
+  };
+  appliedFilters: {
+    subdistrictCode: string | null;
+    villageNo: string | null;
+    healthServiceCode: string | null;
+    severity: VolunteerSeverityFilter | null;
+    ruleCode: QualityRuleCode | null;
+    presenceStatus: PresenceStatus | null;
+    allowanceStatus: AllowanceStatusCode | null;
+    hasNote: boolean | null;
+    hasSearchQuery: boolean;
+  };
+  filterOptions: {
+    villages: VolunteerVillageFilterOption[];
+    healthServices: DashboardFilterHealthServiceOption[];
+  };
 }

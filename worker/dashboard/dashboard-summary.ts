@@ -6,7 +6,6 @@ import {
   SONG_SUBDISTRICTS,
   UNASSIGNED_HEALTH_SERVICE_CODE,
   UNASSIGNED_HEALTH_SERVICE_LABEL_TH,
-  type DashboardFilterHealthServiceOption,
   type DashboardHealthServiceMetric,
   type DashboardKpis,
   type DashboardLastSyncInfo,
@@ -18,6 +17,11 @@ import {
   type SyncMode,
   type SyncRunStatus,
 } from "../../shared/contracts.ts";
+import {
+  buildHealthServiceFilterOptions,
+  EFFECTIVE_HEALTH_SERVICE_EXPR,
+  OPEN_DEFECT_COUNTS_JOIN,
+} from "../quality/profile-sql.ts";
 
 const TOP_MISSING_FIELDS_LIMIT = 15;
 
@@ -40,19 +44,6 @@ function roundPercent(part: number, total: number): number {
   return Math.round((part / total) * 1000) / 10;
 }
 
-const EFFECTIVE_HEALTH_SERVICE_EXPR = `CASE
-  WHEN p.health_service_id IS NULL
-    OR TRIM(p.health_service_id) = ''
-    OR EXISTS (
-      SELECT 1 FROM quality_defects qh
-      WHERE qh.osm_id = p.osm_id
-        AND qh.rule_code = 'CRITICAL_HEALTH_SERVICE_ID'
-        AND qh.status = 'OPEN'
-    )
-  THEN '${UNASSIGNED_HEALTH_SERVICE_CODE}'
-  ELSE TRIM(p.health_service_id)
-END`;
-
 const PROFILE_CLASSIFICATION_CTE = `WITH scoped_profiles AS (
   SELECT
     p.osm_id,
@@ -62,15 +53,7 @@ const PROFILE_CLASSIFICATION_CTE = `WITH scoped_profiles AS (
     COALESCE(d.open_critical, 0) AS open_critical,
     COALESCE(d.open_warning, 0) AS open_warning
   FROM osm_profiles p
-  LEFT JOIN (
-    SELECT
-      osm_id,
-      SUM(CASE WHEN severity = 'CRITICAL' THEN 1 ELSE 0 END) AS open_critical,
-      SUM(CASE WHEN severity = 'WARNING' THEN 1 ELSE 0 END) AS open_warning
-    FROM quality_defects
-    WHERE status = 'OPEN'
-    GROUP BY osm_id
-  ) d ON d.osm_id = p.osm_id
+  ${OPEN_DEFECT_COUNTS_JOIN}
   WHERE (? IS NULL OR TRIM(p.subdistrict_id) = ?)
     AND (? IS NULL OR (${EFFECTIVE_HEALTH_SERVICE_EXPR}) = ?)
 )`;
@@ -366,39 +349,10 @@ export async function getDashboardSummary(
     });
 
   // Build stable filter dropdown options across the district
-  const optionMap = new Map<string, DashboardFilterHealthServiceOption>();
-  for (const lookup of lookupHealthServicesRes.results) {
-    optionMap.set(lookup.code, {
-      code: lookup.code,
-      nameTh: lookup.name_th,
-      subdistrictCode: lookup.subdistrict_code,
-      isUnassigned: false,
-    });
-  }
-  for (const row of distinctHealthServicesRes.results) {
-    if (row.code === UNASSIGNED_HEALTH_SERVICE_CODE) {
-      optionMap.set(UNASSIGNED_HEALTH_SERVICE_CODE, {
-        code: UNASSIGNED_HEALTH_SERVICE_CODE,
-        nameTh: UNASSIGNED_HEALTH_SERVICE_LABEL_TH,
-        subdistrictCode: null,
-        isUnassigned: true,
-      });
-    } else if (!optionMap.has(row.code)) {
-      optionMap.set(row.code, {
-        code: row.code,
-        nameTh: row.code,
-        subdistrictCode: null,
-        isUnassigned: false,
-      });
-    }
-  }
-
-  const healthServiceFilterOptions = Array.from(optionMap.values()).sort((a, b) => {
-    if (a.isUnassigned !== b.isUnassigned) {
-      return a.isUnassigned ? -1 : 1;
-    }
-    return a.nameTh.localeCompare(b.nameTh, "th");
-  });
+  const healthServiceFilterOptions = buildHealthServiceFilterOptions(
+    lookupHealthServicesRes.results,
+    distinctHealthServicesRes.results,
+  );
 
   const lastSync: DashboardLastSyncInfo | null = lastSyncRow
     ? {

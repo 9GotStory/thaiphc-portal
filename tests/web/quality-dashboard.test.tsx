@@ -286,6 +286,32 @@ describe("Seam 2 — Quality Dashboard UI via PortalApiClient (MockPortalApi)", 
     const user = userEvent.setup();
     const api = createMockPortalApi({
       dashboardSummary: buildPopulatedDashboardSummary(),
+      volunteers: (filters) => ({
+        items: [],
+        pagination: { page: 1, pageSize: 25, total: 0, totalPages: 0, districtTotal: 1571 },
+        appliedFilters: {
+          subdistrictCode: filters?.subdistrictCode ?? null,
+          villageNo: filters?.villageNo ?? null,
+          healthServiceCode: filters?.healthServiceCode ?? null,
+          severity: filters?.severity ?? null,
+          ruleCode: filters?.ruleCode ?? null,
+          presenceStatus: filters?.presenceStatus ?? null,
+          allowanceStatus: filters?.allowanceStatus ?? null,
+          hasNote: filters?.hasNote ?? null,
+          hasSearchQuery: Boolean(filters?.q),
+        },
+        filterOptions: {
+          villages: [],
+          healthServices: [
+            {
+              code: UNASSIGNED_HEALTH_SERVICE_CODE,
+              nameTh: UNASSIGNED_HEALTH_SERVICE_LABEL_TH,
+              subdistrictCode: null,
+              isUnassigned: true,
+            },
+          ],
+        },
+      }),
     });
 
     renderApp(api);
@@ -297,19 +323,21 @@ describe("Seam 2 — Quality Dashboard UI via PortalApiClient (MockPortalApi)", 
       "aria-current",
       "page",
     );
-    expect(screen.getByText(/severity=CRITICAL/)).toBeInTheDocument();
+    expect(await screen.findByLabelText("ระดับปัญหา")).toHaveValue("CRITICAL");
 
     // 2. Return and click Top Missing Field bar for postal_code -> ruleCode=CRITICAL_POSTAL_CODE
     await user.click(screen.getByRole("button", { name: /แดชบอร์ดคุณภาพข้อมูล/ }));
     const postalBarButton = await screen.findByRole("button", { name: /รหัสไปรษณีย์/ });
     await user.click(postalBarButton);
-    expect(screen.getByText(/ruleCode=CRITICAL_POSTAL_CODE/)).toBeInTheDocument();
+    expect(await screen.findByLabelText("ฟิลด์ที่ขาด (Quality Rule)")).toHaveValue(
+      "CRITICAL_POSTAL_CODE",
+    );
 
     // 3. Return and click subdistrict row 540601 -> subdistrictCode=540601
     await user.click(screen.getByRole("button", { name: /แดชบอร์ดคุณภาพข้อมูล/ }));
     const subdistrictTable = await screen.findByRole("table", { name: /ตารางความสมบูรณ์รายตำบล/ });
     await user.click(within(subdistrictTable).getByRole("button", { name: /540601.*บ้านหนุน/ }));
-    expect(screen.getByText(/subdistrictCode=540601/)).toBeInTheDocument();
+    expect(await screen.findByLabelText("ตำบล")).toHaveValue("540601");
 
     // 4. Return and click Unassigned health-service drill-down button -> healthServiceCode=UNASSIGNED
     await user.click(screen.getByRole("button", { name: /แดชบอร์ดคุณภาพข้อมูล/ }));
@@ -321,8 +349,6 @@ describe("Seam 2 — Quality Dashboard UI via PortalApiClient (MockPortalApi)", 
       "aria-current",
       "page",
     );
-    expect(
-      screen.getByText(new RegExp(`healthServiceCode=${UNASSIGNED_HEALTH_SERVICE_CODE}`)),
-    ).toBeInTheDocument();
+    expect(await screen.findByLabelText("หน่วยบริการ")).toHaveValue(UNASSIGNED_HEALTH_SERVICE_CODE);
   });
 });

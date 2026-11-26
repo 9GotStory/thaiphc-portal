@@ -16,6 +16,8 @@ import {
   type SyncRunsResponse,
   type SyncRunSummary,
   type SyncStepResponse,
+  type VolunteerListFilters,
+  type VolunteerListResponse,
 } from "../../shared/contracts.ts";
 import { PortalApiError, type PortalApiClient } from "./portal-api-client.ts";
 
@@ -25,6 +27,8 @@ export interface MockPortalApiOptions {
   dashboardSummary?:
     DashboardSummaryResponse | ((filters?: DashboardSummaryFilters) => DashboardSummaryResponse);
   dashboardSummaryError?: PortalApiError;
+  volunteers?: VolunteerListResponse | ((filters?: VolunteerListFilters) => VolunteerListResponse);
+  volunteersError?: PortalApiError;
   gate0Report?: Gate0ProbeReport;
   gate0Error?: PortalApiError;
   syncRuns?: SyncRunSummary[];
@@ -67,6 +71,32 @@ export const EMPTY_MOCK_DASHBOARD_SUMMARY: DashboardSummaryResponse = {
   })),
   healthServices: [],
   filterOptions: {
+    healthServices: [],
+  },
+};
+
+export const EMPTY_MOCK_VOLUNTEER_LIST: VolunteerListResponse = {
+  items: [],
+  pagination: {
+    page: 1,
+    pageSize: 25,
+    total: 0,
+    totalPages: 0,
+    districtTotal: 0,
+  },
+  appliedFilters: {
+    subdistrictCode: null,
+    villageNo: null,
+    healthServiceCode: null,
+    severity: null,
+    ruleCode: null,
+    presenceStatus: null,
+    allowanceStatus: null,
+    hasNote: null,
+    hasSearchQuery: false,
+  },
+  filterOptions: {
+    villages: [],
     healthServices: [],
   },
 };
@@ -168,6 +198,18 @@ export function createMockPortalApi(options?: MockPortalApiOptions): PortalApiCl
         return options.dashboardSummary;
       }
       return EMPTY_MOCK_DASHBOARD_SUMMARY;
+    },
+    async getVolunteers(filters?: VolunteerListFilters) {
+      if (options?.volunteersError) {
+        throw options.volunteersError;
+      }
+      if (typeof options?.volunteers === "function") {
+        return options.volunteers(filters);
+      }
+      if (options?.volunteers) {
+        return options.volunteers;
+      }
+      return EMPTY_MOCK_VOLUNTEER_LIST;
     },
     async runGate0Probe() {
       if (options?.gate0Error) {

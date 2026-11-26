@@ -13,6 +13,8 @@ import type {
   SyncRunsResponse,
   SyncRunSummary,
   SyncStepResponse,
+  VolunteerListFilters,
+  VolunteerListResponse,
 } from "../../shared/contracts.ts";
 
 export class PortalApiError extends Error {
@@ -32,6 +34,7 @@ export class PortalApiError extends Error {
 export interface PortalApiClient {
   getMe: () => Promise<OperatorSessionResponse>;
   getDashboardSummary: (filters?: DashboardSummaryFilters) => Promise<DashboardSummaryResponse>;
+  getVolunteers: (filters?: VolunteerListFilters) => Promise<VolunteerListResponse>;
   runGate0Probe: () => Promise<Gate0ProbeReport>;
   getSyncRuns: () => Promise<SyncRunsResponse>;
   getActiveSync: () => Promise<ActiveSyncResponse>;
@@ -94,6 +97,46 @@ export function createHttpPortalApiClient(): PortalApiClient {
       const query = params.toString();
       return requestJson<DashboardSummaryResponse>(
         query.length > 0 ? `/api/dashboard/summary?${query}` : "/api/dashboard/summary",
+      );
+    },
+    getVolunteers: (filters?: VolunteerListFilters) => {
+      const params = new URLSearchParams();
+      if (filters?.subdistrictCode) {
+        params.set("subdistrict", filters.subdistrictCode);
+      }
+      if (filters?.villageNo) {
+        params.set("village", filters.villageNo);
+      }
+      if (filters?.healthServiceCode) {
+        params.set("healthService", filters.healthServiceCode);
+      }
+      if (filters?.severity) {
+        params.set("severity", filters.severity);
+      }
+      if (filters?.ruleCode) {
+        params.set("ruleCode", filters.ruleCode);
+      }
+      if (filters?.presenceStatus) {
+        params.set("presenceStatus", filters.presenceStatus);
+      }
+      if (filters?.allowanceStatus) {
+        params.set("allowanceStatus", filters.allowanceStatus);
+      }
+      if (filters?.hasNote !== null && filters?.hasNote !== undefined) {
+        params.set("hasNote", String(filters.hasNote));
+      }
+      if (filters?.q && filters.q.trim().length > 0) {
+        params.set("q", filters.q.trim());
+      }
+      if (filters?.page !== undefined) {
+        params.set("page", String(filters.page));
+      }
+      if (filters?.pageSize !== undefined) {
+        params.set("pageSize", String(filters.pageSize));
+      }
+      const query = params.toString();
+      return requestJson<VolunteerListResponse>(
+        query.length > 0 ? `/api/volunteers?${query}` : "/api/volunteers",
       );
     },
     runGate0Probe: () =>

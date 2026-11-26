@@ -13,6 +13,7 @@ import { DashboardQueryError, getDashboardSummary } from "./dashboard/dashboard-
 import { runGate0EgressProbe } from "./gate0/probe.ts";
 import { createThaiPhcGate0Gateway } from "./gate0/thaiphc-gateway.ts";
 import { jsonApiError } from "./http/errors.ts";
+import { listVolunteerAuditRows, VolunteerQueryError } from "./volunteers/volunteer-list.ts";
 import {
   getActiveSyncRun,
   listSyncRunFailures,
@@ -83,6 +84,30 @@ export function createApp(deps?: AppDependencies): Hono<AppBindings> {
       return c.json(summary, 200);
     } catch (error) {
       if (error instanceof DashboardQueryError) {
+        return jsonApiError(c, error.status, error.code, error.message);
+      }
+      throw error;
+    }
+  });
+
+  app.get("/api/volunteers", async (c) => {
+    try {
+      const response = await listVolunteerAuditRows(c.env.DB, {
+        subdistrict: c.req.query("subdistrict") ?? null,
+        village: c.req.query("village") ?? null,
+        healthService: c.req.query("healthService") ?? null,
+        severity: c.req.query("severity") ?? null,
+        ruleCode: c.req.query("ruleCode") ?? null,
+        presenceStatus: c.req.query("presenceStatus") ?? null,
+        allowanceStatus: c.req.query("allowanceStatus") ?? null,
+        hasNote: c.req.query("hasNote") ?? null,
+        q: c.req.query("q") ?? null,
+        page: c.req.query("page") ?? null,
+        pageSize: c.req.query("pageSize") ?? null,
+      });
+      return c.json(response, 200);
+    } catch (error) {
+      if (error instanceof VolunteerQueryError) {
         return jsonApiError(c, error.status, error.code, error.message);
       }
       throw error;

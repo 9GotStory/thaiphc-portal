@@ -138,13 +138,14 @@ export function QualityDashboard({
   }
 
   function handleSelectRule(ruleCode: QualityRuleCode) {
-    onDrillDown(buildScopedFilter({ ruleCode }));
+    onDrillDown(buildScopedFilter({ ruleCode, presenceStatus: "ACTIVE" }));
   }
 
   function handleSelectSubdistrictRow(code: string) {
     onDrillDown({
       subdistrictCode: code,
       ...(activeHealthService ? { healthServiceCode: activeHealthService } : {}),
+      presenceStatus: "ACTIVE",
     });
   }
 
@@ -152,6 +153,7 @@ export function QualityDashboard({
     onDrillDown({
       ...(activeSubdistrict ? { subdistrictCode: activeSubdistrict } : {}),
       healthServiceCode: code,
+      presenceStatus: "ACTIVE",
     });
   }
 
@@ -231,7 +233,9 @@ export function QualityDashboard({
 
             <button
               type="button"
-              onClick={() => onDrillDown(buildScopedFilter({ severity: "CRITICAL" }))}
+              onClick={() =>
+                onDrillDown(buildScopedFilter({ severity: "CRITICAL", presenceStatus: "ACTIVE" }))
+              }
               className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-sm font-medium text-primary-foreground transition-colors duration-150 hover:bg-primary-hover motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
               <FileSpreadsheet className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -272,7 +276,9 @@ export function QualityDashboard({
         {/* 2. CLEAN */}
         <button
           type="button"
-          onClick={() => onDrillDown(buildScopedFilter({ severity: "CLEAN" }))}
+          onClick={() =>
+            onDrillDown(buildScopedFilter({ severity: "CLEAN", presenceStatus: "ACTIVE" }))
+          }
           className="flex flex-col justify-between rounded-xl border border-border border-l-4 border-l-clean-fg bg-card p-4 text-left shadow-[var(--shadow-card)] transition-colors duration-150 hover:bg-clean-bg/40 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
           <div className="flex items-center justify-between gap-2">
@@ -296,7 +302,9 @@ export function QualityDashboard({
         {/* 3. CRITICAL */}
         <button
           type="button"
-          onClick={() => onDrillDown(buildScopedFilter({ severity: "CRITICAL" }))}
+          onClick={() =>
+            onDrillDown(buildScopedFilter({ severity: "CRITICAL", presenceStatus: "ACTIVE" }))
+          }
           className="flex flex-col justify-between rounded-xl border border-critical-border bg-critical-bg p-4 text-left shadow-[var(--shadow-card)] transition-colors duration-150 hover:bg-critical-bg/70 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
           <div className="flex items-center justify-between gap-2">
@@ -320,7 +328,9 @@ export function QualityDashboard({
         {/* 4. WARNING-only */}
         <button
           type="button"
-          onClick={() => onDrillDown(buildScopedFilter({ severity: "WARNING" }))}
+          onClick={() =>
+            onDrillDown(buildScopedFilter({ severity: "WARNING", presenceStatus: "ACTIVE" }))
+          }
           className="flex flex-col justify-between rounded-xl border border-warning-border bg-warning-bg p-4 text-left shadow-[var(--shadow-card)] transition-colors duration-150 hover:bg-warning-bg/70 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
           <div className="flex items-center justify-between gap-2">
