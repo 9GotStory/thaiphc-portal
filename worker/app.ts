@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import {
   SONG_GEOGRAPHIC_SCOPE,
   type OperatorSessionResponse,
@@ -14,8 +14,11 @@ import { createThaiPhcGate0Gateway } from "./gate0/thaiphc-gateway.ts";
 import { jsonApiError } from "./http/errors.ts";
 import {
   getActiveSyncRun,
+  listSyncRunFailures,
   listSyncRuns,
+  pauseManualSync,
   planManualSync,
+  retryFailedSyncRun,
   stepManualSync,
   SyncEngineError,
 } from "./sync/sync-engine.ts";
@@ -25,6 +28,22 @@ export interface AppDependencies {
   verifyAccessJwt?: AccessJwtVerifier;
   thaiPhcFetch?: typeof fetch;
   now?: () => number;
+}
+
+function mapSyncEngineError(c: Context<AppBindings>, error: unknown): Response {
+  if (error instanceof SyncEngineError) {
+    if (error.activeRun) {
+      return c.json(
+        {
+          error: { code: error.code, message: error.message },
+          activeRun: error.activeRun,
+        },
+        error.status,
+      );
+    }
+    return jsonApiError(c, error.status, error.code, error.message);
+  }
+  throw error;
 }
 
 export function createApp(deps?: AppDependencies): Hono<AppBindings> {
@@ -141,19 +160,7 @@ export function createApp(deps?: AppDependencies): Hono<AppBindings> {
       );
       return c.json(result, 200);
     } catch (error) {
-      if (error instanceof SyncEngineError) {
-        if (error.activeRun) {
-          return c.json(
-            {
-              error: { code: error.code, message: error.message },
-              activeRun: error.activeRun,
-            },
-            error.status,
-          );
-        }
-        return jsonApiError(c, error.status, error.code, error.message);
-      }
-      throw error;
+      return mapSyncEngineError(c, error);
     }
   });
 
@@ -177,10 +184,50 @@ export function createApp(deps?: AppDependencies): Hono<AppBindings> {
       );
       return c.json(result, 200);
     } catch (error) {
-      if (error instanceof SyncEngineError) {
-        return jsonApiError(c, error.status, error.code, error.message);
-      }
-      throw error;
+      return mapSyncEngineError(c, error);
+    }
+  });
+
+  app.post("/api/sync/:runId/pause", async (c) => {
+    const runId = c.req.param("runId").trim();
+    if (!runId) {
+      return jsonApiError(c, 400, "INVALID_RUN_ID", "Run ID is required.");
+    }
+
+    try {
+      const result = await pauseManualSync(c.env.DB, runId, nowFn);
+      return c.json(result, 200);
+    } catch (error) {
+      return mapSyncEngineError(c, error);
+    }
+  });
+
+  app.get("/api/sync/:runId/failures", async (c) => {
+    const runId = c.req.param("runId").trim();
+    if (!runId) {
+      return jsonApiError(c, 400, "INVALID_RUN_ID", "Run ID is required.");
+    }
+
+    try {
+      const result = await listSyncRunFailures(c.env.DB, runId);
+      return c.json(result, 200);
+    } catch (error) {
+      return mapSyncEngineError(c, error);
+    }
+  });
+
+  app.post("/api/sync/:runId/retry-failed", async (c) => {
+    const runId = c.req.param("runId").trim();
+    if (!runId) {
+      return jsonApiError(c, 400, "INVALID_RUN_ID", "Run ID is required.");
+    }
+
+    const operator = c.get("operator");
+    try {
+      const result = await retryFailedSyncRun(c.env.DB, runId, operator.email, nowFn);
+      return c.json(result, 200);
+    } catch (error) {
+      return mapSyncEngineError(c, error);
     }
   });
 

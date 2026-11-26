@@ -33,6 +33,16 @@ function buildHardcodedUrl(pathAndQuery: string): string {
   return url.toString();
 }
 
+const DEFAULT_UPSTREAM_TIMEOUT_MS = 15_000;
+
+function isTimeoutError(error: unknown): boolean {
+  if (typeof error !== "object" || error === null || !("name" in error)) {
+    return false;
+  }
+  const name = (error as { name?: unknown }).name;
+  return name === "TimeoutError" || name === "AbortError";
+}
+
 export async function executeUpstreamCall(
   fetchImpl: typeof fetch,
   pathAndQuery: string,
@@ -40,15 +50,29 @@ export async function executeUpstreamCall(
 ): Promise<RawUpstreamCallResult> {
   const url = buildHardcodedUrl(pathAndQuery);
   const startedAt = Date.now();
+  const controller = init.signal ? null : new AbortController();
+  const timeoutId = controller
+    ? setTimeout(() => {
+        controller.abort();
+      }, DEFAULT_UPSTREAM_TIMEOUT_MS)
+    : null;
 
   let response: Response;
   try {
     response = await fetchImpl(url, {
       ...init,
+      signal: init.signal ?? controller?.signal,
       redirect: "manual",
     });
-  } catch {
-    return makeFailure("NETWORK_ERROR", Math.max(0, Date.now() - startedAt));
+  } catch (error) {
+    return makeFailure(
+      isTimeoutError(error) ? "TIMEOUT" : "NETWORK_ERROR",
+      Math.max(0, Date.now() - startedAt),
+    );
+  } finally {
+    if (timeoutId !== null) {
+      clearTimeout(timeoutId);
+    }
   }
 
   const latencyMs = Math.max(0, Date.now() - startedAt);

@@ -3,8 +3,11 @@ import type {
   ApiErrorResponse,
   Gate0ProbeReport,
   OperatorSessionResponse,
+  PauseSyncResponse,
   PlanSyncRequest,
   PlanSyncResponse,
+  RetryFailedSyncResponse,
+  SyncRunFailuresResponse,
   SyncRunsResponse,
   SyncRunSummary,
   SyncStepResponse,
@@ -31,6 +34,9 @@ export interface PortalApiClient {
   getActiveSync: () => Promise<ActiveSyncResponse>;
   planSync: (request?: PlanSyncRequest) => Promise<PlanSyncResponse>;
   stepSync: (runId: string) => Promise<SyncStepResponse>;
+  pauseSync: (runId: string) => Promise<PauseSyncResponse>;
+  retryFailedSync: (runId: string) => Promise<RetryFailedSyncResponse>;
+  getSyncRunFailures: (runId: string) => Promise<SyncRunFailuresResponse>;
 }
 
 interface ExtendedApiErrorResponse extends Partial<ApiErrorResponse> {
@@ -90,5 +96,15 @@ export function createHttpPortalApiClient(): PortalApiClient {
       requestJson<SyncStepResponse>(`/api/sync/${encodeURIComponent(runId)}/step`, {
         method: "POST",
       }),
+    pauseSync: (runId: string) =>
+      requestJson<PauseSyncResponse>(`/api/sync/${encodeURIComponent(runId)}/pause`, {
+        method: "POST",
+      }),
+    retryFailedSync: (runId: string) =>
+      requestJson<RetryFailedSyncResponse>(`/api/sync/${encodeURIComponent(runId)}/retry-failed`, {
+        method: "POST",
+      }),
+    getSyncRunFailures: (runId: string) =>
+      requestJson<SyncRunFailuresResponse>(`/api/sync/${encodeURIComponent(runId)}/failures`),
   };
 }

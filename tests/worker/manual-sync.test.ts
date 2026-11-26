@@ -1328,4 +1328,697 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
       completed: 1,
     });
   });
+
+  it("supports SUBDISTRICT_REFRESH (validating 540601-540608 and enqueueing only that subdistrict) and FULL_REFRESH (enqueueing all active 54 / 5406 volunteers)", async () => {
+    const volunteers = makeVolunteerFixtures(6);
+    // Assign distinct subdistricts: 001, 003, 005 -> 540601; 002, 004, 006 -> 540602
+    const fakeServer = createFakeThaiPhcServer(volunteers);
+    const app = createApp({
+      verifyAccessJwt: acceptOperatorJwt,
+      thaiPhcFetch: fakeServer.fetchImpl,
+    });
+
+    // Initial Incremental Sync populates all 6 volunteers in D1
+    const initPlan = await app.fetch(
+      new Request("https://portal.example/api/sync/plan", {
+        method: "POST",
+        headers: {
+          "Cf-Access-Jwt-Assertion": "valid-jwt",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ mode: "INCREMENTAL" }),
+      }),
+      makeEnv(),
+    );
+    expect(initPlan.status).toBe(200);
+    const initPlanBody = (await initPlan.json()) as { run: { runId: string } };
+    const initStep = await app.fetch(
+      new Request(`https://portal.example/api/sync/${initPlanBody.run.runId}/step`, {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    expect(initStep.status).toBe(200);
+
+    // Reject SUBDISTRICT_REFRESH when targetSubdistrictCode is missing or outside 540601-540608
+    for (const invalidCode of [undefined, "", "540600", "540609", "540101"]) {
+      const badRes = await app.fetch(
+        new Request("https://portal.example/api/sync/plan", {
+          method: "POST",
+          headers: {
+            "Cf-Access-Jwt-Assertion": "valid-jwt",
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            mode: "SUBDISTRICT_REFRESH",
+            ...(invalidCode !== undefined ? { targetSubdistrictCode: invalidCode } : {}),
+          }),
+        }),
+        makeEnv(),
+      );
+      expect(badRes.status, `expected 400 for code ${String(invalidCode)}`).toBe(400);
+      const badBody = (await badRes.json()) as { error: { code: string } };
+      expect(badBody.error.code).toBe("INVALID_SUBDISTRICT_CODE");
+    }
+
+    // Mutate detail phone for a 540601 volunteer WITHOUT changing updatedAt
+    volunteers[0]!.detailOverrides = { phone: "0899999999" };
+
+    // SUBDISTRICT_REFRESH for 540601 enqueues ONLY the 3 active volunteers in 540601
+    const subPlanRes = await app.fetch(
+      new Request("https://portal.example/api/sync/plan", {
+        method: "POST",
+        headers: {
+          "Cf-Access-Jwt-Assertion": "valid-jwt",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          mode: "SUBDISTRICT_REFRESH",
+          targetSubdistrictCode: "540601",
+        }),
+      }),
+      makeEnv(),
+    );
+    expect(subPlanRes.status).toBe(200);
+    const subPlanBody = (await subPlanRes.json()) as {
+      run: {
+        runId: string;
+        syncMode: string;
+        targetSubdistrictCode: string | null;
+        totalInSource: number;
+        totalQueued: number;
+        unchangedCount: number;
+      };
+      done: boolean;
+    };
+    expect(subPlanBody.run.syncMode).toBe("SUBDISTRICT_REFRESH");
+    expect(subPlanBody.run.targetSubdistrictCode).toBe("540601");
+    expect(subPlanBody.run.totalInSource).toBe(6);
+    expect(subPlanBody.run.totalQueued).toBe(3);
+    expect(subPlanBody.run.unchangedCount).toBe(3);
+    expect(subPlanBody.done).toBe(false);
+
+    const subQueuedRows = await d1.db
+      .prepare("SELECT osm_id FROM sync_queue WHERE run_id = ? ORDER BY osm_id ASC")
+      .bind(subPlanBody.run.runId)
+      .all<{ osm_id: string }>();
+    expect(subQueuedRows.results.map((r) => r.osm_id)).toEqual([
+      "osm-5406-001",
+      "osm-5406-003",
+      "osm-5406-005",
+    ]);
+
+    const subStepRes = await app.fetch(
+      new Request(`https://portal.example/api/sync/${subPlanBody.run.runId}/step`, {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    expect(subStepRes.status).toBe(200);
+    const updatedPhoneRow = await d1.db
+      .prepare("SELECT phone FROM osm_profiles WHERE osm_id = ?")
+      .bind("osm-5406-001")
+      .first<{ phone: string }>();
+    expect(updatedPhoneRow?.phone).toBe("0899999999");
+
+    // FULL_REFRESH enqueues ALL 6 active approved volunteers in 54 / 5406 even when updatedAt is unchanged
+    volunteers[1]!.detailOverrides = { phone: "0888888888" };
+    const fullPlanRes = await app.fetch(
+      new Request("https://portal.example/api/sync/plan", {
+        method: "POST",
+        headers: {
+          "Cf-Access-Jwt-Assertion": "valid-jwt",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ mode: "FULL_REFRESH" }),
+      }),
+      makeEnv(),
+    );
+    expect(fullPlanRes.status).toBe(200);
+    const fullPlanBody = (await fullPlanRes.json()) as {
+      run: {
+        runId: string;
+        syncMode: string;
+        targetSubdistrictCode: string | null;
+        totalInSource: number;
+        totalQueued: number;
+        unchangedCount: number;
+      };
+      done: boolean;
+    };
+    expect(fullPlanBody.run.syncMode).toBe("FULL_REFRESH");
+    expect(fullPlanBody.run.targetSubdistrictCode).toBeNull();
+    expect(fullPlanBody.run.totalInSource).toBe(6);
+    expect(fullPlanBody.run.totalQueued).toBe(6);
+    expect(fullPlanBody.run.unchangedCount).toBe(0);
+    expect(fullPlanBody.done).toBe(false);
+
+    const fullStepRes = await app.fetch(
+      new Request(`https://portal.example/api/sync/${fullPlanBody.run.runId}/step`, {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    expect(fullStepRes.status).toBe(200);
+    const fullStepBody = (await fullStepRes.json()) as { done: boolean; batchSucceeded: number };
+    expect(fullStepBody.done).toBe(true);
+    expect(fullStepBody.batchSucceeded).toBe(6);
+
+    const refreshedOtherRow = await d1.db
+      .prepare("SELECT phone FROM osm_profiles WHERE osm_id = ?")
+      .bind("osm-5406-002")
+      .first<{ phone: string }>();
+    expect(refreshedOtherRow?.phone).toBe("0888888888");
+  });
+
+  it("pauses a running sync cleanly while preserving PENDING sync_queue items, and lets any District Operator detect and resume both PAUSED and stale-lock (> 15 min) runs", async () => {
+    let currentTimeMs = Date.parse("2026-11-26T10:00:00.000Z");
+    let currentOperatorEmail = "operator.a@moph.go.th";
+    const volunteers = makeVolunteerFixtures(23);
+    const fakeServer = createFakeThaiPhcServer(volunteers);
+    const app = createApp({
+      verifyAccessJwt: async () => ({ email: currentOperatorEmail, subject: "sub-op" }),
+      thaiPhcFetch: fakeServer.fetchImpl,
+      now: () => currentTimeMs,
+    });
+
+    // 1. Operator A plans a 23-volunteer FULL_REFRESH and runs chunk 1 (20 processed, 3 pending)
+    const planRes = await app.fetch(
+      new Request("https://portal.example/api/sync/plan", {
+        method: "POST",
+        headers: {
+          "Cf-Access-Jwt-Assertion": "valid-jwt",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ mode: "FULL_REFRESH" }),
+      }),
+      makeEnv(),
+    );
+    expect(planRes.status).toBe(200);
+    const { run: planned } = (await planRes.json()) as { run: { runId: string } };
+
+    const step1Res = await app.fetch(
+      new Request(`https://portal.example/api/sync/${planned.runId}/step`, {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    expect(step1Res.status).toBe(200);
+
+    // 2. Operator A pauses the run cleanly
+    currentTimeMs += 30 * 1000;
+    const pauseRes = await app.fetch(
+      new Request(`https://portal.example/api/sync/${planned.runId}/pause`, {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    expect(pauseRes.status).toBe(200);
+    const pausedBody = (await pauseRes.json()) as {
+      run: { status: string; remainingPending: number; processedCount: number };
+    };
+    expect(pausedBody.run.status).toBe("PAUSED");
+    expect(pausedBody.run.processedCount).toBe(20);
+    expect(pausedBody.run.remainingPending).toBe(3);
+
+    // Pause is idempotent when already PAUSED
+    const pauseAgainRes = await app.fetch(
+      new Request(`https://portal.example/api/sync/${planned.runId}/pause`, {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    expect(pauseAgainRes.status).toBe(200);
+
+    // All 3 remaining PENDING items remain preserved in sync_queue
+    const pendingCount = await d1.db
+      .prepare("SELECT COUNT(*) AS cnt FROM sync_queue WHERE run_id = ? AND status = 'PENDING'")
+      .bind(planned.runId)
+      .first<{ cnt: number }>();
+    expect(pendingCount?.cnt).toBe(3);
+
+    // 3. Operator B detects the PAUSED run via GET /api/sync/active and resumes it seamlessly
+    currentOperatorEmail = "operator.b@moph.go.th";
+    const activeRes = await app.fetch(
+      new Request("https://portal.example/api/sync/active", {
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    expect(activeRes.status).toBe(200);
+    const activeBody = (await activeRes.json()) as {
+      activeRun: { runId: string; status: string; remainingPending: number } | null;
+      isStale: boolean;
+    };
+    expect(activeBody.activeRun?.runId).toBe(planned.runId);
+    expect(activeBody.activeRun?.status).toBe("PAUSED");
+    expect(activeBody.activeRun?.remainingPending).toBe(3);
+    expect(activeBody.isStale).toBe(false);
+
+    const resumeStepRes = await app.fetch(
+      new Request(`https://portal.example/api/sync/${planned.runId}/step`, {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    expect(resumeStepRes.status).toBe(200);
+    const resumeStep = (await resumeStepRes.json()) as {
+      done: boolean;
+      batchProcessed: number;
+      run: { status: string; succeededCount: number; remainingPending: number };
+    };
+    expect(resumeStep.done).toBe(true);
+    expect(resumeStep.batchProcessed).toBe(3);
+    expect(resumeStep.run.status).toBe("COMPLETED");
+    expect(resumeStep.run.succeededCount).toBe(23);
+    expect(resumeStep.run.remainingPending).toBe(0);
+
+    // Pausing an already COMPLETED run returns 409 SYNC_RUN_NOT_PAUSABLE
+    const pauseCompletedRes = await app.fetch(
+      new Request(`https://portal.example/api/sync/${planned.runId}/pause`, {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    expect(pauseCompletedRes.status).toBe(409);
+    const pauseCompletedErr = (await pauseCompletedRes.json()) as { error: { code: string } };
+    expect(pauseCompletedErr.error.code).toBe("SYNC_RUN_NOT_PAUSABLE");
+
+    // 4. Stale-lock takeover resume (> 15 min without heartbeat): Operator B resumes unfinished RUNNING run
+    currentOperatorEmail = "operator.a@moph.go.th";
+    const planStaleRes = await app.fetch(
+      new Request("https://portal.example/api/sync/plan", {
+        method: "POST",
+        headers: {
+          "Cf-Access-Jwt-Assertion": "valid-jwt",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ mode: "FULL_REFRESH" }),
+      }),
+      makeEnv(),
+    );
+    const { run: staleCandidate } = (await planStaleRes.json()) as { run: { runId: string } };
+    await app.fetch(
+      new Request(`https://portal.example/api/sync/${staleCandidate.runId}/step`, {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+
+    // Advance 16 minutes (> 15 min stale lock) and simulate missing sync_sessions row too
+    currentTimeMs += 16 * 60 * 1000;
+    await d1.db
+      .prepare("DELETE FROM sync_sessions WHERE run_id = ?")
+      .bind(staleCandidate.runId)
+      .run();
+
+    currentOperatorEmail = "operator.b@moph.go.th";
+    const staleActiveRes = await app.fetch(
+      new Request("https://portal.example/api/sync/active", {
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    const staleActive = (await staleActiveRes.json()) as {
+      activeRun: { runId: string; status: string; remainingPending: number } | null;
+      isStale: boolean;
+    };
+    expect(staleActive.activeRun?.runId).toBe(staleCandidate.runId);
+    expect(staleActive.activeRun?.status).toBe("RUNNING");
+    expect(staleActive.activeRun?.remainingPending).toBe(3);
+    expect(staleActive.isStale).toBe(true);
+
+    // Operator B resumes the stale run directly via /step without losing the 20 already synced
+    const takeoverStepRes = await app.fetch(
+      new Request(`https://portal.example/api/sync/${staleCandidate.runId}/step`, {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    expect(takeoverStepRes.status).toBe(200);
+    const takeoverStep = (await takeoverStepRes.json()) as {
+      done: boolean;
+      batchSucceeded: number;
+      run: { status: string; succeededCount: number };
+    };
+    expect(takeoverStep.done).toBe(true);
+    expect(takeoverStep.batchSucceeded).toBe(3);
+    expect(takeoverStep.run.status).toBe("COMPLETED");
+    expect(takeoverStep.run.succeededCount).toBe(23);
+  }, 15_000);
+
+  it("isolates per-volunteer failures (HTTP 502, timeout, scope mismatch), exposes safe failure inspection, and retries only FAILED items via POST /api/sync/:runId/retry-failed", async () => {
+    const volunteers = makeVolunteerFixtures(5);
+    let fail502 = true;
+    let failTimeout = true;
+    let failScope = true;
+
+    const baseServer = createFakeThaiPhcServer(volunteers);
+    const flakyFetch: typeof fetch = async (input, init) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const parsed = new URL(url);
+
+      if (parsed.pathname === "/api/v1/osm/osm-5406-002" && fail502) {
+        return new Response("Bad Gateway secret-raw-stack-trace", { status: 502 });
+      }
+      if (parsed.pathname === "/api/v1/osm/osm-5406-003" && failTimeout) {
+        throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+      }
+      if (parsed.pathname === "/api/v1/osm/osm-5406-004" && failScope) {
+        return Response.json({
+          ...buildDetailPayload(volunteers[3]!),
+          province_id: "54",
+          district_id: "5401",
+        });
+      }
+      return baseServer.fetchImpl(input, init);
+    };
+
+    const app = createApp({
+      verifyAccessJwt: acceptOperatorJwt,
+      thaiPhcFetch: flakyFetch,
+    });
+
+    const planRes = await app.fetch(
+      new Request("https://portal.example/api/sync/plan", {
+        method: "POST",
+        headers: {
+          "Cf-Access-Jwt-Assertion": "valid-jwt",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ mode: "INCREMENTAL" }),
+      }),
+      makeEnv(),
+    );
+    expect(planRes.status).toBe(200);
+    const { run } = (await planRes.json()) as { run: { runId: string } };
+
+    // Step 1: 2 succeed (001, 005), 3 fail (002 HTTP_502, 003 TIMEOUT, 004 SCOPE_MISMATCH) without aborting chunk
+    const step1Res = await app.fetch(
+      new Request(`https://portal.example/api/sync/${run.runId}/step`, {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    expect(step1Res.status).toBe(200);
+    const step1 = (await step1Res.json()) as {
+      batchProcessed: number;
+      batchSucceeded: number;
+      batchFailed: number;
+      done: boolean;
+      run: { status: string; succeededCount: number; failedCount: number };
+    };
+    expect(step1.batchProcessed).toBe(5);
+    expect(step1.batchSucceeded).toBe(2);
+    expect(step1.batchFailed).toBe(3);
+    expect(step1.done).toBe(true);
+    expect(step1.run.status).toBe("COMPLETED");
+
+    // Verify 001 and 005 were persisted while failed ones were not
+    const persistedIds = await d1.db
+      .prepare("SELECT osm_id FROM osm_profiles ORDER BY osm_id ASC")
+      .all<{ osm_id: string }>();
+    expect(persistedIds.results.map((r) => r.osm_id)).toEqual(["osm-5406-001", "osm-5406-005"]);
+
+    // Inspect failures via GET /api/sync/:runId/failures
+    const failuresRes = await app.fetch(
+      new Request(`https://portal.example/api/sync/${run.runId}/failures`, {
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    expect(failuresRes.status).toBe(200);
+    const failuresBody = (await failuresRes.json()) as {
+      runId: string;
+      failures: Array<{
+        osmId: string;
+        attempts: number;
+        lastErrorCode: string;
+      }>;
+    };
+    expect(failuresBody.runId).toBe(run.runId);
+    const sortedFailures = [...failuresBody.failures].sort((a, b) =>
+      a.osmId.localeCompare(b.osmId),
+    );
+    expect(
+      sortedFailures.map((f) => ({
+        osmId: f.osmId,
+        attempts: f.attempts,
+        lastErrorCode: f.lastErrorCode,
+      })),
+    ).toEqual([
+      { osmId: "osm-5406-002", attempts: 1, lastErrorCode: "HTTP_502" },
+      { osmId: "osm-5406-003", attempts: 1, lastErrorCode: "TIMEOUT" },
+      { osmId: "osm-5406-004", attempts: 1, lastErrorCode: "SCOPE_MISMATCH" },
+    ]);
+    expect(JSON.stringify(failuresBody)).not.toContain("secret-raw-stack-trace");
+
+    // Fix 002 and 003 upstream; keep 004 failing to verify partial retry resolution + attempt increment
+    fail502 = false;
+    failTimeout = false;
+
+    const retry1Res = await app.fetch(
+      new Request(`https://portal.example/api/sync/${run.runId}/retry-failed`, {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    expect(retry1Res.status).toBe(200);
+    const retry1Body = (await retry1Res.json()) as {
+      requeuedCount: number;
+      run: {
+        status: string;
+        processedCount: number;
+        succeededCount: number;
+        failedCount: number;
+        remainingPending: number;
+      };
+    };
+    expect(retry1Body.requeuedCount).toBe(3);
+    expect(retry1Body.run.status).toBe("RUNNING");
+    expect(retry1Body.run.succeededCount).toBe(2);
+    expect(retry1Body.run.failedCount).toBe(0);
+    expect(retry1Body.run.remainingPending).toBe(3);
+
+    // Execute retry step (re-authenticates lazily even though sync_sessions was purged after completion)
+    const retryStep1Res = await app.fetch(
+      new Request(`https://portal.example/api/sync/${run.runId}/step`, {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    expect(retryStep1Res.status).toBe(200);
+    const retryStep1 = (await retryStep1Res.json()) as {
+      batchProcessed: number;
+      batchSucceeded: number;
+      batchFailed: number;
+      done: boolean;
+      run: { status: string; succeededCount: number; failedCount: number };
+    };
+    expect(retryStep1.batchProcessed).toBe(3);
+    expect(retryStep1.batchSucceeded).toBe(2);
+    expect(retryStep1.batchFailed).toBe(1);
+    expect(retryStep1.done).toBe(true);
+    expect(retryStep1.run.status).toBe("COMPLETED");
+    expect(retryStep1.run.succeededCount).toBe(4);
+    expect(retryStep1.run.failedCount).toBe(1);
+
+    // Only 004 remains in failures with attempts = 2
+    const failuresAfterRetry1Res = await app.fetch(
+      new Request(`https://portal.example/api/sync/${run.runId}/failures`, {
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    const failuresAfterRetry1 = (await failuresAfterRetry1Res.json()) as {
+      failures: Array<{ osmId: string; attempts: number; lastErrorCode: string }>;
+    };
+    expect(failuresAfterRetry1.failures).toHaveLength(1);
+    expect(failuresAfterRetry1.failures[0]).toMatchObject({
+      osmId: "osm-5406-004",
+      attempts: 2,
+      lastErrorCode: "SCOPE_MISMATCH",
+    });
+
+    // Fix 004 and retry-failed once more -> all 5/5 resolved
+    failScope = false;
+    const retry2Res = await app.fetch(
+      new Request(`https://portal.example/api/sync/${run.runId}/retry-failed`, {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    expect(retry2Res.status).toBe(200);
+    const retry2Body = (await retry2Res.json()) as { requeuedCount: number };
+    expect(retry2Body.requeuedCount).toBe(1);
+
+    const retryStep2Res = await app.fetch(
+      new Request(`https://portal.example/api/sync/${run.runId}/step`, {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    expect(retryStep2Res.status).toBe(200);
+    const retryStep2 = (await retryStep2Res.json()) as {
+      done: boolean;
+      run: { status: string; succeededCount: number; failedCount: number };
+    };
+    expect(retryStep2.done).toBe(true);
+    expect(retryStep2.run.status).toBe("COMPLETED");
+    expect(retryStep2.run.succeededCount).toBe(5);
+    expect(retryStep2.run.failedCount).toBe(0);
+
+    // Failures list is now empty, and retrying again returns 400 NO_FAILED_ITEMS
+    const emptyFailuresRes = await app.fetch(
+      new Request(`https://portal.example/api/sync/${run.runId}/failures`, {
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    const emptyFailures = (await emptyFailuresRes.json()) as { failures: unknown[] };
+    expect(emptyFailures.failures).toEqual([]);
+
+    const noFailedRes = await app.fetch(
+      new Request(`https://portal.example/api/sync/${run.runId}/retry-failed`, {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    expect(noFailedRes.status).toBe(400);
+    const noFailedBody = (await noFailedRes.json()) as { error: { code: string } };
+    expect(noFailedBody.error.code).toBe("NO_FAILED_ITEMS");
+
+    // Verify retry-failed runs and their completions are audited in audit_logs
+    const retryAudits = await d1.db
+      .prepare(
+        "SELECT action_type, metadata_json FROM audit_logs WHERE target_id = ? ORDER BY id ASC",
+      )
+      .bind(run.runId)
+      .all<{ action_type: string; metadata_json: string }>();
+    const retryStarts = retryAudits.results.filter((r) => r.action_type === "SYNC_START");
+    const retryCompletes = retryAudits.results.filter((r) => r.action_type === "SYNC_COMPLETE");
+    expect(retryStarts.length).toBe(3); // initial + 2 retries
+    expect(retryCompletes.length).toBe(3); // initial + 2 retries
+    expect(JSON.parse(retryStarts[1]!.metadata_json)).toMatchObject({
+      retryFailed: true,
+      requeuedCount: 3,
+    });
+    expect(JSON.parse(retryCompletes[2]!.metadata_json)).toMatchObject({
+      succeededCount: 5,
+      failedCount: 0,
+    });
+  });
+
+  it("prevents concurrent resume/retry lock races via CAS and reverts to PAUSED on transient resume auth outage without 15-minute lockout", async () => {
+    let currentTimeMs = Date.parse("2026-11-26T12:00:00.000Z");
+    const volunteers = makeVolunteerFixtures(23);
+    let failLogin = false;
+    const baseServer = createFakeThaiPhcServer(volunteers);
+    const authFlakyFetch: typeof fetch = async (input, init) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (new URL(url).pathname === "/api/v1/auth/login/json" && failLogin) {
+        return new Response("Auth Service Unavailable", { status: 502 });
+      }
+      return baseServer.fetchImpl(input, init);
+    };
+
+    const app = createApp({
+      verifyAccessJwt: acceptOperatorJwt,
+      thaiPhcFetch: authFlakyFetch,
+      now: () => currentTimeMs,
+    });
+
+    const planRes = await app.fetch(
+      new Request("https://portal.example/api/sync/plan", {
+        method: "POST",
+        headers: {
+          "Cf-Access-Jwt-Assertion": "valid-jwt",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ mode: "FULL_REFRESH" }),
+      }),
+      makeEnv(),
+    );
+    const { run } = (await planRes.json()) as { run: { runId: string } };
+
+    // Step 1 (20 processed, 3 pending) then pause
+    await app.fetch(
+      new Request(`https://portal.example/api/sync/${run.runId}/step`, {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    await app.fetch(
+      new Request(`https://portal.example/api/sync/${run.runId}/pause`, {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+
+    // Simulate missing session + transient upstream auth 502 on resume
+    await d1.db.prepare("DELETE FROM sync_sessions WHERE run_id = ?").bind(run.runId).run();
+    failLogin = true;
+
+    const failedResumeRes = await app.fetch(
+      new Request(`https://portal.example/api/sync/${run.runId}/step`, {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    expect(failedResumeRes.status).toBe(502);
+
+    // Run MUST revert cleanly to PAUSED so operator can resume immediately when auth recovers
+    const activeAfterAuthFailRes = await app.fetch(
+      new Request("https://portal.example/api/sync/active", {
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    const activeAfterAuthFail = (await activeAfterAuthFailRes.json()) as {
+      activeRun: { status: string } | null;
+    };
+    expect(activeAfterAuthFail.activeRun?.status).toBe("PAUSED");
+
+    // Auth recovers: two operators click Resume simultaneously -> CAS allows only one (200) and rejects the racer (409)
+    failLogin = false;
+    currentTimeMs += 5000;
+    const [r1, r2] = await Promise.all([
+      app.fetch(
+        new Request(`https://portal.example/api/sync/${run.runId}/step`, {
+          method: "POST",
+          headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+        }),
+        makeEnv(),
+      ),
+      app.fetch(
+        new Request(`https://portal.example/api/sync/${run.runId}/step`, {
+          method: "POST",
+          headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+        }),
+        makeEnv(),
+      ),
+    ]);
+    expect([r1.status, r2.status].sort((a, b) => a - b)).toEqual([200, 409]);
+  });
 });

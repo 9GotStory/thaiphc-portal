@@ -1,13 +1,18 @@
 import type { D1Database, D1PreparedStatement } from "@cloudflare/workers-types";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import type {
-  ActiveSyncResponse,
-  PlanSyncRequest,
-  PlanSyncResponse,
-  SyncMode,
-  SyncRunStatus,
-  SyncRunSummary,
-  SyncStepResponse,
+import {
+  isValidSongSubdistrictCode,
+  type ActiveSyncResponse,
+  type PauseSyncResponse,
+  type PlanSyncRequest,
+  type PlanSyncResponse,
+  type RetryFailedSyncResponse,
+  type SyncMode,
+  type SyncQueueFailureItem,
+  type SyncRunFailuresResponse,
+  type SyncRunStatus,
+  type SyncRunSummary,
+  type SyncStepResponse,
 } from "../../shared/contracts.ts";
 import { buildAuditLogStatement } from "../audit/audit-log.ts";
 import type { WorkerEnv } from "../env.ts";
@@ -94,11 +99,34 @@ interface ExistingProfileMetaRow {
   source_updated_at: string | null;
   presence_status: "ACTIVE" | "MISSING_IN_SOURCE";
   detail_synced_at_utc: string | null;
+  subdistrict_id: string | null;
 }
 
 interface QueueItemRow {
   osm_id: string;
   assignment_updated_at: string | null;
+}
+
+interface FailedQueueDbRow {
+  run_id: string;
+  osm_id: string;
+  volunteer_name: string | null;
+  osm_code: string | null;
+  subdistrict_code: string | null;
+  attempts: number;
+  last_error_code: string | null;
+  processed_at_utc: string | null;
+}
+
+function sanitizeDiagnosticCode(raw: string | null | undefined): string {
+  if (!raw) {
+    return "UNKNOWN_ERROR";
+  }
+  const normalized = raw
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_]/g, "_");
+  return normalized.length > 0 ? normalized.slice(0, 64) : "UNKNOWN_ERROR";
 }
 
 interface UpstreamCredentials {
@@ -251,6 +279,97 @@ async function failPlannedRun(
   ]);
 }
 
+async function loginAndPersistSession(
+  db: D1Database,
+  gateway: ThaiPhcSyncGateway,
+  credentials: UpstreamCredentials,
+  runId: string,
+  nowFn: () => number,
+): Promise<{ accessToken: string; refreshToken: string; expiresAtMs: number }> {
+  const loginResult = await gateway.loginJson(
+    credentials.username,
+    credentials.password,
+    credentials.clientId,
+  );
+  const loginTokens = loginResult.ok ? extractTokenResponse(loginResult.json) : null;
+  if (!loginResult.ok || !loginTokens || !loginTokens.refreshToken) {
+    const code = !loginResult.ok
+      ? (loginResult.errorCode ?? "UPSTREAM_LOGIN_FAILED")
+      : "MISSING_UPSTREAM_TOKENS";
+    throw new SyncEngineError(
+      502,
+      `UPSTREAM_LOGIN_${code}`,
+      "Failed to authenticate against ThaiPHC upstream API.",
+    );
+  }
+
+  const nowMs = nowFn();
+  const nowIso = new Date(nowMs).toISOString();
+  const expiresAtMs = nowMs + loginTokens.expiresInSeconds * 1000;
+  const expiresAtIso = new Date(expiresAtMs).toISOString();
+  const encrypted = await encryptSyncSessionTokens(
+    {
+      accessToken: loginTokens.accessToken,
+      refreshToken: loginTokens.refreshToken,
+    },
+    credentials.sessionEncKey,
+  );
+
+  await db
+    .prepare(
+      `INSERT INTO sync_sessions (
+         run_id, encrypted_payload, iv_b64, access_token_expires_at_utc,
+         created_at_utc, updated_at_utc
+       ) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(run_id) DO UPDATE SET
+         encrypted_payload = excluded.encrypted_payload,
+         iv_b64 = excluded.iv_b64,
+         access_token_expires_at_utc = excluded.access_token_expires_at_utc,
+         updated_at_utc = excluded.updated_at_utc`,
+    )
+    .bind(runId, encrypted.encryptedPayload, encrypted.ivB64, expiresAtIso, nowIso, nowIso)
+    .run();
+
+  return {
+    accessToken: loginTokens.accessToken,
+    refreshToken: loginTokens.refreshToken,
+    expiresAtMs,
+  };
+}
+
+async function throwRunningLockConflict(db: D1Database): Promise<never> {
+  const winner = await loadRunningSyncRow(db);
+  throw new SyncEngineError(
+    409,
+    "SYNC_ALREADY_RUNNING",
+    winner
+      ? `Another Manual Sync run (${winner.run_id}) started by ${winner.started_by_email} is currently active.`
+      : "Another Manual Sync run is currently active.",
+    winner ? toSyncRunSummary(winner) : undefined,
+  );
+}
+
+async function expireStaleOrThrowLockConflict(
+  db: D1Database,
+  nowMs: number,
+  nowIso: string,
+  excludeRunId?: string,
+): Promise<void> {
+  const activeRow = await loadRunningSyncRow(db);
+  if (!activeRow || activeRow.run_id === excludeRunId) {
+    return;
+  }
+  if (!isRunStale(activeRow.heartbeat_at_utc, nowMs)) {
+    throw new SyncEngineError(
+      409,
+      "SYNC_ALREADY_RUNNING",
+      `Another Manual Sync run (${activeRow.run_id}) started by ${activeRow.started_by_email} is currently active.`,
+      toSyncRunSummary(activeRow),
+    );
+  }
+  await failPlannedRun(db, activeRow.run_id, nowIso, "STALE_LOCK_EXPIRED");
+}
+
 async function loadRunningSyncRow(db: D1Database): Promise<SyncRunDbRow | null> {
   return db
     .prepare(
@@ -266,11 +385,12 @@ export async function getActiveSyncRun(
   db: D1Database,
   nowFn: () => number = Date.now,
 ): Promise<ActiveSyncResponse> {
+  // Always prioritize an active RUNNING lock ahead of any PAUSED run
   const row = await db
     .prepare(
       `SELECT * FROM sync_runs
        WHERE status IN ('RUNNING', 'PAUSED')
-       ORDER BY heartbeat_at_utc DESC
+       ORDER BY CASE WHEN status = 'RUNNING' THEN 0 ELSE 1 END ASC, heartbeat_at_utc DESC
        LIMIT 1`,
     )
     .first<SyncRunDbRow>();
@@ -307,12 +427,26 @@ export async function planManualSync(
   const nowFn = ctx.now ?? Date.now;
 
   const mode: SyncMode = request.mode ?? "INCREMENTAL";
-  if (mode !== "INCREMENTAL") {
+  if (mode !== "INCREMENTAL" && mode !== "SUBDISTRICT_REFRESH" && mode !== "FULL_REFRESH") {
     throw new SyncEngineError(
       400,
-      "UNSUPPORTED_SYNC_MODE",
-      `Sync mode "${mode}" is not supported yet. Only INCREMENTAL is enabled.`,
+      "INVALID_SYNC_MODE",
+      `Sync mode "${String(mode)}" is invalid. Expected INCREMENTAL, SUBDISTRICT_REFRESH, or FULL_REFRESH.`,
     );
+  }
+
+  let targetSubdistrictCode: string | null = null;
+  if (mode === "SUBDISTRICT_REFRESH") {
+    const candidate =
+      typeof request.targetSubdistrictCode === "string" ? request.targetSubdistrictCode.trim() : "";
+    if (!isValidSongSubdistrictCode(candidate)) {
+      throw new SyncEngineError(
+        400,
+        "INVALID_SUBDISTRICT_CODE",
+        "Subdistrict Refresh requires a valid Song district subdistrict code (540601-540608).",
+      );
+    }
+    targetSubdistrictCode = candidate;
   }
 
   const credentials = resolveRequiredSecrets(env);
@@ -321,18 +455,7 @@ export async function planManualSync(
 
   // Single Active Sync Lock: check stale lock first, then rely on partial UNIQUE index
   // idx_sync_runs_single_running_lock (WHERE status = 'RUNNING') for race-free atomic acquisition.
-  const activeRow = await loadRunningSyncRow(db);
-  if (activeRow) {
-    if (!isRunStale(activeRow.heartbeat_at_utc, nowMs)) {
-      throw new SyncEngineError(
-        409,
-        "SYNC_ALREADY_RUNNING",
-        `Another Manual Sync run (${activeRow.run_id}) started by ${activeRow.started_by_email} is currently active.`,
-        toSyncRunSummary(activeRow),
-      );
-    }
-    await failPlannedRun(db, activeRow.run_id, nowIso, "STALE_LOCK_EXPIRED");
-  }
+  await expireStaleOrThrowLockConflict(db, nowMs, nowIso);
 
   const runId = `sync_${crypto.randomUUID()}`;
 
@@ -342,62 +465,20 @@ export async function planManualSync(
         `INSERT INTO sync_runs (
            run_id, sync_mode, target_subdistrict_code, status, started_by_email,
            started_at_utc, heartbeat_at_utc
-         ) VALUES (?, ?, NULL, 'RUNNING', ?, ?, ?)`,
+         ) VALUES (?, ?, ?, 'RUNNING', ?, ?, ?)`,
       )
-      .bind(runId, mode, operatorEmail, nowIso, nowIso)
+      .bind(runId, mode, targetSubdistrictCode, operatorEmail, nowIso, nowIso)
       .run();
   } catch (error) {
     if (isUniqueConstraintError(error)) {
-      const winner = await loadRunningSyncRow(db);
-      throw new SyncEngineError(
-        409,
-        "SYNC_ALREADY_RUNNING",
-        winner
-          ? `Another Manual Sync run (${winner.run_id}) started by ${winner.started_by_email} is currently active.`
-          : "Another Manual Sync run is currently active.",
-        winner ? toSyncRunSummary(winner) : undefined,
-      );
+      await throwRunningLockConflict(db);
     }
     throw error;
   }
 
   try {
     // 1. Authenticate once via Worker Secrets
-    const loginResult = await gateway.loginJson(
-      credentials.username,
-      credentials.password,
-      credentials.clientId,
-    );
-    const loginTokens = loginResult.ok ? extractTokenResponse(loginResult.json) : null;
-    if (!loginResult.ok || !loginTokens || !loginTokens.refreshToken) {
-      const code = !loginResult.ok
-        ? (loginResult.errorCode ?? "UPSTREAM_LOGIN_FAILED")
-        : "MISSING_UPSTREAM_TOKENS";
-      throw new SyncEngineError(
-        502,
-        `UPSTREAM_LOGIN_${code}`,
-        "Failed to authenticate against ThaiPHC upstream API.",
-      );
-    }
-
-    const expiresAtIso = new Date(nowFn() + loginTokens.expiresInSeconds * 1000).toISOString();
-    const encrypted = await encryptSyncSessionTokens(
-      {
-        accessToken: loginTokens.accessToken,
-        refreshToken: loginTokens.refreshToken,
-      },
-      credentials.sessionEncKey,
-    );
-
-    await db
-      .prepare(
-        `INSERT INTO sync_sessions (
-           run_id, encrypted_payload, iv_b64, access_token_expires_at_utc,
-           created_at_utc, updated_at_utc
-         ) VALUES (?, ?, ?, ?, ?, ?)`,
-      )
-      .bind(runId, encrypted.encryptedPayload, encrypted.ivB64, expiresAtIso, nowIso, nowIso)
-      .run();
+    const loginTokens = await loginAndPersistSession(db, gateway, credentials, runId, nowFn);
 
     // 2. Refresh all 11 Profile Lookup catalogs
     const lookupResults = await runWithConcurrency(
@@ -483,7 +564,7 @@ export async function planManualSync(
     // 4. Compare against existing D1 osm_profiles
     const existingRows = await db
       .prepare(
-        `SELECT osm_id, source_updated_at, presence_status, detail_synced_at_utc
+        `SELECT osm_id, source_updated_at, presence_status, detail_synced_at_utc, subdistrict_id
          FROM osm_profiles`,
       )
       .all<ExistingProfileMetaRow>();
@@ -509,11 +590,20 @@ export async function planManualSync(
 
     for (const item of activeById.values()) {
       const existing = existingMap.get(item.osmId);
-      const needsSync =
-        !existing ||
-        existing.detail_synced_at_utc === null ||
-        existing.presence_status === "MISSING_IN_SOURCE" ||
-        (item.updatedAt !== null && item.updatedAt !== existing.source_updated_at);
+      let needsSync = false;
+
+      if (mode === "FULL_REFRESH") {
+        needsSync = true;
+      } else if (mode === "SUBDISTRICT_REFRESH") {
+        const itemSubdistrict = item.subdistrictCode ?? existing?.subdistrict_id ?? null;
+        needsSync = itemSubdistrict === targetSubdistrictCode;
+      } else {
+        needsSync =
+          !existing ||
+          existing.detail_synced_at_utc === null ||
+          existing.presence_status === "MISSING_IN_SOURCE" ||
+          (item.updatedAt !== null && item.updatedAt !== existing.source_updated_at);
+      }
 
       if (needsSync) {
         toEnqueue.push(item);
@@ -558,6 +648,7 @@ export async function planManualSync(
         targetId: runId,
         metadata: {
           syncMode: mode,
+          targetSubdistrictCode,
           totalInSource: activeById.size,
           totalQueued: toEnqueue.length,
           unchangedCount: unchangedIds.length,
@@ -577,6 +668,7 @@ export async function planManualSync(
           targetId: runId,
           metadata: {
             syncMode: mode,
+            targetSubdistrictCode,
             totalQueued: 0,
             processedCount: 0,
             succeededCount: 0,
@@ -623,6 +715,235 @@ export async function planManualSync(
   }
 }
 
+export async function pauseManualSync(
+  db: D1Database,
+  runId: string,
+  nowFn: () => number = Date.now,
+): Promise<PauseSyncResponse> {
+  const runRow = await db
+    .prepare("SELECT * FROM sync_runs WHERE run_id = ?")
+    .bind(runId)
+    .first<SyncRunDbRow>();
+
+  if (!runRow) {
+    throw new SyncEngineError(404, "SYNC_RUN_NOT_FOUND", `Sync run "${runId}" was not found.`);
+  }
+
+  if (runRow.status === "PAUSED") {
+    return { run: toSyncRunSummary(runRow) };
+  }
+
+  if (runRow.status !== "RUNNING") {
+    throw new SyncEngineError(
+      409,
+      "SYNC_RUN_NOT_PAUSABLE",
+      `Sync run "${runId}" is in status "${runRow.status}" and cannot be paused.`,
+    );
+  }
+
+  const nowIso = new Date(nowFn()).toISOString();
+  await db
+    .prepare(
+      `UPDATE sync_runs
+       SET status = 'PAUSED', heartbeat_at_utc = ?
+       WHERE run_id = ? AND status = 'RUNNING'`,
+    )
+    .bind(nowIso, runId)
+    .run();
+
+  const updatedRow = await db
+    .prepare("SELECT * FROM sync_runs WHERE run_id = ?")
+    .bind(runId)
+    .first<SyncRunDbRow>();
+
+  if (!updatedRow) {
+    throw new SyncEngineError(
+      500,
+      "SYNC_RUN_READBACK_FAILED",
+      "Paused sync run could not be loaded.",
+    );
+  }
+
+  return { run: toSyncRunSummary(updatedRow) };
+}
+
+export async function listSyncRunFailures(
+  db: D1Database,
+  runId: string,
+  limit = 200,
+): Promise<SyncRunFailuresResponse> {
+  const runExists = await db
+    .prepare("SELECT run_id FROM sync_runs WHERE run_id = ?")
+    .bind(runId)
+    .first<{ run_id: string }>();
+
+  if (!runExists) {
+    throw new SyncEngineError(404, "SYNC_RUN_NOT_FOUND", `Sync run "${runId}" was not found.`);
+  }
+
+  const safeLimit = Math.max(1, Math.min(limit, 500));
+  const result = await db
+    .prepare(
+      `SELECT
+         q.run_id,
+         q.osm_id,
+         COALESCE(
+           NULLIF(TRIM(p.full_name), ''),
+           NULLIF(TRIM(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')), '')
+         ) AS volunteer_name,
+         p.osm_code,
+         p.subdistrict_id AS subdistrict_code,
+         q.attempts,
+         q.last_error_code,
+         q.processed_at_utc
+       FROM sync_queue q
+       LEFT JOIN osm_profiles p ON p.osm_id = q.osm_id
+       WHERE q.run_id = ? AND q.status = 'FAILED'
+       ORDER BY q.processed_at_utc DESC, q.osm_id ASC
+       LIMIT ?`,
+    )
+    .bind(runId, safeLimit)
+    .all<FailedQueueDbRow>();
+
+  const failures: SyncQueueFailureItem[] = result.results.map((row) => ({
+    runId: row.run_id,
+    osmId: row.osm_id,
+    volunteerName: row.volunteer_name,
+    osmCode: row.osm_code,
+    subdistrictCode: row.subdistrict_code,
+    attempts: row.attempts,
+    lastErrorCode: sanitizeDiagnosticCode(row.last_error_code),
+    processedAtUtc: row.processed_at_utc,
+  }));
+
+  return { runId, failures };
+}
+
+export async function retryFailedSyncRun(
+  db: D1Database,
+  runId: string,
+  operatorEmail: string,
+  nowFn: () => number = Date.now,
+): Promise<RetryFailedSyncResponse> {
+  const runRow = await db
+    .prepare("SELECT * FROM sync_runs WHERE run_id = ?")
+    .bind(runId)
+    .first<SyncRunDbRow>();
+
+  if (!runRow) {
+    throw new SyncEngineError(404, "SYNC_RUN_NOT_FOUND", `Sync run "${runId}" was not found.`);
+  }
+
+  const nowMs = nowFn();
+  const nowIso = new Date(nowMs).toISOString();
+
+  if (runRow.status === "RUNNING" && !isRunStale(runRow.heartbeat_at_utc, nowMs)) {
+    throw new SyncEngineError(
+      409,
+      "SYNC_ALREADY_RUNNING",
+      `Sync run "${runId}" is currently active and cannot re-queue failed items mid-step.`,
+      toSyncRunSummary(runRow),
+    );
+  }
+
+  await expireStaleOrThrowLockConflict(db, nowMs, nowIso, runId);
+
+  const failedCountRow = await db
+    .prepare("SELECT COUNT(*) AS cnt FROM sync_queue WHERE run_id = ? AND status = 'FAILED'")
+    .bind(runId)
+    .first<{ cnt: number }>();
+
+  const requeuedCount = failedCountRow?.cnt ?? 0;
+  if (requeuedCount === 0) {
+    throw new SyncEngineError(
+      400,
+      "NO_FAILED_ITEMS",
+      `Sync run "${runId}" has no failed queue items to retry.`,
+    );
+  }
+
+  // Acquire Single Active Sync Lock atomically with CAS on expected status (+ heartbeat if stale)
+  try {
+    const lockResult =
+      runRow.status === "RUNNING"
+        ? await db
+            .prepare(
+              `UPDATE sync_runs
+               SET status = 'RUNNING', heartbeat_at_utc = ?, finished_at_utc = NULL, error_summary = NULL
+               WHERE run_id = ? AND status = 'RUNNING' AND heartbeat_at_utc = ?`,
+            )
+            .bind(nowIso, runId, runRow.heartbeat_at_utc)
+            .run()
+        : await db
+            .prepare(
+              `UPDATE sync_runs
+               SET status = 'RUNNING', heartbeat_at_utc = ?, finished_at_utc = NULL, error_summary = NULL
+               WHERE run_id = ? AND status = ?`,
+            )
+            .bind(nowIso, runId, runRow.status)
+            .run();
+
+    if ((lockResult.meta.changes ?? 0) !== 1) {
+      await throwRunningLockConflict(db);
+    }
+  } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      await throwRunningLockConflict(db);
+    }
+    throw error;
+  }
+
+  await db.batch([
+    db
+      .prepare(
+        `UPDATE sync_queue
+         SET status = 'PENDING', last_error_code = NULL, processed_at_utc = NULL
+         WHERE run_id = ? AND status = 'FAILED'`,
+      )
+      .bind(runId),
+    db
+      .prepare(
+        `UPDATE sync_runs
+         SET processed_count = (SELECT COUNT(*) FROM sync_queue WHERE run_id = ? AND status != 'PENDING'),
+             succeeded_count = (SELECT COUNT(*) FROM sync_queue WHERE run_id = ? AND status = 'DONE'),
+             failed_count = (SELECT COUNT(*) FROM sync_queue WHERE run_id = ? AND status = 'FAILED'),
+             heartbeat_at_utc = ?
+         WHERE run_id = ? AND status = 'RUNNING'`,
+      )
+      .bind(runId, runId, runId, nowIso, runId),
+    buildAuditLogStatement(db, {
+      actorEmail: operatorEmail,
+      actionType: "SYNC_START",
+      targetId: runId,
+      metadata: {
+        syncMode: runRow.sync_mode,
+        targetSubdistrictCode: runRow.target_subdistrict_code,
+        retryFailed: true,
+        requeuedCount,
+      },
+      createdAtUtc: nowIso,
+    }),
+  ]);
+
+  const updatedRow = await db
+    .prepare("SELECT * FROM sync_runs WHERE run_id = ?")
+    .bind(runId)
+    .first<SyncRunDbRow>();
+
+  if (!updatedRow) {
+    throw new SyncEngineError(
+      500,
+      "SYNC_RUN_READBACK_FAILED",
+      "Updated sync run could not be loaded after re-queueing failed items.",
+    );
+  }
+
+  return {
+    run: toSyncRunSummary(updatedRow),
+    requeuedCount,
+  };
+}
+
 export async function stepManualSync(
   ctx: SyncExecutionContext,
   runId: string,
@@ -640,12 +961,50 @@ export async function stepManualSync(
     throw new SyncEngineError(404, "SYNC_RUN_NOT_FOUND", `Sync run "${runId}" was not found.`);
   }
 
-  if (runRow.status !== "RUNNING") {
+  if (runRow.status !== "RUNNING" && runRow.status !== "PAUSED") {
     throw new SyncEngineError(
       409,
       "SYNC_RUN_NOT_RUNNING",
       `Sync run "${runId}" is in status "${runRow.status}" and cannot execute a step.`,
     );
+  }
+
+  const stepStartMs = nowFn();
+  const stepStartIso = new Date(stepStartMs).toISOString();
+
+  if (runRow.status === "PAUSED") {
+    await expireStaleOrThrowLockConflict(db, stepStartMs, stepStartIso, runId);
+    try {
+      const resumeResult = await db
+        .prepare(
+          `UPDATE sync_runs
+           SET status = 'RUNNING', heartbeat_at_utc = ?
+           WHERE run_id = ? AND status = 'PAUSED'`,
+        )
+        .bind(stepStartIso, runId)
+        .run();
+      if ((resumeResult.meta.changes ?? 0) !== 1) {
+        await throwRunningLockConflict(db);
+      }
+    } catch (error) {
+      if (isUniqueConstraintError(error)) {
+        await throwRunningLockConflict(db);
+      }
+      throw error;
+    }
+  } else if (isRunStale(runRow.heartbeat_at_utc, stepStartMs)) {
+    // Atomic CAS takeover of a stale lock: prevents two operators from double-stepping the same chunk
+    const takeoverResult = await db
+      .prepare(
+        `UPDATE sync_runs
+         SET heartbeat_at_utc = ?
+         WHERE run_id = ? AND status = 'RUNNING' AND heartbeat_at_utc = ?`,
+      )
+      .bind(stepStartIso, runId, runRow.heartbeat_at_utc)
+      .run();
+    if ((takeoverResult.meta.changes ?? 0) !== 1) {
+      await throwRunningLockConflict(db);
+    }
   }
 
   const sessionRow = await db
@@ -656,23 +1015,46 @@ export async function stepManualSync(
     .bind(runId)
     .first<SyncSessionDbRow>();
 
-  if (!sessionRow) {
-    throw new SyncEngineError(
-      409,
-      "SYNC_SESSION_MISSING",
-      `Encrypted upstream session for run "${runId}" is missing or expired.`,
-    );
+  let tokens: { accessToken: string; refreshToken: string };
+  let accessTokenExpiresAtMs: number;
+  let tokenRefreshed = false;
+
+  async function pauseRunOnAuthFailure(): Promise<void> {
+    await db
+      .prepare(
+        `UPDATE sync_runs
+         SET status = 'PAUSED', heartbeat_at_utc = ?
+         WHERE run_id = ? AND status = 'RUNNING'`,
+      )
+      .bind(new Date(nowFn()).toISOString(), runId)
+      .run();
   }
 
-  let tokens = await decryptSyncSessionTokens(
-    {
-      encryptedPayload: sessionRow.encrypted_payload,
-      ivB64: sessionRow.iv_b64,
-    },
-    credentials.sessionEncKey,
-  );
-  let accessTokenExpiresAtMs = Date.parse(sessionRow.access_token_expires_at_utc);
-  let tokenRefreshed = false;
+  if (sessionRow) {
+    tokens = await decryptSyncSessionTokens(
+      {
+        encryptedPayload: sessionRow.encrypted_payload,
+        ivB64: sessionRow.iv_b64,
+      },
+      credentials.sessionEncKey,
+    );
+    accessTokenExpiresAtMs = Date.parse(sessionRow.access_token_expires_at_utc);
+  } else {
+    try {
+      const freshSession = await loginAndPersistSession(db, gateway, credentials, runId, nowFn);
+      tokens = {
+        accessToken: freshSession.accessToken,
+        refreshToken: freshSession.refreshToken,
+      };
+      accessTokenExpiresAtMs = freshSession.expiresAtMs;
+      tokenRefreshed = true;
+    } catch (error) {
+      // Revert to PAUSED so operators are never locked out for 15 minutes on transient upstream auth failure
+      await pauseRunOnAuthFailure();
+      throw error;
+    }
+  }
+
   let activeRefreshPromise: Promise<string> | null = null;
 
   async function refreshOrRelogin(): Promise<string> {
@@ -744,7 +1126,12 @@ export async function stepManualSync(
     Number.isNaN(accessTokenExpiresAtMs) ||
     accessTokenExpiresAtMs - nowFn() <= TOKEN_REFRESH_BUFFER_MS
   ) {
-    await refreshOrRelogin();
+    try {
+      await refreshOrRelogin();
+    } catch (error) {
+      await pauseRunOnAuthFailure();
+      throw error;
+    }
   }
 
   const queueResult = await db
@@ -845,14 +1232,15 @@ export async function stepManualSync(
              SET status = 'FAILED', attempts = attempts + 1, last_error_code = ?, processed_at_utc = ?
              WHERE run_id = ? AND osm_id = ? AND status = 'PENDING'`,
           )
-          .bind(result.errorCode ?? "UNKNOWN_ERROR", commitNowIso, runId, result.osmId),
+          .bind(sanitizeDiagnosticCode(result.errorCode), commitNowIso, runId, result.osmId),
       );
     }
   }
 
   const sortedUnexpectedFields = Array.from(mergedUnexpectedFields).sort();
 
-  // Derive counters and completion atomically from sync_queue inside the same SQL transaction
+  // Derive counters and completion atomically from sync_queue inside the same SQL transaction.
+  // Restrict to RUNNING/PAUSED so a late step can never overwrite a FAILED (stale-expired) run.
   batchStmts.push(
     db
       .prepare(
@@ -872,7 +1260,7 @@ export async function stepManualSync(
                  THEN COALESCE(finished_at_utc, ?)
                ELSE finished_at_utc
              END
-         WHERE run_id = ?`,
+         WHERE run_id = ? AND status IN ('RUNNING', 'PAUSED')`,
       )
       .bind(
         runId,
@@ -887,7 +1275,8 @@ export async function stepManualSync(
       ),
   );
 
-  // Conditionally purge sync_sessions and write SYNC_COMPLETE audit log once zero PENDING items remain
+  // Conditionally purge sync_sessions and write SYNC_COMPLETE audit log once zero PENDING items remain.
+  // Matching finished_at_utc = commitNowIso prevents duplicate entries while still auditing completions after retry-failed.
   batchStmts.push(
     db
       .prepare(
@@ -905,6 +1294,7 @@ export async function stepManualSync(
          SELECT ?, 'SYNC_COMPLETE', ?,
            json_object(
              'syncMode', r.sync_mode,
+             'targetSubdistrictCode', r.target_subdistrict_code,
              'totalQueued', r.total_queued,
              'processedCount', r.processed_count,
              'succeededCount', r.succeeded_count,
@@ -916,11 +1306,9 @@ export async function stepManualSync(
          FROM sync_runs r
          WHERE r.run_id = ?
            AND r.status = 'COMPLETED'
-           AND NOT EXISTS (
-             SELECT 1 FROM audit_logs WHERE action_type = 'SYNC_COMPLETE' AND target_id = ?
-           )`,
+           AND r.finished_at_utc = ?`,
       )
-      .bind(operatorEmail, runId, sortedUnexpectedFields.length, commitNowIso, runId, runId),
+      .bind(operatorEmail, runId, sortedUnexpectedFields.length, commitNowIso, runId, commitNowIso),
   );
 
   try {

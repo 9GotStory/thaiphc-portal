@@ -4,7 +4,10 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   ActiveSyncResponse,
+  PauseSyncResponse,
+  PlanSyncRequest,
   PlanSyncResponse,
+  SyncQueueFailureItem,
   SyncRunSummary,
   SyncStepResponse,
 } from "../../shared/contracts.ts";
@@ -275,6 +278,297 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
 
     expect(await screen.findByText("SYNC_BATCH_COMMIT_FAILED")).toBeInTheDocument();
     expect(screen.getByText(/การซิงก์หยุดทำงานเนื่องจากข้อผิดพลาด/)).toBeInTheDocument();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it("renders all three Sync Mode cards, runs Subdistrict Refresh with selected subdistrict, and requires explicit confirmation dialog before Full Refresh", async () => {
+    const user = userEvent.setup();
+    const plannedRequests: PlanSyncRequest[] = [];
+    const baseApi = createMockPortalApi();
+    const api: PortalApiClient = {
+      ...baseApi,
+      async planSync(request?: PlanSyncRequest): Promise<PlanSyncResponse> {
+        plannedRequests.push(request ?? {});
+        return baseApi.planSync(request);
+      },
+    };
+
+    renderApp(api);
+    await screen.findByText("officer.song@moph.go.th");
+    await user.click(screen.getByRole("button", { name: /ซิงก์ข้อมูล ThaiPHC/ }));
+
+    // 1. Subdistrict Refresh: select 540603 (ห้วยหม้าย) and launch
+    const subdistrictSelect = await screen.findByLabelText(/เลือกตำบล/i);
+    await user.selectOptions(subdistrictSelect, "540603");
+    await user.click(screen.getByRole("button", { name: /ซิงก์เฉพาะตำบลที่เลือก/i }));
+
+    await waitFor(() => {
+      expect(plannedRequests).toContainEqual({
+        mode: "SUBDISTRICT_REFRESH",
+        targetSubdistrictCode: "540603",
+      });
+    });
+    expect(await screen.findByText(/18 \/ 18/)).toBeInTheDocument();
+
+    // 2. Full Refresh: clicking button opens confirmation dialog; Cancel aborts without calling planSync
+    await user.click(screen.getByRole("button", { name: /เริ่ม Full Refresh ทั้งอำเภอ/i }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(/Full Refresh/i);
+
+    await user.click(screen.getByRole("button", { name: /ยกเลิก/i }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(plannedRequests).toHaveLength(1);
+
+    // 3. Open dialog again and confirm -> triggers FULL_REFRESH
+    await user.click(screen.getByRole("button", { name: /เริ่ม Full Refresh ทั้งอำเภอ/i }));
+    await screen.findByRole("dialog");
+    await user.click(screen.getByRole("button", { name: /ยืนยันเริ่ม Full Refresh/i }));
+
+    await waitFor(() => {
+      expect(plannedRequests).toContainEqual({ mode: "FULL_REFRESH" });
+    });
+    expect(await screen.findByText(/40 \/ 40/)).toBeInTheDocument();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it("supports live Pause and Resume during chunked sync and allows resuming a stale-lock run detected from GET /api/sync/active", async () => {
+    const user = userEvent.setup();
+
+    let resolveStep1!: (value: SyncStepResponse) => void;
+    let pauseCalledWith: string | null = null;
+    let stepCallCount = 0;
+
+    const plannedRun: SyncRunSummary = {
+      runId: "sync_pause_001",
+      syncMode: "FULL_REFRESH",
+      targetSubdistrictCode: null,
+      status: "RUNNING",
+      startedByEmail: "officer.song@moph.go.th",
+      totalInSource: 40,
+      unchangedCount: 0,
+      totalQueued: 40,
+      processedCount: 0,
+      succeededCount: 0,
+      failedCount: 0,
+      missingInSourceCount: 0,
+      remainingPending: 40,
+      unexpectedFields: [],
+      startedAtUtc: "2026-11-26T10:00:00.000Z",
+      heartbeatAtUtc: "2026-11-26T10:00:01.000Z",
+      finishedAtUtc: null,
+      errorSummary: null,
+    };
+
+    const history: SyncRunSummary[] = [];
+    let currentActive: ActiveSyncResponse = { activeRun: null, isStale: false };
+
+    const baseApi = createMockPortalApi();
+    const api: PortalApiClient = {
+      ...baseApi,
+      async getSyncRuns() {
+        return { runs: [...history] };
+      },
+      async getActiveSync() {
+        return { ...currentActive };
+      },
+      async planSync(): Promise<PlanSyncResponse> {
+        history.unshift(plannedRun);
+        currentActive = { activeRun: plannedRun, isStale: false };
+        return { run: plannedRun, lookupsRefreshed: 11, done: false };
+      },
+      async stepSync(): Promise<SyncStepResponse> {
+        stepCallCount += 1;
+        if (stepCallCount === 1) {
+          return new Promise<SyncStepResponse>((resolve) => {
+            resolveStep1 = resolve;
+          });
+        }
+        const completedRun: SyncRunSummary = {
+          ...plannedRun,
+          status: "COMPLETED",
+          processedCount: 40,
+          succeededCount: 40,
+          remainingPending: 0,
+          heartbeatAtUtc: "2026-11-26T10:01:00.000Z",
+          finishedAtUtc: "2026-11-26T10:01:00.000Z",
+        };
+        history[0] = completedRun;
+        currentActive = { activeRun: null, isStale: false };
+        return {
+          run: completedRun,
+          batchProcessed: 20,
+          batchSucceeded: 20,
+          batchFailed: 0,
+          remainingPending: 0,
+          done: true,
+          tokenRefreshed: false,
+        };
+      },
+      async pauseSync(runId: string): Promise<PauseSyncResponse> {
+        pauseCalledWith = runId;
+        const paused: SyncRunSummary = {
+          ...plannedRun,
+          status: "PAUSED",
+          processedCount: 20,
+          succeededCount: 20,
+          remainingPending: 20,
+          heartbeatAtUtc: "2026-11-26T10:00:20.000Z",
+        };
+        history[0] = paused;
+        currentActive = { activeRun: paused, isStale: false };
+        return { run: paused };
+      },
+    };
+
+    const view1 = renderApp(api);
+    await screen.findByText("officer.song@moph.go.th");
+    await user.click(screen.getByRole("button", { name: /ซิงก์ข้อมูล ThaiPHC/ }));
+
+    await user.click(await screen.findByRole("button", { name: /เริ่ม Incremental Sync/i }));
+
+    // While chunk 1 is in flight, click Pause
+    const pauseButton = await screen.findByRole("button", { name: /พักชั่วคราว \(Pause\)/i });
+    await user.click(pauseButton);
+
+    // Resolve chunk 1 as RUNNING (20 / 40 remaining) -> cooperative pause calls pauseSync cleanly after chunk commits
+    const runningAfterStep1: SyncRunSummary = {
+      ...plannedRun,
+      status: "RUNNING",
+      processedCount: 20,
+      succeededCount: 20,
+      remainingPending: 20,
+      heartbeatAtUtc: "2026-11-26T10:00:20.000Z",
+    };
+    history[0] = runningAfterStep1;
+    currentActive = { activeRun: runningAfterStep1, isStale: false };
+    resolveStep1({
+      run: runningAfterStep1,
+      batchProcessed: 20,
+      batchSucceeded: 20,
+      batchFailed: 0,
+      remainingPending: 20,
+      done: false,
+      tokenRefreshed: false,
+    });
+
+    await waitFor(() => {
+      expect(pauseCalledWith).toBe("sync_pause_001");
+    });
+    expect(stepCallCount).toBe(1);
+
+    // Resume from PAUSED state -> runs chunk 2 and reaches COMPLETED (40 / 40)
+    const resumeButtons = await screen.findAllByRole("button", { name: /ทำต่อ \(Resume\)/i });
+    await user.click(resumeButtons[0]!);
+
+    expect(await screen.findByText(/40 \/ 40/)).toBeInTheDocument();
+    expect(stepCallCount).toBe(2);
+    view1.unmount();
+
+    // Also verify stale-lock (> 15 min) run detected via GET /api/sync/active can be resumed
+    const staleRun: SyncRunSummary = {
+      ...plannedRun,
+      runId: "sync_stale_777",
+      status: "RUNNING",
+      startedByEmail: "disconnected.officer@moph.go.th",
+      processedCount: 20,
+      succeededCount: 20,
+      remainingPending: 20,
+    };
+    const staleApi = createMockPortalApi({
+      syncRuns: [staleRun],
+      activeSync: { activeRun: staleRun, isStale: true },
+    });
+
+    const view2 = renderApp(staleApi);
+    await screen.findByText("officer.song@moph.go.th");
+    await user.click(screen.getByRole("button", { name: /ซิงก์ข้อมูล ThaiPHC/ }));
+
+    expect(await screen.findByText(/STALE_LOCK/i)).toBeInTheDocument();
+    const staleResumeBtn = screen.getByRole("button", { name: /ทำต่อ \(Resume\)/i });
+    await user.click(staleResumeBtn);
+
+    expect(await screen.findByText(/40 \/ 40/)).toBeInTheDocument();
+    view2.unmount();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it("renders Failed Queue Items Inspector with safe diagnostic codes and resolves failures via Retry Failed", async () => {
+    const user = userEvent.setup();
+    const runWithFailures: SyncRunSummary = {
+      runId: "sync_partial_502",
+      syncMode: "SUBDISTRICT_REFRESH",
+      targetSubdistrictCode: "540601",
+      status: "COMPLETED",
+      startedByEmail: "officer.song@moph.go.th",
+      totalInSource: 1571,
+      unchangedCount: 1551,
+      totalQueued: 20,
+      processedCount: 20,
+      succeededCount: 18,
+      failedCount: 2,
+      missingInSourceCount: 0,
+      remainingPending: 0,
+      unexpectedFields: [],
+      startedAtUtc: "2026-11-26T09:00:00.000Z",
+      heartbeatAtUtc: "2026-11-26T09:00:15.000Z",
+      finishedAtUtc: "2026-11-26T09:00:15.000Z",
+      errorSummary: null,
+    };
+
+    const failures: SyncQueueFailureItem[] = [
+      {
+        runId: "sync_partial_502",
+        osmId: "osm-5406-011",
+        volunteerName: "นางสมศรี บ้านหนุน",
+        osmCode: "00540600011",
+        subdistrictCode: "540601",
+        attempts: 1,
+        lastErrorCode: "HTTP_502",
+        processedAtUtc: "2026-11-26T09:00:12.000Z",
+      },
+      {
+        runId: "sync_partial_502",
+        osmId: "osm-5406-019",
+        volunteerName: null,
+        osmCode: null,
+        subdistrictCode: "540601",
+        attempts: 2,
+        lastErrorCode: "TIMEOUT",
+        processedAtUtc: "2026-11-26T09:00:14.000Z",
+      },
+    ];
+
+    const api = createMockPortalApi({
+      syncRuns: [runWithFailures],
+      syncFailuresByRun: {
+        sync_partial_502: failures,
+      },
+    });
+
+    renderApp(api);
+    await screen.findByText("officer.song@moph.go.th");
+    await user.click(screen.getByRole("button", { name: /ซิงก์ข้อมูล ThaiPHC/ }));
+
+    // Inspector renders failed queue items with volunteer name, osm_id, attempts, and safe diagnostic codes
+    expect(await screen.findByText("osm-5406-011")).toBeInTheDocument();
+    expect(screen.getByText("นางสมศรี บ้านหนุน")).toBeInTheDocument();
+    expect(screen.getByText("HTTP_502")).toBeInTheDocument();
+    expect(screen.getByText("osm-5406-019")).toBeInTheDocument();
+    expect(screen.getByText("TIMEOUT")).toBeInTheDocument();
+
+    // Click Retry Failed -> re-queues only failed items and resolves them cleanly
+    const retryButtons = screen.getAllByRole("button", {
+      name: /ลองใหม่เฉพาะรายการที่ล้มเหลว \(Retry Failed\)/i,
+    });
+    await user.click(retryButtons[0]!);
+
+    await waitFor(() => {
+      expect(screen.queryByText("HTTP_502")).not.toBeInTheDocument();
+      expect(screen.queryByText("TIMEOUT")).not.toBeInTheDocument();
+    });
+    expect(await screen.findByText(/20 \/ 20/)).toBeInTheDocument();
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 });

@@ -25,6 +25,37 @@ export const SONG_GEOGRAPHIC_SCOPE: GeographicScopeInfo = {
   districtNameTh: "สอง",
 };
 
+export interface SongSubdistrictInfo {
+  code: "540601" | "540602" | "540603" | "540604" | "540605" | "540606" | "540607" | "540608";
+  nameTh: string;
+  nameEn: string;
+}
+
+export const SONG_SUBDISTRICTS: readonly SongSubdistrictInfo[] = [
+  { code: "540601", nameTh: "บ้านหนุน", nameEn: "Ban Nun" },
+  { code: "540602", nameTh: "บ้านกลาง", nameEn: "Ban Klang" },
+  { code: "540603", nameTh: "ห้วยหม้าย", nameEn: "Huai Mai" },
+  { code: "540604", nameTh: "ทุ่งน้าว", nameEn: "Thung Nao" },
+  { code: "540605", nameTh: "หัวเมือง", nameEn: "Hua Mueang" },
+  { code: "540606", nameTh: "สะเอียบ", nameEn: "Sa-iap" },
+  { code: "540607", nameTh: "แดนชุมพล", nameEn: "Daen Chumphon" },
+  { code: "540608", nameTh: "เตาปูน", nameEn: "Tao Pun" },
+] as const;
+
+const SONG_SUBDISTRICT_CODE_SET = new Set<string>(SONG_SUBDISTRICTS.map((s) => s.code));
+
+export function isValidSongSubdistrictCode(code: string): code is SongSubdistrictInfo["code"] {
+  return SONG_SUBDISTRICT_CODE_SET.has(code);
+}
+
+export function getSongSubdistrictLabel(code: string | null | undefined): string | null {
+  if (!code) {
+    return null;
+  }
+  const found = SONG_SUBDISTRICTS.find((s) => s.code === code);
+  return found ? `${found.code} ${found.nameTh}` : code;
+}
+
 export interface OperatorSessionResponse {
   operator: {
     email: string;
@@ -154,4 +185,29 @@ export interface ActiveSyncResponse {
 
 export interface SyncRunsResponse {
   runs: SyncRunSummary[];
+}
+
+export interface PauseSyncResponse {
+  run: SyncRunSummary;
+}
+
+export interface RetryFailedSyncResponse {
+  run: SyncRunSummary;
+  requeuedCount: number;
+}
+
+export interface SyncQueueFailureItem {
+  runId: string;
+  osmId: string;
+  volunteerName: string | null;
+  osmCode: string | null;
+  subdistrictCode: string | null;
+  attempts: number;
+  lastErrorCode: string;
+  processedAtUtc: string | null;
+}
+
+export interface SyncRunFailuresResponse {
+  runId: string;
+  failures: SyncQueueFailureItem[];
 }

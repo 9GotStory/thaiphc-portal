@@ -9,18 +9,26 @@ import {
   MapPin,
   OctagonAlert,
   PauseCircle,
+  Play,
   RefreshCw,
+  RotateCcw,
   ShieldCheck,
   UserMinus,
   Zap,
 } from "lucide-react";
-import { Fragment, useEffect, useState } from "react";
-import type {
-  OperatorSessionResponse,
-  SyncRunStatus,
-  SyncRunSummary,
+import { Fragment, useEffect, useRef, useState } from "react";
+import {
+  getSongSubdistrictLabel,
+  SONG_SUBDISTRICTS,
+  type OperatorSessionResponse,
+  type PlanSyncRequest,
+  type SongSubdistrictInfo,
+  type SyncRunStatus,
+  type SyncRunSummary,
 } from "../../shared/contracts.ts";
 import { PortalApiError, type PortalApiClient } from "../api/portal-api-client.ts";
+import { FailedQueueInspector } from "./FailedQueueInspector.tsx";
+import { FullRefreshConfirmDialog } from "./FullRefreshConfirmDialog.tsx";
 
 interface ManualSyncConsoleProps {
   session: OperatorSessionResponse;
@@ -119,15 +127,31 @@ function computeProgressPercent(run: SyncRunSummary): number {
   return Math.min(100, Math.round((run.processedCount / run.totalQueued) * 100));
 }
 
+function formatSyncModeDisplay(run: SyncRunSummary): string {
+  if (run.syncMode === "SUBDISTRICT_REFRESH" && run.targetSubdistrictCode) {
+    return `${run.syncMode} · ${getSongSubdistrictLabel(run.targetSubdistrictCode)}`;
+  }
+  return run.syncMode;
+}
+
 export function ManualSyncConsole({ session, apiClient }: ManualSyncConsoleProps) {
   const queryClient = useQueryClient();
   const [isExecuting, setIsExecuting] = useState(false);
+  const [isPausing, setIsPausing] = useState(false);
   const [phaseLabel, setPhaseLabel] = useState<string>("");
   const [liveRun, setLiveRun] = useState<SyncRunSummary | null>(null);
   const [lookupsRefreshed, setLookupsRefreshed] = useState<number | null>(null);
   const [syncError, setSyncError] = useState<SyncErrorNotice | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
   const [expandedRunId, setExpandedRunId] = useState<string | null>(null);
+  const [selectedSubdistrict, setSelectedSubdistrict] = useState<SongSubdistrictInfo["code"]>(
+    SONG_SUBDISTRICTS[0]!.code,
+  );
+  const [isFullRefreshDialogOpen, setIsFullRefreshDialogOpen] = useState(false);
+  const [selectedFailureRunId, setSelectedFailureRunId] = useState<string | null>(null);
+
+  const pauseRequestedRef = useRef(false);
+  const fullRefreshTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     if (!isExecuting) {
@@ -150,69 +174,178 @@ export function ManualSyncConsole({ session, apiClient }: ManualSyncConsoleProps
     queryFn: () => apiClient.getSyncRuns(),
   });
 
+  const runs = syncRunsQuery.data?.runs ?? [];
   const remoteActiveRun = activeSyncQuery.data?.activeRun ?? null;
   const remoteActiveIsStale = activeSyncQuery.data?.isStale ?? false;
+
   const isBlockedByActiveLock =
     !isExecuting &&
     remoteActiveRun !== null &&
     remoteActiveRun.status === "RUNNING" &&
     !remoteActiveIsStale;
-  const hasRemotePausedRun =
-    !isExecuting && remoteActiveRun !== null && remoteActiveRun.status === "PAUSED";
 
-  async function handleStartIncrementalSync() {
-    setSyncError(null);
-    setElapsedSeconds(0);
-    setIsExecuting(true);
-    setPhaseLabel("กำลังเตรียมแผนซิงก์และอัปเดต Profile Lookup 11 ชุด...");
+  const canResumeRemoteRun =
+    !isExecuting &&
+    remoteActiveRun !== null &&
+    (remoteActiveRun.status === "PAUSED" ||
+      (remoteActiveRun.status === "RUNNING" && remoteActiveIsStale));
 
-    try {
-      const plan = await apiClient.planSync({ mode: "INCREMENTAL" });
-      setLiveRun(plan.run);
-      setLookupsRefreshed(plan.lookupsRefreshed);
-      await queryClient.invalidateQueries({ queryKey: ["sync-runs"] });
-
-      let currentRun = plan.run;
-      let done = plan.done;
-
-      while (!done) {
-        setPhaseLabel("กำลังดึงระเบียนข้อมูล อสม. (6 แท็บ) ทีละ 20 รายการ...");
-        const step = await apiClient.stepSync(currentRun.runId);
-        currentRun = step.run;
-        done = step.done;
-        setLiveRun(currentRun);
+  const inspectedFailureRun: SyncRunSummary | null = (() => {
+    if (selectedFailureRunId) {
+      const explicit = runs.find((r) => r.runId === selectedFailureRunId && r.failedCount > 0);
+      if (explicit) {
+        return explicit;
       }
-
-      setPhaseLabel("ซิงก์ข้อมูลเสร็จสมบูรณ์");
-    } catch (error) {
-      if (error instanceof PortalApiError) {
-        setSyncError({
-          code: error.code,
-          message: error.message,
-          isLockConflict: error.status === 409 && error.code === "SYNC_ALREADY_RUNNING",
-          lockedRun: error.activeRun,
-        });
-      } else {
-        setSyncError({
-          code: "SYNC_EXECUTION_ERROR",
-          message: error instanceof Error ? error.message : "เกิดข้อผิดพลาดระหว่างการซิงก์ข้อมูล",
-          isLockConflict: false,
-        });
+      if (liveRun && liveRun.runId === selectedFailureRunId && liveRun.failedCount > 0) {
+        return liveRun;
       }
-    } finally {
-      setIsExecuting(false);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["sync-runs"] }),
-        queryClient.invalidateQueries({ queryKey: ["sync-active"] }),
-      ]);
+    }
+    if (liveRun && liveRun.failedCount > 0) {
+      return liveRun;
+    }
+    if (remoteActiveRun && remoteActiveRun.failedCount > 0) {
+      return remoteActiveRun;
+    }
+    return runs.find((r) => r.failedCount > 0) ?? null;
+  })();
+
+  const failuresQuery = useQuery({
+    queryKey: ["sync-failures", inspectedFailureRun?.runId ?? "none"],
+    queryFn: () => apiClient.getSyncRunFailures(inspectedFailureRun!.runId),
+    enabled: inspectedFailureRun !== null,
+  });
+
+  function captureError(error: unknown) {
+    if (error instanceof PortalApiError) {
+      setSyncError({
+        code: error.code,
+        message: error.message,
+        isLockConflict: error.status === 409 && error.code === "SYNC_ALREADY_RUNNING",
+        lockedRun: error.activeRun,
+      });
+    } else {
+      setSyncError({
+        code: "SYNC_EXECUTION_ERROR",
+        message: error instanceof Error ? error.message : "เกิดข้อผิดพลาดระหว่างการซิงก์ข้อมูล",
+        isLockConflict: false,
+      });
     }
   }
 
-  const displayedLockRun =
-    syncError?.lockedRun ?? (isBlockedByActiveLock || hasRemotePausedRun ? remoteActiveRun : null);
+  async function refreshSyncQueries(runIdForFailures?: string | null) {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["sync-runs"] }),
+      queryClient.invalidateQueries({ queryKey: ["sync-active"] }),
+      queryClient.invalidateQueries({
+        queryKey: runIdForFailures ? ["sync-failures", runIdForFailures] : ["sync-failures"],
+      }),
+    ]);
+  }
+
+  async function pauseAndStopLoop(currentRun: SyncRunSummary): Promise<void> {
+    if (currentRun.status !== "PAUSED") {
+      const paused = await apiClient.pauseSync(currentRun.runId);
+      setLiveRun(paused.run);
+    }
+    setPhaseLabel("พักการซิงก์ชั่วคราวแล้ว — คงรายการที่เหลือไว้ใน Sync Queue");
+  }
+
+  async function executeStepLoop(initialRun: SyncRunSummary, initiallyDone: boolean) {
+    let currentRun = initialRun;
+    let done = initiallyDone;
+
+    while (!done) {
+      if (pauseRequestedRef.current) {
+        await pauseAndStopLoop(currentRun);
+        return;
+      }
+
+      setPhaseLabel("กำลังดึงระเบียนข้อมูล อสม. (6 แท็บ) ทีละ 20 รายการ...");
+      const step = await apiClient.stepSync(currentRun.runId);
+      currentRun = step.run;
+      done = step.done;
+      setLiveRun(currentRun);
+
+      if (!done && (pauseRequestedRef.current || currentRun.status === "PAUSED")) {
+        await pauseAndStopLoop(currentRun);
+        return;
+      }
+    }
+
+    setPhaseLabel("ซิงก์ข้อมูลเสร็จสมบูรณ์");
+  }
+
+  async function runSyncOperation(
+    initialPhaseLabel: string,
+    operation: () => Promise<string | null>,
+  ) {
+    setSyncError(null);
+    setElapsedSeconds(0);
+    setIsPausing(false);
+    pauseRequestedRef.current = false;
+    setIsExecuting(true);
+    setPhaseLabel(initialPhaseLabel);
+
+    let affectedRunId: string | null = null;
+    try {
+      affectedRunId = await operation();
+    } catch (error) {
+      captureError(error);
+    } finally {
+      pauseRequestedRef.current = false;
+      setIsPausing(false);
+      setIsExecuting(false);
+      await refreshSyncQueries(affectedRunId);
+    }
+  }
+
+  function handleStartPlan(request: PlanSyncRequest) {
+    // Clear any previous run card before Phase 1 so stale Pause controls cannot appear
+    setLiveRun(null);
+    setLookupsRefreshed(null);
+    void runSyncOperation("กำลังเตรียมแผนซิงก์และอัปเดต Profile Lookup 11 ชุด...", async () => {
+      const plan = await apiClient.planSync(request);
+      setLiveRun(plan.run);
+      setLookupsRefreshed(plan.lookupsRefreshed);
+      await queryClient.invalidateQueries({ queryKey: ["sync-runs"] });
+      await executeStepLoop(plan.run, plan.done);
+      return plan.run.runId;
+    });
+  }
+
+  function handleRequestPause() {
+    if (!isExecuting || isPausing) {
+      return;
+    }
+    // Cooperative pause: stops cleanly right after the current 20-item chunk commits without racing /step
+    pauseRequestedRef.current = true;
+    setIsPausing(true);
+    setPhaseLabel("กำลังพักรอบซิงก์หลังจบชุดปัจจุบัน...");
+  }
+
+  function handleResumeRun(runToResume: SyncRunSummary) {
+    setLiveRun(runToResume);
+    setLookupsRefreshed(null);
+    void runSyncOperation("กำลังเชื่อมต่อคิวซิงก์และทำงานต่อจากรายการที่ค้าง...", async () => {
+      await executeStepLoop(runToResume, runToResume.remainingPending === 0);
+      return runToResume.runId;
+    });
+  }
+
+  function handleRetryFailedRun(runId: string) {
+    setLookupsRefreshed(null);
+    void runSyncOperation("กำลังจัดคิวใหม่เฉพาะรายการที่ล้มเหลว (Retry Failed)...", async () => {
+      const retried = await apiClient.retryFailedSync(runId);
+      setLiveRun(retried.run);
+      await executeStepLoop(retried.run, retried.run.remainingPending === 0);
+      return runId;
+    });
+  }
+
+  const displayedLockRun = syncError?.lockedRun ?? (isBlockedByActiveLock ? remoteActiveRun : null);
   const progressRun = liveRun;
   const progressPercent = progressRun ? computeProgressPercent(progressRun) : 0;
-  const runs = syncRunsQuery.data?.runs ?? [];
+  const failures = failuresQuery.data?.failures ?? [];
 
   return (
     <div className="space-y-5">
@@ -233,6 +366,9 @@ export function ManualSyncConsole({ session, apiClient }: ManualSyncConsoleProps
             onClick={() => {
               void activeSyncQuery.refetch();
               void syncRunsQuery.refetch();
+              if (inspectedFailureRun) {
+                void failuresQuery.refetch();
+              }
             }}
             className="inline-flex items-center gap-1.5 rounded-lg border border-input bg-card px-3 py-1.5 text-xs font-medium text-foreground transition-colors duration-150 hover:bg-muted motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           >
@@ -260,7 +396,7 @@ export function ManualSyncConsole({ session, apiClient }: ManualSyncConsoleProps
         </div>
       </section>
 
-      {/* 2a. Active Sync Lock / Paused Run Banner */}
+      {/* 2a. Active Sync Lock Banner (Fresh lock held by another/active run) */}
       {displayedLockRun || syncError?.isLockConflict ? (
         <section
           role="alert"
@@ -271,12 +407,10 @@ export function ManualSyncConsole({ session, apiClient }: ManualSyncConsoleProps
             <div className="min-w-0 flex-1 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-sm font-semibold">
-                  {hasRemotePausedRun
-                    ? "มีรอบซิงก์ที่พักชั่วคราวค้างอยู่"
-                    : "กำลังมีรอบซิงก์ทำงานอยู่ — ระงับการเริ่มซิงก์ซ้อนชั่วคราว"}
+                  กำลังมีรอบซิงก์ทำงานอยู่ — ระงับการเริ่มซิงก์ซ้อนชั่วคราว
                 </h2>
                 <span className="rounded border border-paused-border bg-card px-2 py-0.5 font-mono text-xs font-semibold">
-                  {hasRemotePausedRun ? "PAUSED" : "SYNC_ALREADY_RUNNING"}
+                  SYNC_ALREADY_RUNNING
                 </span>
               </div>
               {displayedLockRun ? (
@@ -284,8 +418,10 @@ export function ManualSyncConsole({ session, apiClient }: ManualSyncConsoleProps
                   ผู้สั่งซิงก์:{" "}
                   <span className="font-mono font-semibold">{displayedLockRun.startedByEmail}</span>{" "}
                   · โหมด:{" "}
-                  <span className="font-mono font-semibold">{displayedLockRun.syncMode}</span> ·
-                  ความคืบหน้า:{" "}
+                  <span className="font-mono font-semibold">
+                    {formatSyncModeDisplay(displayedLockRun)}
+                  </span>{" "}
+                  · ความคืบหน้า:{" "}
                   <span className="font-mono font-semibold tabular-nums">
                     {displayedLockRun.processedCount} / {displayedLockRun.totalQueued}
                   </span>{" "}
@@ -306,7 +442,64 @@ export function ManualSyncConsole({ session, apiClient }: ManualSyncConsoleProps
         </section>
       ) : null}
 
-      {/* 2b. Non-Lock Error Callout */}
+      {/* 2b. Resumable Run Banner (PAUSED or Stale-Lock > 15 min) */}
+      {canResumeRemoteRun && remoteActiveRun ? (
+        <section
+          role="region"
+          aria-label="รอบซิงก์ที่สามารถทำต่อได้"
+          className="rounded-xl border border-paused-border bg-paused-bg p-4 text-paused-fg shadow-[var(--shadow-card)]"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <PauseCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-sm font-semibold">
+                    {remoteActiveIsStale
+                      ? "พบรอบซิงก์ค้างเกิน 15 นาที — สามารถรับช่วงซิงก์ต่อได้ทันที"
+                      : "มีรอบซิงก์ที่พักชั่วคราวค้างอยู่ — พร้อมซิงก์ต่อจากคิวที่เหลือ"}
+                  </h2>
+                  <span className="rounded border border-paused-border bg-card px-2 py-0.5 font-mono text-xs font-semibold">
+                    {remoteActiveIsStale ? "STALE_LOCK" : "PAUSED"}
+                  </span>
+                </div>
+                <p className="text-xs leading-relaxed">
+                  Run ID: <span className="font-mono font-semibold">{remoteActiveRun.runId}</span> ·
+                  ผู้สั่งซิงก์:{" "}
+                  <span className="font-mono font-semibold">{remoteActiveRun.startedByEmail}</span>{" "}
+                  · โหมด:{" "}
+                  <span className="font-mono font-semibold">
+                    {formatSyncModeDisplay(remoteActiveRun)}
+                  </span>{" "}
+                  · ค้างอยู่:{" "}
+                  <span className="font-mono font-semibold tabular-nums">
+                    {remoteActiveRun.remainingPending.toLocaleString("en-US")}
+                  </span>{" "}
+                  รายการ (เสร็จแล้ว{" "}
+                  <span className="font-mono tabular-nums">
+                    {remoteActiveRun.processedCount} / {remoteActiveRun.totalQueued}
+                  </span>
+                  ) · อัปเดตล่าสุด:{" "}
+                  <span className="font-mono">
+                    {formatBangkokTimestamp(remoteActiveRun.heartbeatAtUtc)}
+                  </span>
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => handleResumeRun(remoteActiveRun)}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-medium text-primary-foreground transition-colors duration-150 hover:bg-primary-hover motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            >
+              <Play className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>ทำต่อ (Resume)</span>
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+      {/* 2c. Non-Lock Error Callout */}
       {syncError && !syncError.isLockConflict ? (
         <section
           role="alert"
@@ -327,20 +520,21 @@ export function ManualSyncConsole({ session, apiClient }: ManualSyncConsoleProps
         </section>
       ) : null}
 
-      {/* 2c. Live Progress Card */}
+      {/* 2d. Live Progress Card */}
       {progressRun ? (
         <section
           aria-live="polite"
           className="rounded-xl border border-info-border bg-card p-5 shadow-[var(--shadow-card)]"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
               <span className="rounded border border-primary/25 bg-primary-soft px-2 py-0.5 font-mono text-xs font-semibold text-primary-hover">
-                {progressRun.syncMode}
+                {formatSyncModeDisplay(progressRun)}
               </span>
               <SyncStatusBadge status={progressRun.status} />
               <span className="font-mono text-xs text-muted-foreground">{progressRun.runId}</span>
             </div>
+
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               <span>
                 {phaseLabel}
@@ -352,6 +546,40 @@ export function ManualSyncConsole({ session, apiClient }: ManualSyncConsoleProps
                   ? formatSeconds(elapsedSeconds)
                   : formatDuration(progressRun.startedAtUtc, progressRun.finishedAtUtc)}
               </span>
+
+              {isExecuting ? (
+                <button
+                  type="button"
+                  disabled={isPausing}
+                  onClick={handleRequestPause}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-paused-border bg-paused-bg px-3 py-1.5 text-xs font-medium text-paused-fg transition-colors duration-150 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                >
+                  <PauseCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{isPausing ? "กำลังพัก..." : "พักชั่วคราว (Pause)"}</span>
+                </button>
+              ) : null}
+
+              {!isExecuting && progressRun.status === "PAUSED" && !isBlockedByActiveLock ? (
+                <button
+                  type="button"
+                  onClick={() => handleResumeRun(progressRun)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors duration-150 hover:bg-primary-hover motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                >
+                  <Play className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>ทำต่อ (Resume)</span>
+                </button>
+              ) : null}
+
+              {!isExecuting && progressRun.failedCount > 0 && !isBlockedByActiveLock ? (
+                <button
+                  type="button"
+                  onClick={() => handleRetryFailedRun(progressRun.runId)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-critical-border bg-critical-bg px-3 py-1.5 text-xs font-medium text-critical-fg transition-colors duration-150 hover:opacity-90 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                >
+                  <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>ลองใหม่เฉพาะรายการที่ล้มเหลว (Retry Failed)</span>
+                </button>
+              ) : null}
             </div>
           </div>
 
@@ -414,18 +642,19 @@ export function ManualSyncConsole({ session, apiClient }: ManualSyncConsoleProps
         </section>
       ) : null}
 
-      {/* 3. Incremental Sync 1-Click Launcher */}
+      {/* 3. Sync Mode Launcher (3-Column Card Grid) */}
       <section aria-labelledby="sync-launcher-heading" className="space-y-3">
         <h2 id="sync-launcher-heading" className="text-base font-semibold text-foreground">
-          สั่งซิงก์ข้อมูล (Manual Sync)
+          สั่งซิงก์ข้อมูล (Manual Sync — เลือก Sync Mode)
         </h2>
 
-        <div className="rounded-xl border-2 border-primary bg-card p-5 shadow-[var(--shadow-card)]">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="max-w-2xl space-y-1.5">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          {/* Card 1: Incremental Sync */}
+          <article className="flex flex-col justify-between rounded-xl border-2 border-primary bg-card p-5 shadow-[var(--shadow-card)]">
+            <div className="space-y-2">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-foreground">
-                  <Zap className="h-4 w-4 text-primary" aria-hidden="true" />
+                  <Zap className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
                   Incremental Sync
                 </span>
                 <span className="rounded-md border border-primary/25 bg-primary-soft px-2 py-0.5 text-xs font-medium text-primary-hover">
@@ -433,30 +662,137 @@ export function ManualSyncConsole({ session, apiClient }: ManualSyncConsoleProps
                 </span>
               </div>
               <p className="text-xs leading-relaxed text-muted-foreground">
-                อัปเดต Profile Lookup 11 ชุด ดึงรายชื่อปกติทั้งหมดในอำเภอสอง (2 หน้า) และซิงก์รายละเอียด 6
-                แท็บเฉพาะคนใหม่ คนที่ <code className="font-mono">updatedAt</code> เปลี่ยน
-                และคนที่ยังไม่เคยดึงรายละเอียด (รอบแรกดึงครบทุกคนอัตโนมัติ) พร้อมคงข้อมูลผู้ไม่พบในต้นทางไว้เป็น{" "}
-                <code className="font-mono">MISSING_IN_SOURCE</code>
+                ดึงรายชื่อปกติทั้งหมด (2 หน้า) + อัปเดต Profile Lookup 11 ชุด และซิงก์รายละเอียดเฉพาะคนใหม่ คนที่{" "}
+                <code className="font-mono">updatedAt</code> เปลี่ยน และคนที่ยังไม่เคยดึงรายละเอียด
+                (รอบแรกดึงครบทุกคนอัตโนมัติ)
               </p>
             </div>
 
-            <button
-              type="button"
-              disabled={isExecuting || isBlockedByActiveLock}
-              onClick={() => void handleStartIncrementalSync()}
-              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors duration-150 hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-            >
-              <RefreshCw
-                className={`h-4 w-4 shrink-0 ${isExecuting ? "animate-spin motion-reduce:animate-none" : ""}`}
-                aria-hidden="true"
-              />
-              <span>{isExecuting ? "กำลังซิงก์ Incremental..." : "เริ่ม Incremental Sync"}</span>
-            </button>
-          </div>
+            <div className="mt-4">
+              <button
+                type="button"
+                disabled={isExecuting || isBlockedByActiveLock}
+                onClick={() => handleStartPlan({ mode: "INCREMENTAL" })}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors duration-150 hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                <RefreshCw
+                  className={`h-4 w-4 shrink-0 ${isExecuting ? "animate-spin motion-reduce:animate-none" : ""}`}
+                  aria-hidden="true"
+                />
+                <span>{isExecuting ? "กำลังซิงก์ Incremental..." : "เริ่ม Incremental Sync"}</span>
+              </button>
+            </div>
+          </article>
+
+          {/* Card 2: Subdistrict Refresh */}
+          <article className="flex flex-col justify-between rounded-xl border border-border bg-card p-5 shadow-[var(--shadow-card)]">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                  <MapPin className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+                  Subdistrict Refresh
+                </span>
+                <span className="rounded-md border border-border bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                  รีเฟรชเฉพาะตำบล
+                </span>
+              </div>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                บังคับดึงรายละเอียด 6 แท็บใหม่ทุกคนในตำบลที่เลือก (เหมาะหลัง รพ.สต. แจ้งว่าแก้ไขแท็บย่อยครบแล้ว
+                ~15–30 วินาที)
+              </p>
+
+              <div className="pt-1">
+                <label
+                  htmlFor="subdistrict-refresh-select"
+                  className="block text-xs font-medium text-foreground"
+                >
+                  เลือกตำบลในอำเภอสอง (540601–540608)
+                </label>
+                <select
+                  id="subdistrict-refresh-select"
+                  value={selectedSubdistrict}
+                  disabled={isExecuting || isBlockedByActiveLock}
+                  onChange={(e) =>
+                    setSelectedSubdistrict(e.target.value as SongSubdistrictInfo["code"])
+                  }
+                  className="mt-1 block w-full rounded-lg border border-input bg-card px-3 py-2 text-xs font-medium text-foreground disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                >
+                  {SONG_SUBDISTRICTS.map((sub) => (
+                    <option key={sub.code} value={sub.code}>
+                      {sub.code} — ต.{sub.nameTh} ({sub.nameEn})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="mt-4">
+              <button
+                type="button"
+                disabled={isExecuting || isBlockedByActiveLock}
+                onClick={() =>
+                  handleStartPlan({
+                    mode: "SUBDISTRICT_REFRESH",
+                    targetSubdistrictCode: selectedSubdistrict,
+                  })
+                }
+                className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-input bg-card px-4 py-2.5 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                <MapPin className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+                <span>ซิงก์เฉพาะตำบลที่เลือก</span>
+              </button>
+            </div>
+          </article>
+
+          {/* Card 3: Full Refresh */}
+          <article className="flex flex-col justify-between rounded-xl border border-border bg-card p-5 shadow-[var(--shadow-card)]">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                  <Database className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+                  Full Refresh
+                </span>
+                <span className="rounded-md border border-warning-border bg-warning-bg px-2 py-0.5 text-xs font-medium text-warning-fg">
+                  รีเฟรชทั้งอำเภอ
+                </span>
+              </div>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                บังคับดึงรายละเอียด 6 แท็บใหม่ครบทุกคนที่ได้รับอนุมัติใน จ.แพร่ (54) / อ.สอง (5406) + อัปเดต Profile
+                Lookup ทั้ง 11 ชุด (~2.5–3.5 นาที)
+              </p>
+            </div>
+
+            <div className="mt-4">
+              <button
+                ref={fullRefreshTriggerRef}
+                type="button"
+                disabled={isExecuting || isBlockedByActiveLock}
+                onClick={() => setIsFullRefreshDialogOpen(true)}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-input bg-card px-4 py-2.5 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                <RefreshCw className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+                <span>เริ่ม Full Refresh ทั้งอำเภอ</span>
+              </button>
+            </div>
+          </article>
         </div>
       </section>
 
-      {/* 4. Sync Run History Table */}
+      {/* 4. Failed Queue Items Inspector */}
+      {inspectedFailureRun ? (
+        <FailedQueueInspector
+          run={inspectedFailureRun}
+          modeDisplay={formatSyncModeDisplay(inspectedFailureRun)}
+          failures={failures}
+          isPending={failuresQuery.isPending}
+          errorMessage={failuresQuery.isError ? failuresQuery.error.message : null}
+          retryDisabled={isExecuting || isBlockedByActiveLock}
+          onRetryFailed={handleRetryFailedRun}
+          formatTimestamp={formatBangkokTimestamp}
+        />
+      ) : null}
+
+      {/* 5. Sync Run History Table */}
       <section className="rounded-xl border border-border bg-card p-5 shadow-[var(--shadow-card)]">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -539,7 +875,7 @@ export function ManualSyncConsole({ session, apiClient }: ManualSyncConsoleProps
                           </button>
                         </td>
                         <td className="px-3 py-2.5 font-mono text-xs whitespace-nowrap text-foreground">
-                          {run.syncMode}
+                          {formatSyncModeDisplay(run)}
                         </td>
                         <td className="px-3 py-2.5 font-mono text-xs text-foreground">
                           {run.startedByEmail}
@@ -569,25 +905,57 @@ export function ManualSyncConsole({ session, apiClient }: ManualSyncConsoleProps
                       {isExpanded ? (
                         <tr className="bg-background">
                           <td colSpan={10} className="px-4 py-3 text-xs text-muted-foreground">
-                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-                              <span>
-                                จำนวนในต้นทาง:{" "}
-                                <strong className="font-mono text-foreground tabular-nums">
-                                  {run.totalInSource.toLocaleString("en-US")}
-                                </strong>
-                              </span>
-                              <span>
-                                ประมวลผลแล้ว:{" "}
-                                <strong className="font-mono text-foreground tabular-nums">
-                                  {run.processedCount.toLocaleString("en-US")}
-                                </strong>
-                              </span>
-                              {run.errorSummary ? (
-                                <span className="font-mono text-critical-fg">
-                                  Error: {run.errorSummary}
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                                <span>
+                                  จำนวนในต้นทาง:{" "}
+                                  <strong className="font-mono text-foreground tabular-nums">
+                                    {run.totalInSource.toLocaleString("en-US")}
+                                  </strong>
                                 </span>
+                                <span>
+                                  ประมวลผลแล้ว:{" "}
+                                  <strong className="font-mono text-foreground tabular-nums">
+                                    {run.processedCount.toLocaleString("en-US")}
+                                  </strong>
+                                </span>
+                                {run.targetSubdistrictCode ? (
+                                  <span>
+                                    ตำบลเป้าหมาย:{" "}
+                                    <strong className="font-mono text-foreground">
+                                      {getSongSubdistrictLabel(run.targetSubdistrictCode)}
+                                    </strong>
+                                  </span>
+                                ) : null}
+                                {run.errorSummary ? (
+                                  <span className="font-mono text-critical-fg">
+                                    Error: {run.errorSummary}
+                                  </span>
+                                ) : null}
+                              </div>
+
+                              {run.failedCount > 0 ? (
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedFailureRunId(run.runId)}
+                                    className="inline-flex items-center gap-1 rounded border border-input bg-card px-2.5 py-1 text-xs font-medium text-foreground transition-colors duration-150 hover:bg-muted motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                                  >
+                                    <span>ตรวจสอบรายการที่ล้มเหลว</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isExecuting || isBlockedByActiveLock}
+                                    onClick={() => handleRetryFailedRun(run.runId)}
+                                    className="inline-flex items-center gap-1 rounded border border-critical-border bg-critical-bg px-2.5 py-1 text-xs font-medium text-critical-fg transition-colors duration-150 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                                  >
+                                    <RotateCcw className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                    <span>ลองใหม่รายการล้มเหลว</span>
+                                  </button>
+                                </div>
                               ) : null}
                             </div>
+
                             <div className="mt-2">
                               <span className="font-medium text-foreground">
                                 ฟิลด์ใหม่ที่พบจากต้นทาง (unexpected_fields):
@@ -618,6 +986,19 @@ export function ManualSyncConsole({ session, apiClient }: ManualSyncConsoleProps
           </div>
         )}
       </section>
+
+      {/* Explicit Confirmation Dialog for Full Refresh */}
+      <FullRefreshConfirmDialog
+        open={isFullRefreshDialogOpen}
+        onCancel={() => {
+          setIsFullRefreshDialogOpen(false);
+          fullRefreshTriggerRef.current?.focus();
+        }}
+        onConfirm={() => {
+          setIsFullRefreshDialogOpen(false);
+          handleStartPlan({ mode: "FULL_REFRESH" });
+        }}
+      />
     </div>
   );
 }

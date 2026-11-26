@@ -1,10 +1,15 @@
 import {
+  isValidSongSubdistrictCode,
   SONG_GEOGRAPHIC_SCOPE,
   type ActiveSyncResponse,
   type Gate0ProbeReport,
   type OperatorSessionResponse,
+  type PauseSyncResponse,
   type PlanSyncRequest,
   type PlanSyncResponse,
+  type RetryFailedSyncResponse,
+  type SyncQueueFailureItem,
+  type SyncRunFailuresResponse,
   type SyncRunsResponse,
   type SyncRunSummary,
   type SyncStepResponse,
@@ -18,8 +23,11 @@ export interface MockPortalApiOptions {
   gate0Error?: PortalApiError;
   syncRuns?: SyncRunSummary[];
   activeSync?: ActiveSyncResponse;
+  syncFailuresByRun?: Record<string, SyncQueueFailureItem[]>;
   planSyncError?: PortalApiError;
   stepSyncError?: PortalApiError;
+  pauseSyncError?: PortalApiError;
+  retryFailedError?: PortalApiError;
 }
 
 export const DEFAULT_MOCK_SESSION: OperatorSessionResponse = {
@@ -92,6 +100,9 @@ export function createMockPortalApi(options?: MockPortalApiOptions): PortalApiCl
   const session = options?.session ?? DEFAULT_MOCK_SESSION;
   const gate0Report = options?.gate0Report ?? DEFAULT_MOCK_GATE0_REPORT;
   const runs: SyncRunSummary[] = [...(options?.syncRuns ?? [])];
+  const failuresByRun = new Map<string, SyncQueueFailureItem[]>(
+    Object.entries(options?.syncFailuresByRun ?? {}).map(([runId, items]) => [runId, [...items]]),
+  );
   let activeState: ActiveSyncResponse = options?.activeSync ?? {
     activeRun: null,
     isStale: false,
@@ -128,6 +139,20 @@ export function createMockPortalApi(options?: MockPortalApiOptions): PortalApiCl
       if (options?.planSyncError) {
         throw options.planSyncError;
       }
+      const mode = request?.mode ?? "INCREMENTAL";
+      let targetSubdistrictCode: string | null = null;
+      if (mode === "SUBDISTRICT_REFRESH") {
+        const candidate = request?.targetSubdistrictCode?.trim() ?? "";
+        if (!isValidSongSubdistrictCode(candidate)) {
+          throw new PortalApiError(
+            400,
+            "INVALID_SUBDISTRICT_CODE",
+            "Subdistrict Refresh requires a valid Song subdistrict code (540601-540608).",
+          );
+        }
+        targetSubdistrictCode = candidate;
+      }
+
       if (
         activeState.activeRun &&
         activeState.activeRun.status === "RUNNING" &&
@@ -143,20 +168,22 @@ export function createMockPortalApi(options?: MockPortalApiOptions): PortalApiCl
 
       runCounter += 1;
       const nowIso = new Date().toISOString();
+      const totalQueued = mode === "FULL_REFRESH" ? 40 : mode === "SUBDISTRICT_REFRESH" ? 18 : 25;
+      const unchangedCount = Math.max(0, 1571 - totalQueued);
       const newRun: SyncRunSummary = {
         runId: `sync_mock_${String(runCounter).padStart(3, "0")}`,
-        syncMode: request?.mode ?? "INCREMENTAL",
-        targetSubdistrictCode: request?.targetSubdistrictCode ?? null,
+        syncMode: mode,
+        targetSubdistrictCode,
         status: "RUNNING",
         startedByEmail: session.operator.email,
         totalInSource: 1571,
-        unchangedCount: 1546,
-        totalQueued: 25,
+        unchangedCount,
+        totalQueued,
         processedCount: 0,
         succeededCount: 0,
         failedCount: 0,
         missingInSourceCount: 1,
-        remainingPending: 25,
+        remainingPending: totalQueued,
         unexpectedFields: [],
         startedAtUtc: nowIso,
         heartbeatAtUtc: nowIso,
@@ -202,6 +229,70 @@ export function createMockPortalApi(options?: MockPortalApiOptions): PortalApiCl
         remainingPending,
         done,
         tokenRefreshed: false,
+      };
+    },
+    async pauseSync(runId: string): Promise<PauseSyncResponse> {
+      if (options?.pauseSyncError) {
+        throw options.pauseSyncError;
+      }
+      const targetIndex = runs.findIndex((r) => r.runId === runId);
+      if (targetIndex < 0) {
+        throw new PortalApiError(404, "SYNC_RUN_NOT_FOUND", `Sync run "${runId}" was not found.`);
+      }
+      const current = runs[targetIndex]!;
+      if (current.status !== "RUNNING" && current.status !== "PAUSED") {
+        throw new PortalApiError(
+          409,
+          "SYNC_RUN_NOT_PAUSABLE",
+          `Sync run "${runId}" is not running.`,
+        );
+      }
+      const updated: SyncRunSummary = {
+        ...current,
+        status: "PAUSED",
+        heartbeatAtUtc: new Date().toISOString(),
+      };
+      runs[targetIndex] = updated;
+      activeState = { activeRun: updated, isStale: false };
+      return { run: updated };
+    },
+    async retryFailedSync(runId: string): Promise<RetryFailedSyncResponse> {
+      if (options?.retryFailedError) {
+        throw options.retryFailedError;
+      }
+      const targetIndex = runs.findIndex((r) => r.runId === runId);
+      if (targetIndex < 0) {
+        throw new PortalApiError(404, "SYNC_RUN_NOT_FOUND", `Sync run "${runId}" was not found.`);
+      }
+      const current = runs[targetIndex]!;
+      const failedItems = failuresByRun.get(runId) ?? [];
+      const requeuedCount = failedItems.length > 0 ? failedItems.length : current.failedCount;
+      if (requeuedCount <= 0) {
+        throw new PortalApiError(
+          400,
+          "NO_FAILED_ITEMS",
+          `Sync run "${runId}" has no failed queue items to retry.`,
+        );
+      }
+      failuresByRun.set(runId, []);
+      const updated: SyncRunSummary = {
+        ...current,
+        status: "RUNNING",
+        processedCount: Math.max(0, current.processedCount - requeuedCount),
+        failedCount: 0,
+        remainingPending: current.remainingPending + requeuedCount,
+        heartbeatAtUtc: new Date().toISOString(),
+        finishedAtUtc: null,
+        errorSummary: null,
+      };
+      runs[targetIndex] = updated;
+      activeState = { activeRun: updated, isStale: false };
+      return { run: updated, requeuedCount };
+    },
+    async getSyncRunFailures(runId: string): Promise<SyncRunFailuresResponse> {
+      return {
+        runId,
+        failures: [...(failuresByRun.get(runId) ?? [])],
       };
     },
   };
