@@ -23,7 +23,7 @@
   ],
   "env": {
     "staging": {
-      "name": "thaiphc-d1-portal-staging",
+      "name": "thaiphc-staging",
       "vars": {
         "APP_ENV": "staging",
         "GATE0_PROBE_ENABLED": "true",

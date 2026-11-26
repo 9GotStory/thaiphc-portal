@@ -44,14 +44,14 @@ npm run deploy:staging
 
 ## 3. Execute Gate 0 Verification
 
-1. Open the deployed staging Worker URL in a browser and sign in via Cloudflare Access Email One-Time PIN.
+1. Open the deployed staging Worker URL (`https://thaiphc-staging.9tk.workers.dev/`) in a browser and sign in via Cloudflare Access Email One-Time PIN.
 2. Confirm the top navigation bar displays:
    - `ThaiPHC D1 Portal` + `จ.แพร่ 54 / อ.สอง 5406`
    - `STAGING` environment badge
    - Your authenticated `District Operator` email
 3. Verify fail-closed edge auth from a terminal without a JWT (must return `401 MISSING_ACCESS_JWT` or Cloudflare Access redirect):
    ```bash
-   curl -i https://<staging-worker-domain>/api/me
+   curl -i https://thaiphc-staging.9tk.workers.dev/api/me
    ```
 4. Navigate to the **ซิงก์ข้อมูล ThaiPHC** tab and click **รัน Gate 0 Egress Probe**.
 5. Record the result in `.scratch/thaiphc-d1-portal/issues/01-gate0-foundation-auth-egress-probe.md`:
