@@ -1071,6 +1071,8 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
       makeEnv(),
     );
     expect(stepRes.status).toBe(500);
+    const rollbackErr = (await stepRes.json()) as { error: { code: string } };
+    expect(rollbackErr.error.code).toBe("SYNC_BATCH_COMMIT_FAILED");
 
     // Zero partial rows should have committed across profiles, child tables, or sync_queue
     const profileCount = await d1.db
@@ -1128,5 +1130,82 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
         .first<{ cnt: number }>();
       expect(row?.cnt, `expected ${childTable} to cascade-delete`).toBe(0);
     }
+  });
+
+  it("rejects profile responses whose payload id mismatches the requested queued osm_id", async () => {
+    const volunteers = makeVolunteerFixtures(1);
+    volunteers[0]!.detailOverrides = {
+      id: "osm-5406-999",
+    };
+
+    const app = createApp({
+      verifyAccessJwt: acceptOperatorJwt,
+      thaiPhcFetch: createFakeThaiPhcServer(volunteers).fetchImpl,
+    });
+
+    const planRes = await app.fetch(
+      new Request("https://portal.example/api/sync/plan", {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    const { run } = (await planRes.json()) as { run: { runId: string } };
+
+    const stepRes = await app.fetch(
+      new Request(`https://portal.example/api/sync/${run.runId}/step`, {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+      }),
+      makeEnv(),
+    );
+    expect(stepRes.status).toBe(200);
+    const step = (await stepRes.json()) as { batchFailed: number; batchSucceeded: number };
+    expect(step.batchSucceeded).toBe(0);
+    expect(step.batchFailed).toBe(1);
+
+    const wrongProfile = await d1.db
+      .prepare("SELECT osm_id FROM osm_profiles WHERE osm_id = ?")
+      .bind("osm-5406-999")
+      .first();
+    expect(wrongProfile).toBeNull();
+
+    const failedQueue = await d1.db
+      .prepare("SELECT status, last_error_code FROM sync_queue WHERE run_id = ? AND osm_id = ?")
+      .bind(run.runId, "osm-5406-001")
+      .first<{ status: string; last_error_code: string }>();
+    expect(failedQueue).toEqual({ status: "FAILED", last_error_code: "OSM_ID_MISMATCH" });
+  });
+
+  it("prevents simultaneous POST /api/sync/plan race conditions via DB-level unique running lock", async () => {
+    const volunteers = makeVolunteerFixtures(2);
+    const app = createApp({
+      verifyAccessJwt: acceptOperatorJwt,
+      thaiPhcFetch: createFakeThaiPhcServer(volunteers).fetchImpl,
+    });
+
+    const [res1, res2] = await Promise.all([
+      app.fetch(
+        new Request("https://portal.example/api/sync/plan", {
+          method: "POST",
+          headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+        }),
+        makeEnv(),
+      ),
+      app.fetch(
+        new Request("https://portal.example/api/sync/plan", {
+          method: "POST",
+          headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+        }),
+        makeEnv(),
+      ),
+    ]);
+
+    const statuses = [res1.status, res2.status].sort((a, b) => a - b);
+    expect(statuses).toEqual([200, 409]);
+
+    const conflictRes = res1.status === 409 ? res1 : res2;
+    const conflictBody = (await conflictRes.json()) as { error: { code: string } };
+    expect(conflictBody.error.code).toBe("SYNC_ALREADY_RUNNING");
   });
 });

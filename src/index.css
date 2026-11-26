@@ -34,6 +34,9 @@
   --info-bg: #eff6ff;
   --info-border: #93c5fd;
   --info-fg: #1e40af;
+  --paused-bg: #fff7ed;
+  --paused-border: #fdba74;
+  --paused-fg: #9a3412;
 
   /* Dense Dashboard Spacing Rhythm (Density 8/10) */
   --space-1: 4px;
@@ -86,6 +89,9 @@
   --color-info-bg: var(--info-bg);
   --color-info-border: var(--info-border);
   --color-info-fg: var(--info-fg);
+  --color-paused-bg: var(--paused-bg);
+  --color-paused-border: var(--paused-border);
+  --color-paused-fg: var(--paused-fg);
 }
 
 html {

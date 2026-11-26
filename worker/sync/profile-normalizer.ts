@@ -1,5 +1,4 @@
 import { SONG_GEOGRAPHIC_SCOPE } from "../../shared/contracts.ts";
-import type { LookupCatalogKey } from "./thaiphc-sync-gateway.ts";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -483,10 +482,7 @@ export function normalizeHealthServiceLookups(payload: unknown): NormalizedHealt
   return rows;
 }
 
-export function normalizeGenericLookups(
-  _catalogKey: LookupCatalogKey,
-  payload: unknown,
-): NormalizedGenericLookup[] {
+export function normalizeGenericLookups(payload: unknown): NormalizedGenericLookup[] {
   const rows: NormalizedGenericLookup[] = [];
   for (const item of extractArrayPayload(payload)) {
     const code = readNonEmptyText(item, ["code", "id", "course_key", "key"]);
@@ -639,7 +635,7 @@ export interface NormalizedVolunteerProfile {
 
 export type ProfileNormalizationResult =
   | { ok: true; profile: NormalizedVolunteerProfile }
-  | { ok: false; errorCode: "INVALID_PROFILE_PAYLOAD" | "SCOPE_MISMATCH" };
+  | { ok: false; errorCode: "INVALID_PROFILE_PAYLOAD" | "SCOPE_MISMATCH" | "OSM_ID_MISMATCH" };
 
 function normalizeFamilyMember(record: JsonRecord): NormalizedFamilyMember {
   return {
@@ -751,7 +747,11 @@ export function normalizeVolunteerProfile(
     return { ok: false, errorCode: "SCOPE_MISMATCH" };
   }
 
-  const osmId = readNonEmptyText(record, ["id", "osm_id", "osmId"]) ?? expectedOsmId;
+  const payloadOsmId = readNonEmptyText(record, ["id", "osm_id", "osmId"]);
+  if (payloadOsmId !== null && payloadOsmId !== expectedOsmId) {
+    return { ok: false, errorCode: "OSM_ID_MISMATCH" };
+  }
+  const osmId = payloadOsmId ?? expectedOsmId;
   if (!osmId) {
     return { ok: false, errorCode: "INVALID_PROFILE_PAYLOAD" };
   }

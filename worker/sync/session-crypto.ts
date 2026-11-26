@@ -26,25 +26,24 @@ function base64ToBytes(value: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
+function tryDecode32ByteBase64Key(rawSecret: string): Uint8Array<ArrayBuffer> | null {
+  try {
+    const decoded = base64ToBytes(rawSecret);
+    return decoded.byteLength === 32 ? decoded : null;
+  } catch {
+    return null;
+  }
+}
+
 async function importAesGcmKey(rawSecret: string): Promise<CryptoKey> {
   const trimmed = rawSecret.trim();
   if (trimmed.length < 16) {
     throw new Error("SYNC_SESSION_ENC_KEY must be at least 16 characters.");
   }
 
-  let keyBytes: Uint8Array<ArrayBuffer>;
-  try {
-    const decoded = base64ToBytes(trimmed);
-    if (decoded.byteLength === 32) {
-      keyBytes = decoded;
-    } else {
-      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(trimmed));
-      keyBytes = new Uint8Array(digest);
-    }
-  } catch {
-    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(trimmed));
-    keyBytes = new Uint8Array(digest);
-  }
+  const keyBytes =
+    tryDecode32ByteBase64Key(trimmed) ??
+    new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(trimmed)));
 
   return crypto.subtle.importKey("raw", keyBytes, { name: "AES-GCM", length: 256 }, false, [
     "encrypt",
@@ -78,6 +77,10 @@ export async function decryptSyncSessionTokens(
 
   const decrypted = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, cryptoKey, ciphertext);
   const parsed: unknown = JSON.parse(new TextDecoder().decode(decrypted));
+
+  if (typeof parsed !== "object" || parsed === null) {
+    throw new Error("Decrypted sync session payload is malformed.");
+  }
 
   const candidate = parsed as Record<string, unknown>;
   const accessToken = candidate.accessToken;

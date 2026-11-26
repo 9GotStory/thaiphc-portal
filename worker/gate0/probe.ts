@@ -1,134 +1,21 @@
 import {
-  SONG_GEOGRAPHIC_SCOPE,
   type Gate0AssignmentsDiagnostic,
   type Gate0LoginDiagnostic,
   type Gate0ProbeReport,
   type Gate0ProfileSchemaChecks,
   type Gate0SingleProfileDiagnostic,
 } from "../../shared/contracts.ts";
+import {
+  isWithinGeographicScope5406,
+  KNOWN_PROFILE_TOP_LEVEL_KEYS,
+  unwrapDataObject,
+} from "../sync/profile-normalizer.ts";
 import { THAIPHC_ORIGIN, type ThaiPhcGate0Gateway } from "./thaiphc-gateway.ts";
 
 type JsonRecord = Record<string, unknown>;
 
-const KNOWN_PROFILE_TOP_LEVEL_KEYS = new Set<string>([
-  "id",
-  "osm_id",
-  "osm_code",
-  "osmCode",
-  "citizen_id",
-  "citizenId",
-  "prefix_id",
-  "prefixId",
-  "prefix",
-  "first_name",
-  "firstName",
-  "last_name",
-  "lastName",
-  "full_name",
-  "fullName",
-  "phone",
-  "email",
-  "profile_image",
-  "profileImage",
-  "gender",
-  "osm_year",
-  "osmYear",
-  "osm_registered_date",
-  "osmRegisteredDate",
-  "birth_date",
-  "birthDate",
-  "marital_status",
-  "maritalStatus",
-  "number_of_children",
-  "numberOfChildren",
-  "occupation_id",
-  "occupationId",
-  "education_id",
-  "educationId",
-  "blood_type",
-  "bloodType",
-  "health_service_id",
-  "healthServiceId",
-  "bank_id",
-  "bankId",
-  "bank_account_number",
-  "bankAccountNumber",
-  "volunteer_status",
-  "volunteerStatus",
-  "is_smartphone_owner",
-  "isSmartphoneOwner",
-  "address_number",
-  "addressNumber",
-  "alley",
-  "alley_name",
-  "soi",
-  "street",
-  "street_name",
-  "road",
-  "village_no",
-  "villageNo",
-  "village_name",
-  "villageName",
-  "village_code",
-  "villageCode",
-  "province_id",
-  "provinceId",
-  "province_code",
-  "provinceCode",
-  "district_id",
-  "districtId",
-  "district_code",
-  "districtCode",
-  "subdistrict_id",
-  "subdistrictId",
-  "subdistrict_code",
-  "subdistrictCode",
-  "postal_code",
-  "postalCode",
-  "is_active",
-  "isActive",
-  "approval_status",
-  "approvalStatus",
-  "osm_status",
-  "osmStatus",
-  "osm_showbbody",
-  "showbody",
-  "new_registration_allowance_status",
-  "created_at",
-  "createdAt",
-  "updated_at",
-  "updatedAt",
-  "approval_date",
-  "approvalDate",
-  "created_by",
-  "updated_by",
-  "approved_by",
-  "spouse",
-  "children",
-  "official_positions",
-  "officialPositions",
-  "special_skills",
-  "specialSkills",
-  "club_positions",
-  "clubPositions",
-  "trainings",
-  "elearning",
-  "elearning_courses",
-  "elearningCourses",
-]);
-
 function isRecord(value: unknown): value is JsonRecord {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function unwrapDataObject(payload: unknown): JsonRecord | null {
-  if (!isRecord(payload)) {
-    return null;
-  }
-  if (isRecord(payload.data)) {
-    return payload.data;
-  }
-  return payload;
 }
 
 function readStringField(record: JsonRecord, keys: string[]): string | null {
@@ -142,25 +29,6 @@ function readStringField(record: JsonRecord, keys: string[]): string | null {
     }
   }
   return null;
-}
-
-function isWithinGeographicScope5406(record: JsonRecord): boolean {
-  const province = readStringField(record, [
-    "province_code",
-    "provinceCode",
-    "province_id",
-    "provinceId",
-  ]);
-  const district = readStringField(record, [
-    "district_code",
-    "districtCode",
-    "district_id",
-    "districtId",
-  ]);
-  return (
-    province === SONG_GEOGRAPHIC_SCOPE.provinceCode &&
-    district === SONG_GEOGRAPHIC_SCOPE.districtCode
-  );
 }
 
 function extractAssignmentsPayload(payload: unknown): {

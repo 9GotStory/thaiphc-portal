@@ -1,9 +1,5 @@
-import { SONG_GEOGRAPHIC_SCOPE } from "../../shared/contracts.ts";
-import {
-  executeUpstreamCall,
-  THAIPHC_ORIGIN,
-  type RawUpstreamCallResult,
-} from "../upstream/thaiphc-http.ts";
+import { createThaiPhcSyncGateway } from "../sync/thaiphc-sync-gateway.ts";
+import { THAIPHC_ORIGIN, type RawUpstreamCallResult } from "../upstream/thaiphc-http.ts";
 
 export { THAIPHC_ORIGIN, type RawUpstreamCallResult };
 
@@ -18,46 +14,12 @@ export interface ThaiPhcGate0Gateway {
 }
 
 export function createThaiPhcGate0Gateway(fetchImpl: typeof fetch = fetch): ThaiPhcGate0Gateway {
+  const syncGateway = createThaiPhcSyncGateway(fetchImpl);
   return {
-    loginJson(username, password, clientId) {
-      return executeUpstreamCall(fetchImpl, "/api/v1/auth/login/json", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
-        body: JSON.stringify({ username, password, client_id: clientId }),
-      });
-    },
-
-    fetchAssignmentsPage1(accessToken) {
-      const params = new URLSearchParams({
-        provinceCode: SONG_GEOGRAPHIC_SCOPE.provinceCode,
-        districtCode: SONG_GEOGRAPHIC_SCOPE.districtCode,
-        approval_status: "approved",
-        osmStatus: "",
-        osm_status: "",
-        page: "1",
-        pageSize: "1000",
-      });
-      return executeUpstreamCall(fetchImpl, `/api/v1/dashboard/assignments?${params.toString()}`, {
-        method: "GET",
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          Accept: "application/json",
-        },
-      });
-    },
-
-    fetchSingleProfile(accessToken, osmId) {
-      const safeId = encodeURIComponent(osmId);
-      return executeUpstreamCall(fetchImpl, `/api/v1/osm/${safeId}`, {
-        method: "GET",
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          Accept: "application/json",
-        },
-      });
-    },
+    loginJson: (username, password, clientId) =>
+      syncGateway.loginJson(username, password, clientId),
+    fetchAssignmentsPage1: (accessToken) => syncGateway.fetchAssignmentsPage(accessToken, 1, 1000),
+    fetchSingleProfile: (accessToken, osmId) =>
+      syncGateway.fetchVolunteerProfile(accessToken, osmId),
   };
 }

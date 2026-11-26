@@ -130,12 +130,14 @@ export function createApp(deps?: AppDependencies): Hono<AppBindings> {
     const operator = c.get("operator");
     try {
       const result = await planManualSync(
-        c.env.DB,
-        thaiPhcSyncGateway,
-        c.env,
-        operator.email,
+        {
+          db: c.env.DB,
+          gateway: thaiPhcSyncGateway,
+          env: c.env,
+          operatorEmail: operator.email,
+          now: nowFn,
+        },
         body,
-        nowFn,
       );
       return c.json(result, 200);
     } catch (error) {
@@ -164,12 +166,14 @@ export function createApp(deps?: AppDependencies): Hono<AppBindings> {
     const operator = c.get("operator");
     try {
       const result = await stepManualSync(
-        c.env.DB,
-        thaiPhcSyncGateway,
-        c.env,
-        operator.email,
+        {
+          db: c.env.DB,
+          gateway: thaiPhcSyncGateway,
+          env: c.env,
+          operatorEmail: operator.email,
+          now: nowFn,
+        },
         runId,
-        nowFn,
       );
       return c.json(result, 200);
     } catch (error) {

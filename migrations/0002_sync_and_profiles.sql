@@ -380,3 +380,8 @@ CREATE INDEX IF NOT EXISTS idx_sync_runs_status_heartbeat
 
 CREATE INDEX IF NOT EXISTS idx_sync_runs_started_at
   ON sync_runs (started_at_utc DESC);
+
+-- Atomic DB-level Single Active Sync Lock: guarantees at most one RUNNING sync at any instant
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sync_runs_single_running_lock
+  ON sync_runs (status)
+  WHERE status = 'RUNNING';

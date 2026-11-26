@@ -9,13 +9,10 @@ import type {
   SyncRunSummary,
   SyncStepResponse,
 } from "../../shared/contracts.ts";
+import { buildAuditLogStatement } from "../audit/audit-log.ts";
 import type { WorkerEnv } from "../env.ts";
 import {
   normalizeAssignmentsPage,
-  normalizeGenericLookups,
-  normalizeHealthServiceLookups,
-  normalizeSubdistrictLookups,
-  normalizeVillageLookups,
   normalizeVolunteerProfile,
   unwrapDataObject,
   type NormalizedAssignmentItem,
@@ -23,10 +20,13 @@ import {
 } from "./profile-normalizer.ts";
 import { decryptSyncSessionTokens, encryptSyncSessionTokens } from "./session-crypto.ts";
 import {
-  LOOKUP_CATALOG_DEFINITIONS,
-  type LookupCatalogDefinition,
-  type ThaiPhcSyncGateway,
-} from "./thaiphc-sync-gateway.ts";
+  buildLookupUpsertStatements,
+  buildMarkMissingInSourceStatements,
+  buildProfilePersistenceStatements,
+  buildQueueInsertStatements,
+  buildTouchLastSeenStatements,
+} from "./sync-store.ts";
+import { LOOKUP_CATALOG_DEFINITIONS, type ThaiPhcSyncGateway } from "./thaiphc-sync-gateway.ts";
 
 export const SYNC_STEP_BATCH_SIZE = 20;
 export const SYNC_UPSTREAM_CONCURRENCY = 4;
@@ -34,7 +34,14 @@ export const SYNC_LOCK_TTL_MS = 15 * 60 * 1000;
 export const TOKEN_REFRESH_BUFFER_MS = 90 * 1000;
 const ASSIGNMENTS_PAGE_SIZE = 1000;
 const MAX_ASSIGNMENT_PAGES = 10;
-const QUEUE_INSERT_CHUNK_SIZE = 20;
+
+export interface SyncExecutionContext {
+  db: D1Database;
+  gateway: ThaiPhcSyncGateway;
+  env: WorkerEnv;
+  operatorEmail: string;
+  now?: () => number;
+}
 
 export class SyncEngineError extends Error {
   readonly status: ContentfulStatusCode;
@@ -149,6 +156,11 @@ function isRunStale(heartbeatAtUtc: string, nowMs: number): boolean {
   return nowMs - heartbeatMs >= SYNC_LOCK_TTL_MS;
 }
 
+function isUniqueConstraintError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /UNIQUE|SQLITE_CONSTRAINT/i.test(message);
+}
+
 function resolveRequiredSecrets(env: WorkerEnv): UpstreamCredentials {
   const username = env.THAIPHC_USERNAME?.trim() ?? "";
   const password = env.THAIPHC_PASSWORD?.trim() ?? "";
@@ -221,485 +233,33 @@ async function runWithConcurrency<T, R>(
   return results;
 }
 
-function buildLookupUpsertStatements(
+async function failPlannedRun(
   db: D1Database,
-  def: LookupCatalogDefinition,
-  payload: unknown,
-  syncedAtUtc: string,
-): D1PreparedStatement[] {
-  if (def.key === "subdistricts") {
-    return normalizeSubdistrictLookups(payload).map((row) =>
-      db
-        .prepare(
-          `INSERT INTO lookup_subdistricts (
-             code, name_th, name_en, postal_code, label,
-             district_code, district_name_th, district_name_en,
-             province_code, province_name_th, province_name_en, synced_at_utc
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT(code) DO UPDATE SET
-             name_th = excluded.name_th,
-             name_en = excluded.name_en,
-             postal_code = excluded.postal_code,
-             label = excluded.label,
-             district_code = excluded.district_code,
-             district_name_th = excluded.district_name_th,
-             district_name_en = excluded.district_name_en,
-             province_code = excluded.province_code,
-             province_name_th = excluded.province_name_th,
-             province_name_en = excluded.province_name_en,
-             synced_at_utc = excluded.synced_at_utc`,
-        )
-        .bind(
-          row.code,
-          row.nameTh,
-          row.nameEn,
-          row.postalCode,
-          row.label,
-          row.districtCode,
-          row.districtNameTh,
-          row.districtNameEn,
-          row.provinceCode,
-          row.provinceNameTh,
-          row.provinceNameEn,
-          syncedAtUtc,
-        ),
-    );
-  }
-
-  if (def.key === "villages") {
-    return normalizeVillageLookups(payload).map((row) =>
-      db
-        .prepare(
-          `INSERT INTO lookup_villages (
-             code, village_code_8digit, name_th, name_en, village_no, metro_status, label,
-             subdistrict_code, subdistrict_name_th, subdistrict_name_en,
-             district_code, district_name_th, district_name_en,
-             province_code, province_name_th, province_name_en,
-             health_service_code, health_service_name_th, health_service_name_en, synced_at_utc
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT(code) DO UPDATE SET
-             village_code_8digit = excluded.village_code_8digit,
-             name_th = excluded.name_th,
-             name_en = excluded.name_en,
-             village_no = excluded.village_no,
-             metro_status = excluded.metro_status,
-             label = excluded.label,
-             subdistrict_code = excluded.subdistrict_code,
-             subdistrict_name_th = excluded.subdistrict_name_th,
-             subdistrict_name_en = excluded.subdistrict_name_en,
-             district_code = excluded.district_code,
-             district_name_th = excluded.district_name_th,
-             district_name_en = excluded.district_name_en,
-             province_code = excluded.province_code,
-             province_name_th = excluded.province_name_th,
-             province_name_en = excluded.province_name_en,
-             health_service_code = excluded.health_service_code,
-             health_service_name_th = excluded.health_service_name_th,
-             health_service_name_en = excluded.health_service_name_en,
-             synced_at_utc = excluded.synced_at_utc`,
-        )
-        .bind(
-          row.code,
-          row.villageCode8Digit,
-          row.nameTh,
-          row.nameEn,
-          row.villageNo,
-          row.metroStatus,
-          row.label,
-          row.subdistrictCode,
-          row.subdistrictNameTh,
-          row.subdistrictNameEn,
-          row.districtCode,
-          row.districtNameTh,
-          row.districtNameEn,
-          row.provinceCode,
-          row.provinceNameTh,
-          row.provinceNameEn,
-          row.healthServiceCode,
-          row.healthServiceNameTh,
-          row.healthServiceNameEn,
-          syncedAtUtc,
-        ),
-    );
-  }
-
-  if (def.key === "health_services") {
-    return normalizeHealthServiceLookups(payload).map((row) =>
-      db
-        .prepare(
-          `INSERT INTO lookup_health_services (
-             code, name_th, name_en, legacy_5digit_code, legacy_9digit_code, village_no,
-             subdistrict_code, subdistrict_name_th, district_code, province_code,
-             health_service_type_id, health_service_type_name_th, service_areas_json, synced_at_utc
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT(code) DO UPDATE SET
-             name_th = excluded.name_th,
-             name_en = excluded.name_en,
-             legacy_5digit_code = excluded.legacy_5digit_code,
-             legacy_9digit_code = excluded.legacy_9digit_code,
-             village_no = excluded.village_no,
-             subdistrict_code = excluded.subdistrict_code,
-             subdistrict_name_th = excluded.subdistrict_name_th,
-             district_code = excluded.district_code,
-             province_code = excluded.province_code,
-             health_service_type_id = excluded.health_service_type_id,
-             health_service_type_name_th = excluded.health_service_type_name_th,
-             service_areas_json = excluded.service_areas_json,
-             synced_at_utc = excluded.synced_at_utc`,
-        )
-        .bind(
-          row.code,
-          row.nameTh,
-          row.nameEn,
-          row.legacy5DigitCode,
-          row.legacy9DigitCode,
-          row.villageNo,
-          row.subdistrictCode,
-          row.subdistrictNameTh,
-          row.districtCode,
-          row.provinceCode,
-          row.healthServiceTypeId,
-          row.healthServiceTypeNameTh,
-          row.serviceAreasJson,
-          syncedAtUtc,
-        ),
-    );
-  }
-
-  return normalizeGenericLookups(def.key, payload).map((row) =>
+  runId: string,
+  nowIso: string,
+  errorCode: string,
+): Promise<void> {
+  await db.batch([
     db
       .prepare(
-        `INSERT INTO ${def.tableName} (code, name_th, name_en, label, raw_json, synced_at_utc)
-         VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT(code) DO UPDATE SET
-           name_th = excluded.name_th,
-           name_en = excluded.name_en,
-           label = excluded.label,
-           raw_json = excluded.raw_json,
-           synced_at_utc = excluded.synced_at_utc`,
+        `UPDATE sync_runs
+         SET status = 'FAILED', finished_at_utc = ?, heartbeat_at_utc = ?, error_summary = ?
+         WHERE run_id = ?`,
       )
-      .bind(row.code, row.nameTh, row.nameEn, row.label, row.rawJson, syncedAtUtc),
-  );
+      .bind(nowIso, nowIso, errorCode, runId),
+    db.prepare("DELETE FROM sync_sessions WHERE run_id = ?").bind(runId),
+  ]);
 }
 
-function buildProfilePersistenceStatements(
-  db: D1Database,
-  profile: NormalizedVolunteerProfile,
-  runId: string,
-  syncedAtUtc: string,
-): D1PreparedStatement[] {
-  const stmts: D1PreparedStatement[] = [];
-
-  // Use INSERT ... ON CONFLICT DO UPDATE (never INSERT OR REPLACE) so FK children like future
-  // tracking_notes and quality_defects are preserved across sync runs.
-  stmts.push(
-    db
-      .prepare(
-        `INSERT INTO osm_profiles (
-           osm_id, osm_code, citizen_id, prefix_id, first_name, last_name, full_name,
-           phone, email, profile_image, gender, osm_year, osm_registered_date, birth_date,
-           marital_status, number_of_children, occupation_id, education_id, blood_type,
-           health_service_id, bank_id, bank_account_number, volunteer_status,
-           is_smartphone_owner, address_number, alley, street, village_no, village_name,
-           village_code, province_id, district_id, subdistrict_id, postal_code, is_active,
-           approval_status, osm_status, osm_showbbody, new_registration_allowance_status,
-           source_created_at, source_updated_at, approval_date, created_by_json,
-           updated_by_json, approved_by_json, elearning_meta_json, presence_status,
-           last_seen_run_id, detail_synced_at_utc, unexpected_fields_json
-         ) VALUES (
-           ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-           ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?
-         )
-         ON CONFLICT(osm_id) DO UPDATE SET
-           osm_code = excluded.osm_code,
-           citizen_id = excluded.citizen_id,
-           prefix_id = excluded.prefix_id,
-           first_name = excluded.first_name,
-           last_name = excluded.last_name,
-           full_name = excluded.full_name,
-           phone = excluded.phone,
-           email = excluded.email,
-           profile_image = excluded.profile_image,
-           gender = excluded.gender,
-           osm_year = excluded.osm_year,
-           osm_registered_date = excluded.osm_registered_date,
-           birth_date = excluded.birth_date,
-           marital_status = excluded.marital_status,
-           number_of_children = excluded.number_of_children,
-           occupation_id = excluded.occupation_id,
-           education_id = excluded.education_id,
-           blood_type = excluded.blood_type,
-           health_service_id = excluded.health_service_id,
-           bank_id = excluded.bank_id,
-           bank_account_number = excluded.bank_account_number,
-           volunteer_status = excluded.volunteer_status,
-           is_smartphone_owner = excluded.is_smartphone_owner,
-           address_number = excluded.address_number,
-           alley = excluded.alley,
-           street = excluded.street,
-           village_no = excluded.village_no,
-           village_name = excluded.village_name,
-           village_code = excluded.village_code,
-           province_id = excluded.province_id,
-           district_id = excluded.district_id,
-           subdistrict_id = excluded.subdistrict_id,
-           postal_code = excluded.postal_code,
-           is_active = excluded.is_active,
-           approval_status = excluded.approval_status,
-           osm_status = excluded.osm_status,
-           osm_showbbody = excluded.osm_showbbody,
-           new_registration_allowance_status = excluded.new_registration_allowance_status,
-           source_created_at = excluded.source_created_at,
-           source_updated_at = excluded.source_updated_at,
-           approval_date = excluded.approval_date,
-           created_by_json = excluded.created_by_json,
-           updated_by_json = excluded.updated_by_json,
-           approved_by_json = excluded.approved_by_json,
-           elearning_meta_json = excluded.elearning_meta_json,
-           presence_status = 'ACTIVE',
-           last_seen_run_id = excluded.last_seen_run_id,
-           detail_synced_at_utc = excluded.detail_synced_at_utc,
-           unexpected_fields_json = excluded.unexpected_fields_json`,
-      )
-      .bind(
-        profile.osmId,
-        profile.osmCode,
-        profile.citizenId,
-        profile.prefixId,
-        profile.firstName,
-        profile.lastName,
-        profile.fullName,
-        profile.phone,
-        profile.email,
-        profile.profileImage,
-        profile.gender,
-        profile.osmYear,
-        profile.osmRegisteredDate,
-        profile.birthDate,
-        profile.maritalStatus,
-        profile.numberOfChildren,
-        profile.occupationId,
-        profile.educationId,
-        profile.bloodType,
-        profile.healthServiceId,
-        profile.bankId,
-        profile.bankAccountNumber,
-        profile.volunteerStatus,
-        profile.isSmartphoneOwner,
-        profile.addressNumber,
-        profile.alley,
-        profile.street,
-        profile.villageNo,
-        profile.villageName,
-        profile.villageCode,
-        profile.provinceId,
-        profile.districtId,
-        profile.subdistrictId,
-        profile.postalCode,
-        profile.isActive,
-        profile.approvalStatus,
-        profile.osmStatus,
-        profile.osmShowbbody,
-        profile.newRegistrationAllowanceStatus,
-        profile.sourceCreatedAt,
-        profile.sourceUpdatedAt,
-        profile.approvalDate,
-        profile.createdByJson,
-        profile.updatedByJson,
-        profile.approvedByJson,
-        profile.elearningMetaJson,
-        runId,
-        syncedAtUtc,
-        JSON.stringify(profile.unexpectedFields),
-      ),
-  );
-
-  // Replace 1-to-0..1 spouse
-  stmts.push(db.prepare("DELETE FROM osm_spouses WHERE osm_id = ?").bind(profile.osmId));
-  if (profile.spouse) {
-    const s = profile.spouse;
-    stmts.push(
-      db
-        .prepare(
-          `INSERT INTO osm_spouses (
-             osm_id, citizen_id, prefix_id, first_name, last_name, phone, gender, birth_date,
-             occupation_id, education_id, blood_type, is_same_address, address_number, alley,
-             street, village_no, village_name, province_id, district_id, subdistrict_id, postal_code
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .bind(
-          profile.osmId,
-          s.citizenId,
-          s.prefixId,
-          s.firstName,
-          s.lastName,
-          s.phone,
-          s.gender,
-          s.birthDate,
-          s.occupationId,
-          s.educationId,
-          s.bloodType,
-          s.isSameAddress,
-          s.addressNumber,
-          s.alley,
-          s.street,
-          s.villageNo,
-          s.villageName,
-          s.provinceId,
-          s.districtId,
-          s.subdistrictId,
-          s.postalCode,
-        ),
-    );
-  }
-
-  // Replace children
-  stmts.push(db.prepare("DELETE FROM osm_children WHERE osm_id = ?").bind(profile.osmId));
-  for (const c of profile.children) {
-    stmts.push(
-      db
-        .prepare(
-          `INSERT INTO osm_children (
-             osm_id, order_of_children, citizen_id, prefix_id, first_name, last_name, phone,
-             gender, birth_date, occupation_id, education_id, blood_type, is_same_address,
-             address_number, alley, street, village_no, village_name, province_id,
-             district_id, subdistrict_id, postal_code
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .bind(
-          profile.osmId,
-          c.orderOfChildren,
-          c.citizenId,
-          c.prefixId,
-          c.firstName,
-          c.lastName,
-          c.phone,
-          c.gender,
-          c.birthDate,
-          c.occupationId,
-          c.educationId,
-          c.bloodType,
-          c.isSameAddress,
-          c.addressNumber,
-          c.alley,
-          c.street,
-          c.villageNo,
-          c.villageName,
-          c.provinceId,
-          c.districtId,
-          c.subdistrictId,
-          c.postalCode,
-        ),
-    );
-  }
-
-  // Replace official positions
-  stmts.push(db.prepare("DELETE FROM osm_official_positions WHERE osm_id = ?").bind(profile.osmId));
-  for (const pos of profile.officialPositions) {
-    stmts.push(
-      db
-        .prepare(
-          `INSERT INTO osm_official_positions (
-             osm_id, position_id, custom_title, record_id, name_th, legacy_code
-           ) VALUES (?, ?, ?, ?, ?, ?)`,
-        )
-        .bind(
-          profile.osmId,
-          pos.positionId,
-          pos.customTitle,
-          pos.recordId,
-          pos.nameTh,
-          pos.legacyCode,
-        ),
-    );
-  }
-
-  // Replace special skills
-  stmts.push(db.prepare("DELETE FROM osm_special_skills WHERE osm_id = ?").bind(profile.osmId));
-  for (const skill of profile.specialSkills) {
-    stmts.push(
-      db
-        .prepare(`INSERT INTO osm_special_skills (osm_id, skill_id, custom_skill) VALUES (?, ?, ?)`)
-        .bind(profile.osmId, skill.skillId, skill.customSkill),
-    );
-  }
-
-  // Replace club positions
-  stmts.push(db.prepare("DELETE FROM osm_club_positions WHERE osm_id = ?").bind(profile.osmId));
-  for (const club of profile.clubPositions) {
-    stmts.push(
-      db
-        .prepare(
-          `INSERT INTO osm_club_positions (
-             osm_id, club_position_id, appointed_level, term_start_year, term_end_year,
-             appointed_date, image_path, certificate_path
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .bind(
-          profile.osmId,
-          club.clubPositionId,
-          club.appointedLevel,
-          club.termStartYear,
-          club.termEndYear,
-          club.appointedDate,
-          club.imagePath,
-          club.certificatePath,
-        ),
-    );
-  }
-
-  // Replace trainings
-  stmts.push(db.prepare("DELETE FROM osm_trainings WHERE osm_id = ?").bind(profile.osmId));
-  for (const training of profile.trainings) {
-    stmts.push(
-      db
-        .prepare(
-          `INSERT INTO osm_trainings (
-             osm_id, record_id, course_id, course_name_th, legacy_code,
-             trained_year, topic, channel, elearning_course_key
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .bind(
-          profile.osmId,
-          training.recordId,
-          training.courseId,
-          training.courseNameTh,
-          training.legacyCode,
-          training.trainedYear,
-          training.topic,
-          training.channel,
-          training.elearningCourseKey,
-        ),
-    );
-  }
-
-  // Replace e-learning courses
-  stmts.push(db.prepare("DELETE FROM osm_elearning_courses WHERE osm_id = ?").bind(profile.osmId));
-  for (const course of profile.elearningCourses) {
-    stmts.push(
-      db
-        .prepare(
-          `INSERT INTO osm_elearning_courses (
-             osm_id, course_key, label, note, selectable_until, curriculum_id,
-             completed, completed_at, completed_lessons, total_lessons
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .bind(
-          profile.osmId,
-          course.courseKey,
-          course.label,
-          course.note,
-          course.selectableUntil,
-          course.curriculumId,
-          course.completed,
-          course.completedAt,
-          course.completedLessons,
-          course.totalLessons,
-        ),
-    );
-  }
-
-  return stmts;
+async function loadRunningSyncRow(db: D1Database): Promise<SyncRunDbRow | null> {
+  return db
+    .prepare(
+      `SELECT * FROM sync_runs
+       WHERE status = 'RUNNING'
+       ORDER BY heartbeat_at_utc DESC
+       LIMIT 1`,
+    )
+    .first<SyncRunDbRow>();
 }
 
 export async function getActiveSyncRun(
@@ -739,32 +299,13 @@ export async function listSyncRuns(db: D1Database, limit = 20): Promise<SyncRunS
   return result.results.map(toSyncRunSummary);
 }
 
-async function failPlannedRun(
-  db: D1Database,
-  runId: string,
-  nowIso: string,
-  errorCode: string,
-): Promise<void> {
-  await db.batch([
-    db
-      .prepare(
-        `UPDATE sync_runs
-         SET status = 'FAILED', finished_at_utc = ?, heartbeat_at_utc = ?, error_summary = ?
-         WHERE run_id = ?`,
-      )
-      .bind(nowIso, nowIso, errorCode, runId),
-    db.prepare("DELETE FROM sync_sessions WHERE run_id = ?").bind(runId),
-  ]);
-}
-
 export async function planManualSync(
-  db: D1Database,
-  gateway: ThaiPhcSyncGateway,
-  env: WorkerEnv,
-  operatorEmail: string,
+  ctx: SyncExecutionContext,
   request: PlanSyncRequest,
-  nowFn: () => number = Date.now,
 ): Promise<PlanSyncResponse> {
+  const { db, gateway, env, operatorEmail } = ctx;
+  const nowFn = ctx.now ?? Date.now;
+
   const mode: SyncMode = request.mode ?? "INCREMENTAL";
   if (mode !== "INCREMENTAL") {
     throw new SyncEngineError(
@@ -778,16 +319,9 @@ export async function planManualSync(
   const nowMs = nowFn();
   const nowIso = new Date(nowMs).toISOString();
 
-  // Single Active Sync Lock check
-  const activeRow = await db
-    .prepare(
-      `SELECT * FROM sync_runs
-       WHERE status = 'RUNNING'
-       ORDER BY heartbeat_at_utc DESC
-       LIMIT 1`,
-    )
-    .first<SyncRunDbRow>();
-
+  // Single Active Sync Lock: check stale lock first, then rely on partial UNIQUE index
+  // idx_sync_runs_single_running_lock (WHERE status = 'RUNNING') for race-free atomic acquisition.
+  const activeRow = await loadRunningSyncRow(db);
   if (activeRow) {
     if (!isRunStale(activeRow.heartbeat_at_utc, nowMs)) {
       throw new SyncEngineError(
@@ -797,22 +331,35 @@ export async function planManualSync(
         toSyncRunSummary(activeRow),
       );
     }
-    // Stale lock recovery: mark expired run FAILED and purge its session before acquiring lock
     await failPlannedRun(db, activeRow.run_id, nowIso, "STALE_LOCK_EXPIRED");
   }
 
   const runId = `sync_${crypto.randomUUID()}`;
 
-  // Claim lock immediately so concurrent requests observe RUNNING status
-  await db
-    .prepare(
-      `INSERT INTO sync_runs (
-         run_id, sync_mode, target_subdistrict_code, status, started_by_email,
-         started_at_utc, heartbeat_at_utc
-       ) VALUES (?, ?, NULL, 'RUNNING', ?, ?, ?)`,
-    )
-    .bind(runId, mode, operatorEmail, nowIso, nowIso)
-    .run();
+  try {
+    await db
+      .prepare(
+        `INSERT INTO sync_runs (
+           run_id, sync_mode, target_subdistrict_code, status, started_by_email,
+           started_at_utc, heartbeat_at_utc
+         ) VALUES (?, ?, NULL, 'RUNNING', ?, ?, ?)`,
+      )
+      .bind(runId, mode, operatorEmail, nowIso, nowIso)
+      .run();
+  } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      const winner = await loadRunningSyncRow(db);
+      throw new SyncEngineError(
+        409,
+        "SYNC_ALREADY_RUNNING",
+        winner
+          ? `Another Manual Sync run (${winner.run_id}) started by ${winner.started_by_email} is currently active.`
+          : "Another Manual Sync run is currently active.",
+        winner ? toSyncRunSummary(winner) : undefined,
+      );
+    }
+    throw error;
+  }
 
   try {
     // 1. Authenticate once via Worker Secrets
@@ -976,53 +523,13 @@ export async function planManualSync(
     }
 
     // 5. Atomically persist Missing-in-Source flags, Sync Queue, run counters, and audit_logs
+    // Uses chunked WHERE osm_id IN (...) statements to keep batch size small at 1,571+ scale.
     const finishNowIso = new Date(nowFn()).toISOString();
-    const batchStmts: D1PreparedStatement[] = [];
-
-    for (const osmId of newlyMissingIds) {
-      batchStmts.push(
-        db
-          .prepare(
-            `UPDATE osm_profiles
-             SET presence_status = 'MISSING_IN_SOURCE'
-             WHERE osm_id = ?`,
-          )
-          .bind(osmId),
-      );
-    }
-
-    for (const osmId of unchangedIds) {
-      batchStmts.push(
-        db
-          .prepare(
-            `UPDATE osm_profiles
-             SET last_seen_run_id = ?
-             WHERE osm_id = ?`,
-          )
-          .bind(runId, osmId),
-      );
-    }
-
-    // Multi-row inserts (20 rows x 4 params = 80 params < D1 100-param limit)
-    for (let i = 0; i < toEnqueue.length; i += QUEUE_INSERT_CHUNK_SIZE) {
-      const chunk = toEnqueue.slice(i, i + QUEUE_INSERT_CHUNK_SIZE);
-      const placeholders = chunk.map(() => "(?, ?, ?, 'PENDING', 0)").join(", ");
-      const params: unknown[] = [];
-      for (const item of chunk) {
-        params.push(runId, item.osmId, item.updatedAt);
-      }
-      batchStmts.push(
-        db
-          .prepare(
-            `INSERT INTO sync_queue (run_id, osm_id, assignment_updated_at, status, attempts)
-             VALUES ${placeholders}`,
-          )
-          .bind(...params),
-      );
-    }
-
     const isImmediatelyDone = toEnqueue.length === 0;
-    batchStmts.push(
+    const batchStmts: D1PreparedStatement[] = [
+      ...buildMarkMissingInSourceStatements(db, newlyMissingIds),
+      ...buildTouchLastSeenStatements(db, runId, unchangedIds),
+      ...buildQueueInsertStatements(db, runId, toEnqueue),
       db
         .prepare(
           `UPDATE sync_runs
@@ -1045,50 +552,39 @@ export async function planManualSync(
           isImmediatelyDone ? finishNowIso : null,
           runId,
         ),
-    );
-
-    batchStmts.push(
-      db
-        .prepare(
-          `INSERT INTO audit_logs (actor_email, action_type, target_id, metadata_json, created_at_utc)
-           VALUES (?, 'SYNC_START', ?, ?, ?)`,
-        )
-        .bind(
-          operatorEmail,
-          runId,
-          JSON.stringify({
-            syncMode: mode,
-            totalInSource: activeById.size,
-            totalQueued: toEnqueue.length,
-            unchangedCount: unchangedIds.length,
-            missingInSourceCount: totalMissingInSource,
-            lookupsRefreshed: LOOKUP_CATALOG_DEFINITIONS.length,
-          }),
-          finishNowIso,
-        ),
-    );
+      buildAuditLogStatement(db, {
+        actorEmail: operatorEmail,
+        actionType: "SYNC_START",
+        targetId: runId,
+        metadata: {
+          syncMode: mode,
+          totalInSource: activeById.size,
+          totalQueued: toEnqueue.length,
+          unchangedCount: unchangedIds.length,
+          missingInSourceCount: totalMissingInSource,
+          lookupsRefreshed: LOOKUP_CATALOG_DEFINITIONS.length,
+        },
+        createdAtUtc: finishNowIso,
+      }),
+    ];
 
     if (isImmediatelyDone) {
       batchStmts.push(db.prepare("DELETE FROM sync_sessions WHERE run_id = ?").bind(runId));
       batchStmts.push(
-        db
-          .prepare(
-            `INSERT INTO audit_logs (actor_email, action_type, target_id, metadata_json, created_at_utc)
-             VALUES (?, 'SYNC_COMPLETE', ?, ?, ?)`,
-          )
-          .bind(
-            operatorEmail,
-            runId,
-            JSON.stringify({
-              syncMode: mode,
-              totalQueued: 0,
-              processedCount: 0,
-              succeededCount: 0,
-              failedCount: 0,
-              missingInSourceCount: totalMissingInSource,
-            }),
-            finishNowIso,
-          ),
+        buildAuditLogStatement(db, {
+          actorEmail: operatorEmail,
+          actionType: "SYNC_COMPLETE",
+          targetId: runId,
+          metadata: {
+            syncMode: mode,
+            totalQueued: 0,
+            processedCount: 0,
+            succeededCount: 0,
+            failedCount: 0,
+            missingInSourceCount: totalMissingInSource,
+          },
+          createdAtUtc: finishNowIso,
+        }),
       );
     }
 
@@ -1098,7 +594,7 @@ export async function planManualSync(
       throw new SyncEngineError(
         500,
         "SYNC_BATCH_COMMIT_FAILED",
-        "Failed to commit sync batch atomically; all changes were rolled back.",
+        "Failed to commit sync plan batch atomically; all changes were rolled back.",
       );
     }
 
@@ -1128,13 +624,11 @@ export async function planManualSync(
 }
 
 export async function stepManualSync(
-  db: D1Database,
-  gateway: ThaiPhcSyncGateway,
-  env: WorkerEnv,
-  operatorEmail: string,
+  ctx: SyncExecutionContext,
   runId: string,
-  nowFn: () => number = Date.now,
 ): Promise<SyncStepResponse> {
+  const { db, gateway, env, operatorEmail } = ctx;
+  const nowFn = ctx.now ?? Date.now;
   const credentials = resolveRequiredSecrets(env);
 
   const runRow = await db
@@ -1198,7 +692,6 @@ export async function stepManualSync(
         nextRefreshToken = refreshed.refreshToken ?? tokens.refreshToken;
         expiresInSeconds = refreshed.expiresInSeconds;
       } else {
-        // Fallback to JSON login if refresh token rejected (e.g. 401)
         const loginRes = await gateway.loginJson(
           credentials.username,
           credentials.password,
@@ -1253,13 +746,6 @@ export async function stepManualSync(
   ) {
     await refreshOrRelogin();
   }
-
-  // Query pending count and next 20 items
-  const pendingCountRow = await db
-    .prepare("SELECT COUNT(*) AS cnt FROM sync_queue WHERE run_id = ? AND status = 'PENDING'")
-    .bind(runId)
-    .first<{ cnt: number }>();
-  const pendingBefore = pendingCountRow?.cnt ?? 0;
 
   const queueResult = await db
     .prepare(
@@ -1323,7 +809,7 @@ export async function stepManualSync(
     },
   );
 
-  // Build ONE atomic env.DB.batch() transaction for all volunteer, child, queue, run, and audit updates
+  // Build ONE atomic env.DB.batch() transaction with SQL-derived queue counters & completion
   const commitNowIso = new Date(nowFn()).toISOString();
   const batchStmts: D1PreparedStatement[] = [];
   let batchSucceeded = 0;
@@ -1346,7 +832,7 @@ export async function stepManualSync(
           .prepare(
             `UPDATE sync_queue
              SET status = 'DONE', attempts = attempts + 1, last_error_code = NULL, processed_at_utc = ?
-             WHERE run_id = ? AND osm_id = ?`,
+             WHERE run_id = ? AND osm_id = ? AND status = 'PENDING'`,
           )
           .bind(commitNowIso, runId, result.osmId),
       );
@@ -1357,70 +843,85 @@ export async function stepManualSync(
           .prepare(
             `UPDATE sync_queue
              SET status = 'FAILED', attempts = attempts + 1, last_error_code = ?, processed_at_utc = ?
-             WHERE run_id = ? AND osm_id = ?`,
+             WHERE run_id = ? AND osm_id = ? AND status = 'PENDING'`,
           )
           .bind(result.errorCode ?? "UNKNOWN_ERROR", commitNowIso, runId, result.osmId),
       );
     }
   }
 
-  const batchProcessed = batchItems.length;
-  const remainingPending = Math.max(0, pendingBefore - batchProcessed);
-  const done = remainingPending === 0;
-  const nextProcessedCount = runRow.processed_count + batchProcessed;
-  const nextSucceededCount = runRow.succeeded_count + batchSucceeded;
-  const nextFailedCount = runRow.failed_count + batchFailed;
   const sortedUnexpectedFields = Array.from(mergedUnexpectedFields).sort();
 
+  // Derive counters and completion atomically from sync_queue inside the same SQL transaction
   batchStmts.push(
     db
       .prepare(
         `UPDATE sync_runs
-         SET processed_count = ?,
-             succeeded_count = ?,
-             failed_count = ?,
+         SET processed_count = (SELECT COUNT(*) FROM sync_queue WHERE run_id = ? AND status != 'PENDING'),
+             succeeded_count = (SELECT COUNT(*) FROM sync_queue WHERE run_id = ? AND status = 'DONE'),
+             failed_count = (SELECT COUNT(*) FROM sync_queue WHERE run_id = ? AND status = 'FAILED'),
              unexpected_fields_json = ?,
-             status = ?,
+             status = CASE
+               WHEN (SELECT COUNT(*) FROM sync_queue WHERE run_id = ? AND status = 'PENDING') = 0
+                 THEN 'COMPLETED'
+               ELSE status
+             END,
              heartbeat_at_utc = ?,
-             finished_at_utc = ?
+             finished_at_utc = CASE
+               WHEN (SELECT COUNT(*) FROM sync_queue WHERE run_id = ? AND status = 'PENDING') = 0
+                 THEN COALESCE(finished_at_utc, ?)
+               ELSE finished_at_utc
+             END
          WHERE run_id = ?`,
       )
       .bind(
-        nextProcessedCount,
-        nextSucceededCount,
-        nextFailedCount,
+        runId,
+        runId,
+        runId,
         JSON.stringify(sortedUnexpectedFields),
-        done ? "COMPLETED" : "RUNNING",
+        runId,
         commitNowIso,
-        done ? commitNowIso : null,
+        runId,
+        commitNowIso,
         runId,
       ),
   );
 
-  if (done) {
-    batchStmts.push(db.prepare("DELETE FROM sync_sessions WHERE run_id = ?").bind(runId));
-    batchStmts.push(
-      db
-        .prepare(
-          `INSERT INTO audit_logs (actor_email, action_type, target_id, metadata_json, created_at_utc)
-           VALUES (?, 'SYNC_COMPLETE', ?, ?, ?)`,
-        )
-        .bind(
-          operatorEmail,
-          runId,
-          JSON.stringify({
-            syncMode: runRow.sync_mode,
-            totalQueued: runRow.total_queued,
-            processedCount: nextProcessedCount,
-            succeededCount: nextSucceededCount,
-            failedCount: nextFailedCount,
-            missingInSourceCount: runRow.missing_in_source_count,
-            unexpectedFieldCount: sortedUnexpectedFields.length,
-          }),
-          commitNowIso,
-        ),
-    );
-  }
+  // Conditionally purge sync_sessions and write SYNC_COMPLETE audit log once zero PENDING items remain
+  batchStmts.push(
+    db
+      .prepare(
+        `DELETE FROM sync_sessions
+         WHERE run_id = ?
+           AND NOT EXISTS (SELECT 1 FROM sync_queue WHERE run_id = ? AND status = 'PENDING')`,
+      )
+      .bind(runId, runId),
+  );
+
+  batchStmts.push(
+    db
+      .prepare(
+        `INSERT INTO audit_logs (actor_email, action_type, target_id, metadata_json, created_at_utc)
+         SELECT ?, 'SYNC_COMPLETE', ?,
+           json_object(
+             'syncMode', r.sync_mode,
+             'totalQueued', r.total_queued,
+             'processedCount', r.processed_count,
+             'succeededCount', r.succeeded_count,
+             'failedCount', r.failed_count,
+             'missingInSourceCount', r.missing_in_source_count,
+             'unexpectedFieldCount', ?
+           ),
+           ?
+         FROM sync_runs r
+         WHERE r.run_id = ?
+           AND r.status = 'COMPLETED'
+           AND NOT EXISTS (
+             SELECT 1 FROM audit_logs WHERE action_type = 'SYNC_COMPLETE' AND target_id = ?
+           )`,
+      )
+      .bind(operatorEmail, runId, sortedUnexpectedFields.length, commitNowIso, runId, runId),
+  );
 
   try {
     await db.batch(batchStmts);
@@ -1445,13 +946,15 @@ export async function stepManualSync(
     );
   }
 
+  const summary = toSyncRunSummary(updatedRow);
+
   return {
-    run: toSyncRunSummary(updatedRow),
-    batchProcessed,
+    run: summary,
+    batchProcessed: batchItems.length,
     batchSucceeded,
     batchFailed,
-    remainingPending,
-    done,
+    remainingPending: summary.remainingPending,
+    done: summary.status === "COMPLETED",
     tokenRefreshed,
   };
 }

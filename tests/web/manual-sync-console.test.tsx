@@ -63,7 +63,7 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
         failedCount: 0,
         missingInSourceCount: 2,
         remainingPending: 0,
-        unexpectedFields: [],
+        unexpectedFields: ["new_upstream_field_alpha"],
         startedAtUtc: "2026-11-25T08:00:00.000Z",
         heartbeatAtUtc: "2026-11-25T08:00:40.000Z",
         finishedAtUtc: "2026-11-25T08:00:40.000Z",
@@ -124,15 +124,20 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
 
     await user.click(screen.getByRole("button", { name: /ซิงก์ข้อมูล ThaiPHC/ }));
 
-    // History table shows prior run
+    // History table shows prior run (including runId, unchanged count, and expandable unexpected_fields)
     expect(await screen.findByText("prev.officer@moph.go.th")).toBeInTheDocument();
+    expect(screen.getByText("sync_prev_001")).toBeInTheDocument();
+    expect(screen.getByText("1,560")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /sync_prev_001/ }));
+    expect(screen.getByText("new_upstream_field_alpha")).toBeInTheDocument();
 
     // Launch 1-click Incremental Sync
     const startButton = screen.getByRole("button", { name: /เริ่ม Incremental Sync/i });
     await user.click(startButton);
 
-    // Wait until plan completes and chunk 1 is in flight
-    expect(await screen.findByText(/sync_live_002/)).toBeInTheDocument();
+    // Wait until plan completes and chunk 1 is in flight (runId shown in both progress card & history)
+    expect((await screen.findAllByText(/sync_live_002/)).length).toBeGreaterThan(0);
     expect(startButton).toBeDisabled();
 
     // Complete chunk 1 (20 processed: 19 succeeded, 1 failed, 5 remaining)

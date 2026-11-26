@@ -1,9 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Clock,
   Database,
-  Layers,
   Lock,
   MapPin,
   OctagonAlert,
@@ -13,7 +14,7 @@ import {
   UserMinus,
   Zap,
 } from "lucide-react";
-import { useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import type {
   OperatorSessionResponse,
   SyncRunStatus,
@@ -53,6 +54,16 @@ function formatBangkokTimestamp(isoUtc: string | null): string {
   }).format(date);
 }
 
+function formatSeconds(totalSeconds: number): string {
+  const safeSeconds = Math.max(0, Math.round(totalSeconds));
+  if (safeSeconds < 60) {
+    return `${safeSeconds} วินาที`;
+  }
+  const minutes = Math.floor(safeSeconds / 60);
+  const seconds = safeSeconds % 60;
+  return `${minutes} นาที ${seconds} วินาที`;
+}
+
 function formatDuration(startedAtUtc: string, finishedAtUtc: string | null): string {
   if (!finishedAtUtc) {
     return "กำลังทำงาน...";
@@ -61,13 +72,7 @@ function formatDuration(startedAtUtc: string, finishedAtUtc: string | null): str
   if (Number.isNaN(diffMs)) {
     return "—";
   }
-  const totalSeconds = Math.round(diffMs / 1000);
-  if (totalSeconds < 60) {
-    return `${totalSeconds} วินาที`;
-  }
-  const minutes = Math.floor(totalSeconds / 60);
-  const seconds = totalSeconds % 60;
-  return `${minutes} นาที ${seconds} วินาที`;
+  return formatSeconds(diffMs / 1000);
 }
 
 function SyncStatusBadge({ status }: { status: SyncRunStatus }) {
@@ -91,7 +96,7 @@ function SyncStatusBadge({ status }: { status: SyncRunStatus }) {
   }
   if (status === "PAUSED") {
     return (
-      <span className="inline-flex items-center gap-1 rounded border border-warning-border bg-warning-bg px-2 py-0.5 text-xs font-medium whitespace-nowrap text-warning-fg">
+      <span className="inline-flex items-center gap-1 rounded border border-paused-border bg-paused-bg px-2 py-0.5 text-xs font-medium whitespace-nowrap text-paused-fg">
         <PauseCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         <span className="font-mono">PAUSED</span>
         <span>พักชั่วคราว</span>
@@ -121,6 +126,19 @@ export function ManualSyncConsole({ session, apiClient }: ManualSyncConsoleProps
   const [liveRun, setLiveRun] = useState<SyncRunSummary | null>(null);
   const [lookupsRefreshed, setLookupsRefreshed] = useState<number | null>(null);
   const [syncError, setSyncError] = useState<SyncErrorNotice | null>(null);
+  const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
+  const [expandedRunId, setExpandedRunId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isExecuting) {
+      return;
+    }
+    const startedAtMs = Date.now();
+    const timerId = window.setInterval(() => {
+      setElapsedSeconds(Math.max(0, Math.floor((Date.now() - startedAtMs) / 1000)));
+    }, 1000);
+    return () => window.clearInterval(timerId);
+  }, [isExecuting]);
 
   const activeSyncQuery = useQuery({
     queryKey: ["sync-active"],
@@ -139,9 +157,12 @@ export function ManualSyncConsole({ session, apiClient }: ManualSyncConsoleProps
     remoteActiveRun !== null &&
     remoteActiveRun.status === "RUNNING" &&
     !remoteActiveIsStale;
+  const hasRemotePausedRun =
+    !isExecuting && remoteActiveRun !== null && remoteActiveRun.status === "PAUSED";
 
   async function handleStartIncrementalSync() {
     setSyncError(null);
+    setElapsedSeconds(0);
     setIsExecuting(true);
     setPhaseLabel("กำลังเตรียมแผนซิงก์และอัปเดต Profile Lookup 11 ชุด...");
 
@@ -187,7 +208,8 @@ export function ManualSyncConsole({ session, apiClient }: ManualSyncConsoleProps
     }
   }
 
-  const displayedLockRun = syncError?.lockedRun ?? (isBlockedByActiveLock ? remoteActiveRun : null);
+  const displayedLockRun =
+    syncError?.lockedRun ?? (isBlockedByActiveLock || hasRemotePausedRun ? remoteActiveRun : null);
   const progressRun = liveRun;
   const progressPercent = progressRun ? computeProgressPercent(progressRun) : 0;
   const runs = syncRunsQuery.data?.runs ?? [];
@@ -238,21 +260,23 @@ export function ManualSyncConsole({ session, apiClient }: ManualSyncConsoleProps
         </div>
       </section>
 
-      {/* 2a. Active Sync Lock Banner */}
+      {/* 2a. Active Sync Lock / Paused Run Banner */}
       {displayedLockRun || syncError?.isLockConflict ? (
         <section
           role="alert"
-          className="rounded-xl border border-[#FDBA74] bg-[#FFF7ED] p-4 text-[#9A3412] shadow-[var(--shadow-card)]"
+          className="rounded-xl border border-paused-border bg-paused-bg p-4 text-paused-fg shadow-[var(--shadow-card)]"
         >
           <div className="flex items-start gap-3">
             <PauseCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
             <div className="min-w-0 flex-1 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-sm font-semibold">
-                  กำลังมีรอบซิงก์ทำงานอยู่ — ระงับการเริ่มซิงก์ซ้อนชั่วคราว
+                  {hasRemotePausedRun
+                    ? "มีรอบซิงก์ที่พักชั่วคราวค้างอยู่"
+                    : "กำลังมีรอบซิงก์ทำงานอยู่ — ระงับการเริ่มซิงก์ซ้อนชั่วคราว"}
                 </h2>
-                <span className="rounded border border-[#FDBA74] bg-white/80 px-2 py-0.5 font-mono text-xs font-semibold">
-                  SYNC_ALREADY_RUNNING
+                <span className="rounded border border-paused-border bg-card px-2 py-0.5 font-mono text-xs font-semibold">
+                  {hasRemotePausedRun ? "PAUSED" : "SYNC_ALREADY_RUNNING"}
                 </span>
               </div>
               {displayedLockRun ? (
@@ -293,7 +317,7 @@ export function ManualSyncConsole({ session, apiClient }: ManualSyncConsoleProps
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <p className="text-sm font-semibold">การซิงก์หยุดทำงานเนื่องจากข้อผิดพลาด</p>
-                <span className="rounded border border-critical-border bg-white/80 px-2 py-0.5 font-mono text-xs font-semibold">
+                <span className="rounded border border-critical-border bg-card px-2 py-0.5 font-mono text-xs font-semibold">
                   {syncError.code}
                 </span>
               </div>
@@ -303,7 +327,7 @@ export function ManualSyncConsole({ session, apiClient }: ManualSyncConsoleProps
         </section>
       ) : null}
 
-      {/* 2c. Active / Latest Session Run Live Progress Card */}
+      {/* 2c. Live Progress Card */}
       {progressRun ? (
         <section
           aria-live="polite"
@@ -317,10 +341,18 @@ export function ManualSyncConsole({ session, apiClient }: ManualSyncConsoleProps
               <SyncStatusBadge status={progressRun.status} />
               <span className="font-mono text-xs text-muted-foreground">{progressRun.runId}</span>
             </div>
-            <span className="text-xs text-muted-foreground">
-              {phaseLabel}
-              {lookupsRefreshed !== null ? ` · Profile Lookup ${lookupsRefreshed} ชุด` : ""}
-            </span>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <span>
+                {phaseLabel}
+                {lookupsRefreshed !== null ? ` · Profile Lookup ${lookupsRefreshed} ชุด` : ""}
+              </span>
+              <span className="inline-flex items-center gap-1 rounded border border-border bg-muted px-2 py-0.5 font-mono text-foreground tabular-nums">
+                <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                {isExecuting
+                  ? formatSeconds(elapsedSeconds)
+                  : formatDuration(progressRun.startedAtUtc, progressRun.finishedAtUtc)}
+              </span>
+            </div>
           </div>
 
           <div className="mt-4 space-y-1.5">
@@ -382,29 +414,29 @@ export function ManualSyncConsole({ session, apiClient }: ManualSyncConsoleProps
         </section>
       ) : null}
 
-      {/* 3. Sync Mode Launcher (3-Column Grid) */}
+      {/* 3. Incremental Sync 1-Click Launcher */}
       <section aria-labelledby="sync-launcher-heading" className="space-y-3">
         <h2 id="sync-launcher-heading" className="text-base font-semibold text-foreground">
-          เลือกโหมดการซิงก์ข้อมูล (Sync Mode)
+          สั่งซิงก์ข้อมูล (Manual Sync)
         </h2>
 
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          {/* Card 1: Incremental Sync (Active in Ticket 02) */}
-          <div className="flex flex-col justify-between rounded-xl border-2 border-primary bg-card p-4 shadow-[var(--shadow-card)]">
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="rounded-xl border-2 border-primary bg-card p-5 shadow-[var(--shadow-card)]">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="max-w-2xl space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-foreground">
                   <Zap className="h-4 w-4 text-primary" aria-hidden="true" />
                   Incremental Sync
                 </span>
                 <span className="rounded-md border border-primary/25 bg-primary-soft px-2 py-0.5 text-xs font-medium text-primary-hover">
-                  เร็วที่สุด · แนะนำ
+                  เร็วที่สุด · ค่าเริ่มต้น
                 </span>
               </div>
               <p className="text-xs leading-relaxed text-muted-foreground">
-                อัปเดต Profile Lookup 11 ชุด ดึงรายชื่อปกติทั้งหมด (2 หน้า) และซิงก์รายละเอียดเฉพาะคนใหม่ คนที่{" "}
-                <code className="font-mono">updatedAt</code> เปลี่ยน และคนที่ยังไม่เคยดึงรายละเอียด
-                (รอบแรกดึงครบอัตโนมัติ)
+                อัปเดต Profile Lookup 11 ชุด ดึงรายชื่อปกติทั้งหมดในอำเภอสอง (2 หน้า) และซิงก์รายละเอียด 6
+                แท็บเฉพาะคนใหม่ คนที่ <code className="font-mono">updatedAt</code> เปลี่ยน
+                และคนที่ยังไม่เคยดึงรายละเอียด (รอบแรกดึงครบทุกคนอัตโนมัติ) พร้อมคงข้อมูลผู้ไม่พบในต้นทางไว้เป็น{" "}
+                <code className="font-mono">MISSING_IN_SOURCE</code>
               </p>
             </div>
 
@@ -412,66 +444,13 @@ export function ManualSyncConsole({ session, apiClient }: ManualSyncConsoleProps
               type="button"
               disabled={isExecuting || isBlockedByActiveLock}
               onClick={() => void handleStartIncrementalSync()}
-              className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors duration-150 hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors duration-150 hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
               <RefreshCw
                 className={`h-4 w-4 shrink-0 ${isExecuting ? "animate-spin motion-reduce:animate-none" : ""}`}
                 aria-hidden="true"
               />
               <span>{isExecuting ? "กำลังซิงก์ Incremental..." : "เริ่ม Incremental Sync"}</span>
-            </button>
-          </div>
-
-          {/* Card 2: Subdistrict Refresh (Enabled in Ticket 03) */}
-          <div className="flex flex-col justify-between rounded-xl border border-border bg-card p-4 opacity-75 shadow-[var(--shadow-card)]">
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-foreground">
-                  <MapPin className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                  Subdistrict Refresh
-                </span>
-                <span className="rounded-md border border-border bg-muted px-2 py-0.5 font-mono text-xs text-muted-foreground">
-                  เร็วๆ นี้
-                </span>
-              </div>
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                บังคับดึงรายละเอียด 6 แท็บใหม่ทุกคนในตำบลที่เลือก (540601–540608) เหมาะหลัง รพ.สต.
-                แจ้งแก้ไขแท็บย่อยครบแล้ว
-              </p>
-            </div>
-
-            <button
-              type="button"
-              disabled
-              className="mt-4 inline-flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-lg border border-border bg-muted px-4 py-2 text-sm font-medium text-muted-foreground"
-            >
-              <span>ซิงก์เฉพาะตำบลที่เลือก</span>
-            </button>
-          </div>
-
-          {/* Card 3: Full Refresh (Enabled in Ticket 03) */}
-          <div className="flex flex-col justify-between rounded-xl border border-border bg-card p-4 opacity-75 shadow-[var(--shadow-card)]">
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-foreground">
-                  <Layers className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                  Full Refresh
-                </span>
-                <span className="rounded-md border border-border bg-muted px-2 py-0.5 font-mono text-xs text-muted-foreground">
-                  เร็วๆ นี้
-                </span>
-              </div>
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                บังคับดึงรายละเอียด 6 แท็บใหม่ครบทุกคนในอำเภอสอง (5406) พร้อมอัปเดต Profile Lookup ทั้ง 11 ชุด
-              </p>
-            </div>
-
-            <button
-              type="button"
-              disabled
-              className="mt-4 inline-flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-lg border border-border bg-muted px-4 py-2 text-sm font-medium text-muted-foreground"
-            >
-              <span>เริ่ม Full Refresh ทั้งอำเภอ</span>
             </button>
           </div>
         </div>
@@ -510,55 +489,130 @@ export function ManualSyncConsole({ session, apiClient }: ManualSyncConsoleProps
           </p>
         ) : (
           <div className="mt-4 overflow-x-auto">
-            <table className="w-full min-w-[780px] border-collapse text-left text-sm">
+            <table className="w-full min-w-[920px] border-collapse text-left text-sm">
               <thead>
                 <tr className="border-b border-border bg-muted text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  <th className="px-3 py-2.5">เวลาเริ่ม</th>
+                  <th className="px-3 py-2.5">เวลาเริ่ม / Run ID</th>
                   <th className="px-3 py-2.5">โหมด (Sync Mode)</th>
                   <th className="px-3 py-2.5">ผู้สั่งซิงก์</th>
                   <th className="px-3 py-2.5">สถานะ</th>
                   <th className="px-3 py-2.5 text-right">คิวทั้งหมด</th>
                   <th className="px-3 py-2.5 text-right">สำเร็จ</th>
+                  <th className="px-3 py-2.5 text-right">ไม่เปลี่ยนแปลง</th>
                   <th className="px-3 py-2.5 text-right">ล้มเหลว</th>
                   <th className="px-3 py-2.5 text-right">ไม่พบในต้นทาง</th>
                   <th className="px-3 py-2.5 text-right">ระยะเวลา</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {runs.map((run) => (
-                  <tr
-                    key={run.runId}
-                    className="transition-colors duration-150 hover:bg-muted/50 motion-reduce:transition-none"
-                  >
-                    <td className="px-3 py-2.5 font-mono text-xs whitespace-nowrap text-foreground tabular-nums">
-                      {formatBangkokTimestamp(run.startedAtUtc)}
-                    </td>
-                    <td className="px-3 py-2.5 font-mono text-xs whitespace-nowrap text-foreground">
-                      {run.syncMode}
-                    </td>
-                    <td className="px-3 py-2.5 font-mono text-xs text-foreground">
-                      {run.startedByEmail}
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <SyncStatusBadge status={run.status} />
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-mono text-xs tabular-nums">
-                      {run.totalQueued.toLocaleString("en-US")}
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-mono text-xs text-clean-fg tabular-nums">
-                      {run.succeededCount.toLocaleString("en-US")}
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-mono text-xs text-critical-fg tabular-nums">
-                      {run.failedCount.toLocaleString("en-US")}
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-mono text-xs text-missing-fg tabular-nums">
-                      {run.missingInSourceCount.toLocaleString("en-US")}
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-mono text-xs whitespace-nowrap text-muted-foreground tabular-nums">
-                      {formatDuration(run.startedAtUtc, run.finishedAtUtc)}
-                    </td>
-                  </tr>
-                ))}
+                {runs.map((run) => {
+                  const isExpanded = expandedRunId === run.runId;
+                  return (
+                    <Fragment key={run.runId}>
+                      <tr className="transition-colors duration-150 hover:bg-muted/50 motion-reduce:transition-none">
+                        <td className="px-3 py-2.5">
+                          <button
+                            type="button"
+                            aria-expanded={isExpanded}
+                            onClick={() => setExpandedRunId(isExpanded ? null : run.runId)}
+                            className="inline-flex items-start gap-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                          >
+                            {isExpanded ? (
+                              <ChevronDown
+                                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <ChevronRight
+                                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                                aria-hidden="true"
+                              />
+                            )}
+                            <div>
+                              <div className="font-mono text-xs whitespace-nowrap text-foreground tabular-nums">
+                                {formatBangkokTimestamp(run.startedAtUtc)}
+                              </div>
+                              <div className="font-mono text-[11px] text-muted-foreground">
+                                {run.runId}
+                              </div>
+                            </div>
+                          </button>
+                        </td>
+                        <td className="px-3 py-2.5 font-mono text-xs whitespace-nowrap text-foreground">
+                          {run.syncMode}
+                        </td>
+                        <td className="px-3 py-2.5 font-mono text-xs text-foreground">
+                          {run.startedByEmail}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <SyncStatusBadge status={run.status} />
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-mono text-xs tabular-nums">
+                          {run.totalQueued.toLocaleString("en-US")}
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-mono text-xs text-clean-fg tabular-nums">
+                          {run.succeededCount.toLocaleString("en-US")}
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-mono text-xs text-muted-foreground tabular-nums">
+                          {run.unchangedCount.toLocaleString("en-US")}
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-mono text-xs text-critical-fg tabular-nums">
+                          {run.failedCount.toLocaleString("en-US")}
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-mono text-xs text-missing-fg tabular-nums">
+                          {run.missingInSourceCount.toLocaleString("en-US")}
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-mono text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+                          {formatDuration(run.startedAtUtc, run.finishedAtUtc)}
+                        </td>
+                      </tr>
+                      {isExpanded ? (
+                        <tr className="bg-background">
+                          <td colSpan={10} className="px-4 py-3 text-xs text-muted-foreground">
+                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                              <span>
+                                จำนวนในต้นทาง:{" "}
+                                <strong className="font-mono text-foreground tabular-nums">
+                                  {run.totalInSource.toLocaleString("en-US")}
+                                </strong>
+                              </span>
+                              <span>
+                                ประมวลผลแล้ว:{" "}
+                                <strong className="font-mono text-foreground tabular-nums">
+                                  {run.processedCount.toLocaleString("en-US")}
+                                </strong>
+                              </span>
+                              {run.errorSummary ? (
+                                <span className="font-mono text-critical-fg">
+                                  Error: {run.errorSummary}
+                                </span>
+                              ) : null}
+                            </div>
+                            <div className="mt-2">
+                              <span className="font-medium text-foreground">
+                                ฟิลด์ใหม่ที่พบจากต้นทาง (unexpected_fields):
+                              </span>{" "}
+                              {run.unexpectedFields.length === 0 ? (
+                                <span>ไม่พบฟิลด์ใหม่เพิ่มเติม</span>
+                              ) : (
+                                <span className="mt-1 inline-flex flex-wrap gap-1.5">
+                                  {run.unexpectedFields.map((field) => (
+                                    <code
+                                      key={field}
+                                      className="rounded border border-warning-border bg-warning-bg px-1.5 py-0.5 font-mono text-[11px] text-warning-fg"
+                                    >
+                                      {field}
+                                    </code>
+                                  ))}
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ) : null}
+                    </Fragment>
+                  );
+                })}
               </tbody>
             </table>
           </div>
