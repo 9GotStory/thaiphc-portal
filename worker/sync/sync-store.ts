@@ -160,20 +160,29 @@ export function buildLookupUpsertStatements(
     );
   }
 
-  return normalizeGenericLookups(payload).map((row) =>
-    db
-      .prepare(
-        `INSERT INTO ${def.tableName} (code, name_th, name_en, label, raw_json, synced_at_utc)
-         VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT(code) DO UPDATE SET
-           name_th = excluded.name_th,
-           name_en = excluded.name_en,
-           label = excluded.label,
-           raw_json = excluded.raw_json,
-           synced_at_utc = excluded.synced_at_utc`,
-      )
-      .bind(row.code, row.nameTh, row.nameEn, row.label, row.rawJson, syncedAtUtc),
-  );
+  const rows = normalizeGenericLookups(payload);
+  const stmts: D1PreparedStatement[] = [];
+  // Replace lookup_banks atomically when non-empty so legacy 3-digit code rows are purged in favor of UUID keys
+  if (def.key === "banks" && rows.length > 0) {
+    stmts.push(db.prepare("DELETE FROM lookup_banks"));
+  }
+  for (const row of rows) {
+    stmts.push(
+      db
+        .prepare(
+          `INSERT INTO ${def.tableName} (code, name_th, name_en, label, raw_json, synced_at_utc)
+           VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT(code) DO UPDATE SET
+             name_th = excluded.name_th,
+             name_en = excluded.name_en,
+             label = excluded.label,
+             raw_json = excluded.raw_json,
+             synced_at_utc = excluded.synced_at_utc`,
+        )
+        .bind(row.code, row.nameTh, row.nameEn, row.label, row.rawJson, syncedAtUtc),
+    );
+  }
+  return stmts;
 }
 
 export function buildMarkMissingInSourceStatements(

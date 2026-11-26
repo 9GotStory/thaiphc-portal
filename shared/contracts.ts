@@ -247,6 +247,8 @@ export type QualityRuleCode =
   | "CRITICAL_HEALTH_SERVICE_ID"
   | "CRITICAL_BANK_ID"
   | "CRITICAL_BANK_ACCOUNT_NUMBER"
+  | "WARNING_BLOOD_TYPE_OTHER"
+  | "WARNING_VOLUNTEER_STATUS_MISMATCH"
   | "WARNING_SPOUSE_MISSING"
   | "WARNING_CHILDREN_MISMATCH"
   | "WARNING_TRAININGS_EMPTY";
@@ -413,6 +415,20 @@ export const QUALITY_RULE_CATALOG: readonly QualityRuleDefinition[] = [
     section: "tab6_allowance",
     fieldName: "bank_account_number",
     labelTh: "เลขบัญชีธนาคาร (รับค่าป่วยการ)",
+  },
+  {
+    ruleCode: "WARNING_BLOOD_TYPE_OTHER",
+    severity: "WARNING",
+    section: "tab1_general",
+    fieldName: "blood_type",
+    labelTh: 'หมู่เลือดระบุ "อื่นๆ" (other)',
+  },
+  {
+    ruleCode: "WARNING_VOLUNTEER_STATUS_MISMATCH",
+    severity: "WARNING",
+    section: "tab1_general",
+    fieldName: "volunteer_status",
+    labelTh: "สถานะการเป็น อสม. ไม่ตรงสถานะปฏิบัติงาน",
   },
   {
     ruleCode: "WARNING_SPOUSE_MISSING",

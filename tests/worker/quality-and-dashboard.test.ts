@@ -159,6 +159,20 @@ function createFakeThaiPhcFetch(getFixtures: () => VolunteerFixture[]): typeof f
       });
     }
 
+    if (parsed.pathname === "/api/v1/lookups/banks") {
+      return Response.json({
+        items: [
+          {
+            id: "478fa3bb-942d-4605-9cb6-db82d263ea05",
+            code: "006",
+            name_th: "ธนาคารกรุงไทย",
+            name_en: "Krung Thai Bank",
+            label: "ธนาคารกรุงไทย / Krung Thai Bank",
+          },
+        ],
+      });
+    }
+
     if (parsed.pathname.startsWith("/api/v1/lookups/")) {
       return Response.json({ items: [] });
     }
@@ -832,6 +846,97 @@ describe("Seam 1 — Quality Rule Engine, Auto-Resolve Defects & GET /api/dashbo
       "CRITICAL_BIRTH_DATE",
       "CRITICAL_PROVINCE_ID",
       "CRITICAL_DISTRICT_ID",
+    ]);
+  });
+
+  it("keys lookup_banks by UUID (purging stale 3-digit codes), reads elearning course key, and flags blood_type='other' and non-already_volunteer status as WARNING", async () => {
+    const fixedNowMs = Date.parse("2026-11-26T12:00:00.000Z");
+    const bankUuid = "478fa3bb-942d-4605-9cb6-db82d263ea05";
+
+    // Seed a legacy stale 3-digit bank code row as previously synced in staging
+    await harness.db
+      .prepare(
+        `INSERT INTO lookup_banks (code, name_th, name_en, label, raw_json, synced_at_utc)
+         VALUES ('006', 'ธนาคารกรุงไทย', 'Krung Thai Bank', 'เก่า', '{}', '2026-11-20T00:00:00.000Z')`,
+      )
+      .run();
+
+    const fixtures: VolunteerFixture[] = [
+      {
+        id: "osm-live-data-001",
+        subdistrictCode: "540601",
+        updatedAt: "2026-11-26T11:55:00.000Z",
+        detail: makeCleanVolunteerDetail("osm-live-data-001", VALID_CITIZEN_ID_1, {
+          bank_id: bankUuid,
+          blood_type: "other",
+          volunteer_status: "wants_to_be_volunteer",
+          elearning_trainings: {
+            courses: [
+              {
+                key: "std-2550",
+                label: "หลักสูตรมาตรฐาน อสม. ปี 2550",
+              },
+            ],
+          },
+          elearning: undefined,
+        }),
+      },
+      {
+        id: "osm-live-data-002",
+        subdistrictCode: "540601",
+        updatedAt: "2026-11-26T11:55:00.000Z",
+        detail: makeCleanVolunteerDetail("osm-live-data-002", VALID_CITIZEN_ID_2, {
+          bank_id: bankUuid,
+          blood_type: "O",
+          volunteer_status: "not_interested",
+        }),
+      },
+    ];
+
+    const app = createApp({
+      thaiPhcFetch: createFakeThaiPhcFetch(() => fixtures),
+      now: () => fixedNowMs,
+    });
+    const env = createWorkerEnv(harness.db);
+
+    await runFullSync(app, env);
+
+    // 1. lookup_banks now uses UUID key and purges legacy 3-digit "006" row, joining 100% with osm_profiles.bank_id
+    const bankRows = await harness.db
+      .prepare("SELECT code, name_th FROM lookup_banks ORDER BY code ASC")
+      .all<{ code: string; name_th: string }>();
+    expect(bankRows.results).toEqual([{ code: bankUuid, name_th: "ธนาคารกรุงไทย" }]);
+
+    const unmatchedBankRow = await harness.db
+      .prepare(
+        `SELECT COUNT(*) AS cnt
+         FROM osm_profiles p
+         WHERE p.bank_id IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM lookup_banks l WHERE l.code = p.bank_id)`,
+      )
+      .first<{ cnt: number }>();
+    expect(unmatchedBankRow?.cnt).toBe(0);
+
+    // 2. elearning course captures real "key" ahead of fallback "course-1"
+    const elearningRow = await harness.db
+      .prepare("SELECT course_key, label FROM osm_elearning_courses WHERE osm_id = ?")
+      .bind("osm-live-data-001")
+      .first<{ course_key: string; label: string }>();
+    expect(elearningRow).toEqual({
+      course_key: "std-2550",
+      label: "หลักสูตรมาตรฐาน อสม. ปี 2550",
+    });
+
+    // 3. blood_type='other' and volunteer_status!='already_volunteer' emit WARNING defects
+    const defects1 = await getDefectRows(harness.db, "osm-live-data-001");
+    expect(defects1.map((d) => `${d.rule_code}:${d.severity}:${d.defect_reason}`)).toEqual([
+      "WARNING_BLOOD_TYPE_OTHER:WARNING:BLOOD_TYPE_OTHER",
+      "WARNING_VOLUNTEER_STATUS_MISMATCH:WARNING:NON_ACTIVE_VOLUNTEER_STATUS",
+    ]);
+
+    const defects2 = await getDefectRows(harness.db, "osm-live-data-002");
+    expect(defects2.map((d) => `${d.rule_code}:${d.severity}:${d.defect_reason}`)).toEqual([
+      "WARNING_VOLUNTEER_STATUS_MISMATCH:WARNING:NON_ACTIVE_VOLUNTEER_STATUS",
     ]);
   });
 });

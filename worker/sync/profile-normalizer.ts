@@ -507,7 +507,7 @@ export function normalizeHealthServiceLookups(payload: unknown): NormalizedHealt
 export function normalizeGenericLookups(payload: unknown): NormalizedGenericLookup[] {
   const rows: NormalizedGenericLookup[] = [];
   for (const item of extractArrayPayload(payload)) {
-    const code = readNonEmptyText(item, ["code", "id", "course_key", "key"]);
+    const code = readNonEmptyText(item, ["id", "code", "course_key", "key"]);
     if (!code) {
       continue;
     }
@@ -769,7 +769,7 @@ function extractElearning(record: JsonRecord): {
   for (let i = 0; i < rawCourses.length; i += 1) {
     const item = rawCourses[i]!;
     const rawKey =
-      readNonEmptyText(item, ["course_key", "courseKey", "id", "curriculum_id"]) ??
+      readNonEmptyText(item, ["course_key", "courseKey", "key", "id", "curriculum_id"]) ??
       `course-${i + 1}`;
     if (seenKeys.has(rawKey)) {
       continue;

@@ -21,6 +21,8 @@ export type QualityDefectReason =
   | "FUTURE_DATE"
   | "INVALID_POSTAL_CODE"
   | "INVALID_DUMMY_VALUE"
+  | "BLOOD_TYPE_OTHER"
+  | "NON_ACTIVE_VOLUNTEER_STATUS"
   | "MARRIED_WITHOUT_SPOUSE"
   | "CHILDREN_LIST_EMPTY"
   | "CHILDREN_COUNT_MISMATCH"
@@ -317,7 +319,23 @@ export function evaluateVolunteerQuality(
     }
   }
 
-  // Warning 1: marital_status = "married" without spouse
+  // Warning 1: blood_type = "other" (non-standard migrated value; empty/"unknown" is CRITICAL above)
+  if (
+    !isPlaceholderOrEmpty(profile.bloodType) &&
+    profile.bloodType!.trim().toLowerCase() === "other"
+  ) {
+    defects.push(createDefect("WARNING_BLOOD_TYPE_OTHER", "BLOOD_TYPE_OTHER"));
+  }
+
+  // Warning 2: volunteer_status on an active approved volunteer is not "already_volunteer"
+  if (
+    !isPlaceholderOrEmpty(profile.volunteerStatus) &&
+    profile.volunteerStatus!.trim().toLowerCase() !== "already_volunteer"
+  ) {
+    defects.push(createDefect("WARNING_VOLUNTEER_STATUS_MISMATCH", "NON_ACTIVE_VOLUNTEER_STATUS"));
+  }
+
+  // Warning 3: marital_status = "married" without spouse
   if (
     profile.maritalStatus?.trim().toLowerCase() === "married" &&
     !hasSpouseRecord(profile.spouse)
