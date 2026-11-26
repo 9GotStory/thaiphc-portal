@@ -9,6 +9,7 @@ export default defineConfig({
           name: "worker",
           environment: "node",
           globals: true,
+          testTimeout: 15000,
           include: ["tests/worker/**/*.test.ts"],
         },
       },

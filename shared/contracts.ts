@@ -211,3 +211,334 @@ export interface SyncRunFailuresResponse {
   runId: string;
   failures: SyncQueueFailureItem[];
 }
+
+export type QualitySeverity = "CRITICAL" | "WARNING";
+
+export type QualityDefectStatus = "OPEN" | "RESOLVED";
+
+export type QualityRuleSection =
+  | "tab1_general"
+  | "tab1_address"
+  | "tab1_spouse"
+  | "tab1_children"
+  | "tab5_trainings"
+  | "tab6_allowance";
+
+export type QualityRuleCode =
+  | "CRITICAL_CITIZEN_ID"
+  | "CRITICAL_PREFIX_ID"
+  | "CRITICAL_FIRST_NAME"
+  | "CRITICAL_LAST_NAME"
+  | "CRITICAL_PHONE"
+  | "CRITICAL_GENDER"
+  | "CRITICAL_BIRTH_DATE"
+  | "CRITICAL_MARITAL_STATUS"
+  | "CRITICAL_VOLUNTEER_STATUS"
+  | "CRITICAL_OCCUPATION_ID"
+  | "CRITICAL_EDUCATION_ID"
+  | "CRITICAL_BLOOD_TYPE"
+  | "CRITICAL_IS_SMARTPHONE_OWNER"
+  | "CRITICAL_ADDRESS_NUMBER"
+  | "CRITICAL_VILLAGE_NO"
+  | "CRITICAL_PROVINCE_ID"
+  | "CRITICAL_DISTRICT_ID"
+  | "CRITICAL_SUBDISTRICT_ID"
+  | "CRITICAL_POSTAL_CODE"
+  | "CRITICAL_HEALTH_SERVICE_ID"
+  | "CRITICAL_BANK_ID"
+  | "CRITICAL_BANK_ACCOUNT_NUMBER"
+  | "WARNING_SPOUSE_MISSING"
+  | "WARNING_CHILDREN_MISMATCH"
+  | "WARNING_TRAININGS_EMPTY";
+
+export interface QualityRuleDefinition {
+  ruleCode: QualityRuleCode;
+  severity: QualitySeverity;
+  section: QualityRuleSection;
+  fieldName: string;
+  labelTh: string;
+}
+
+export const QUALITY_RULE_CATALOG: readonly QualityRuleDefinition[] = [
+  {
+    ruleCode: "CRITICAL_CITIZEN_ID",
+    severity: "CRITICAL",
+    section: "tab1_general",
+    fieldName: "citizen_id",
+    labelTh: "เลขประจำตัวประชาชน",
+  },
+  {
+    ruleCode: "CRITICAL_PREFIX_ID",
+    severity: "CRITICAL",
+    section: "tab1_general",
+    fieldName: "prefix_id",
+    labelTh: "คำนำหน้าชื่อ",
+  },
+  {
+    ruleCode: "CRITICAL_FIRST_NAME",
+    severity: "CRITICAL",
+    section: "tab1_general",
+    fieldName: "first_name",
+    labelTh: "ชื่อ",
+  },
+  {
+    ruleCode: "CRITICAL_LAST_NAME",
+    severity: "CRITICAL",
+    section: "tab1_general",
+    fieldName: "last_name",
+    labelTh: "นามสกุล",
+  },
+  {
+    ruleCode: "CRITICAL_PHONE",
+    severity: "CRITICAL",
+    section: "tab1_general",
+    fieldName: "phone",
+    labelTh: "เบอร์โทรศัพท์",
+  },
+  {
+    ruleCode: "CRITICAL_GENDER",
+    severity: "CRITICAL",
+    section: "tab1_general",
+    fieldName: "gender",
+    labelTh: "เพศ",
+  },
+  {
+    ruleCode: "CRITICAL_BIRTH_DATE",
+    severity: "CRITICAL",
+    section: "tab1_general",
+    fieldName: "birth_date",
+    labelTh: "วันเดือนปีเกิด",
+  },
+  {
+    ruleCode: "CRITICAL_MARITAL_STATUS",
+    severity: "CRITICAL",
+    section: "tab1_general",
+    fieldName: "marital_status",
+    labelTh: "สถานภาพสมรส",
+  },
+  {
+    ruleCode: "CRITICAL_VOLUNTEER_STATUS",
+    severity: "CRITICAL",
+    section: "tab1_general",
+    fieldName: "volunteer_status",
+    labelTh: "สถานะการเป็น อสม.",
+  },
+  {
+    ruleCode: "CRITICAL_OCCUPATION_ID",
+    severity: "CRITICAL",
+    section: "tab1_general",
+    fieldName: "occupation_id",
+    labelTh: "อาชีพ",
+  },
+  {
+    ruleCode: "CRITICAL_EDUCATION_ID",
+    severity: "CRITICAL",
+    section: "tab1_general",
+    fieldName: "education_id",
+    labelTh: "ระดับการศึกษา",
+  },
+  {
+    ruleCode: "CRITICAL_BLOOD_TYPE",
+    severity: "CRITICAL",
+    section: "tab1_general",
+    fieldName: "blood_type",
+    labelTh: "หมู่เลือด",
+  },
+  {
+    ruleCode: "CRITICAL_IS_SMARTPHONE_OWNER",
+    severity: "CRITICAL",
+    section: "tab1_general",
+    fieldName: "is_smartphone_owner",
+    labelTh: "การใช้สมาร์ทโฟน",
+  },
+  {
+    ruleCode: "CRITICAL_ADDRESS_NUMBER",
+    severity: "CRITICAL",
+    section: "tab1_address",
+    fieldName: "address_number",
+    labelTh: "บ้านเลขที่",
+  },
+  {
+    ruleCode: "CRITICAL_VILLAGE_NO",
+    severity: "CRITICAL",
+    section: "tab1_address",
+    fieldName: "village_no",
+    labelTh: "หมู่ที่",
+  },
+  {
+    ruleCode: "CRITICAL_PROVINCE_ID",
+    severity: "CRITICAL",
+    section: "tab1_address",
+    fieldName: "province_id",
+    labelTh: "จังหวัด",
+  },
+  {
+    ruleCode: "CRITICAL_DISTRICT_ID",
+    severity: "CRITICAL",
+    section: "tab1_address",
+    fieldName: "district_id",
+    labelTh: "อำเภอ",
+  },
+  {
+    ruleCode: "CRITICAL_SUBDISTRICT_ID",
+    severity: "CRITICAL",
+    section: "tab1_address",
+    fieldName: "subdistrict_id",
+    labelTh: "ตำบล",
+  },
+  {
+    ruleCode: "CRITICAL_POSTAL_CODE",
+    severity: "CRITICAL",
+    section: "tab1_address",
+    fieldName: "postal_code",
+    labelTh: "รหัสไปรษณีย์",
+  },
+  {
+    ruleCode: "CRITICAL_HEALTH_SERVICE_ID",
+    severity: "CRITICAL",
+    section: "tab1_address",
+    fieldName: "health_service_id",
+    labelTh: "สังกัดหน่วยบริการ",
+  },
+  {
+    ruleCode: "CRITICAL_BANK_ID",
+    severity: "CRITICAL",
+    section: "tab6_allowance",
+    fieldName: "bank_id",
+    labelTh: "ธนาคาร (รับค่าป่วยการ)",
+  },
+  {
+    ruleCode: "CRITICAL_BANK_ACCOUNT_NUMBER",
+    severity: "CRITICAL",
+    section: "tab6_allowance",
+    fieldName: "bank_account_number",
+    labelTh: "เลขบัญชีธนาคาร (รับค่าป่วยการ)",
+  },
+  {
+    ruleCode: "WARNING_SPOUSE_MISSING",
+    severity: "WARNING",
+    section: "tab1_spouse",
+    fieldName: "spouse",
+    labelTh: "ข้อมูลคู่สมรส",
+  },
+  {
+    ruleCode: "WARNING_CHILDREN_MISMATCH",
+    severity: "WARNING",
+    section: "tab1_children",
+    fieldName: "children",
+    labelTh: "ข้อมูลบุตร",
+  },
+  {
+    ruleCode: "WARNING_TRAININGS_EMPTY",
+    severity: "WARNING",
+    section: "tab5_trainings",
+    fieldName: "trainings",
+    labelTh: "ประวัติการอบรม",
+  },
+] as const;
+
+const QUALITY_RULE_BY_CODE = new Map<QualityRuleCode, QualityRuleDefinition>(
+  QUALITY_RULE_CATALOG.map((rule) => [rule.ruleCode, rule]),
+);
+
+export function getQualityRuleDefinition(ruleCode: QualityRuleCode): QualityRuleDefinition {
+  const found = QUALITY_RULE_BY_CODE.get(ruleCode);
+  if (!found) {
+    throw new Error(`Unknown quality rule code: ${ruleCode}`);
+  }
+  return found;
+}
+
+export const UNASSIGNED_HEALTH_SERVICE_CODE = "UNASSIGNED";
+export const UNASSIGNED_HEALTH_SERVICE_LABEL_TH = "ยังไม่ระบุหน่วยบริการ (Unassigned)";
+
+export interface DashboardSummaryFilters {
+  subdistrictCode?: string | null;
+  healthServiceCode?: string | null;
+}
+
+export interface DashboardKpis {
+  activeTotal: number;
+  cleanCount: number;
+  cleanPercent: number;
+  criticalCount: number;
+  criticalPercent: number;
+  warningOnlyCount: number;
+  warningOnlyPercent: number;
+  missingInSourceCount: number;
+}
+
+export interface DashboardTopMissingField {
+  ruleCode: QualityRuleCode;
+  severity: QualitySeverity;
+  section: QualityRuleSection;
+  fieldName: string;
+  labelTh: string;
+  affectedCount: number;
+  affectedPercent: number;
+}
+
+export interface DashboardSubdistrictMetric {
+  subdistrictCode: SongSubdistrictInfo["code"];
+  subdistrictNameTh: string;
+  activeTotal: number;
+  cleanCount: number;
+  cleanPercent: number;
+  criticalCount: number;
+  warningOnlyCount: number;
+  missingInSourceCount: number;
+}
+
+export interface DashboardHealthServiceMetric {
+  healthServiceCode: string;
+  healthServiceNameTh: string;
+  primarySubdistrictCode: string | null;
+  primarySubdistrictNameTh: string | null;
+  isUnassigned: boolean;
+  activeTotal: number;
+  cleanCount: number;
+  cleanPercent: number;
+  criticalCount: number;
+  warningOnlyCount: number;
+  missingInSourceCount: number;
+}
+
+export interface DashboardFilterHealthServiceOption {
+  code: string;
+  nameTh: string;
+  subdistrictCode: string | null;
+  isUnassigned: boolean;
+}
+
+export interface DashboardLastSyncInfo {
+  runId: string;
+  syncMode: SyncMode;
+  status: SyncRunStatus;
+  startedAtUtc: string;
+  finishedAtUtc: string | null;
+}
+
+export interface DashboardSummaryResponse {
+  hasData: boolean;
+  totalDistrictProfiles: number;
+  filters: {
+    subdistrictCode: string | null;
+    healthServiceCode: string | null;
+  };
+  lastSync: DashboardLastSyncInfo | null;
+  kpis: DashboardKpis;
+  topMissingFields: DashboardTopMissingField[];
+  subdistricts: DashboardSubdistrictMetric[];
+  healthServices: DashboardHealthServiceMetric[];
+  filterOptions: {
+    healthServices: DashboardFilterHealthServiceOption[];
+  };
+}
+
+export interface VolunteerAuditDrilldownFilter {
+  subdistrictCode?: string;
+  healthServiceCode?: string;
+  severity?: "CLEAN" | "CRITICAL" | "WARNING";
+  ruleCode?: QualityRuleCode;
+  presenceStatus?: PresenceStatus;
+}

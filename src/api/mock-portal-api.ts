@@ -1,7 +1,10 @@
 import {
   isValidSongSubdistrictCode,
   SONG_GEOGRAPHIC_SCOPE,
+  SONG_SUBDISTRICTS,
   type ActiveSyncResponse,
+  type DashboardSummaryFilters,
+  type DashboardSummaryResponse,
   type Gate0ProbeReport,
   type OperatorSessionResponse,
   type PauseSyncResponse,
@@ -19,6 +22,9 @@ import { PortalApiError, type PortalApiClient } from "./portal-api-client.ts";
 export interface MockPortalApiOptions {
   session?: OperatorSessionResponse;
   meError?: PortalApiError;
+  dashboardSummary?:
+    DashboardSummaryResponse | ((filters?: DashboardSummaryFilters) => DashboardSummaryResponse);
+  dashboardSummaryError?: PortalApiError;
   gate0Report?: Gate0ProbeReport;
   gate0Error?: PortalApiError;
   syncRuns?: SyncRunSummary[];
@@ -29,6 +35,41 @@ export interface MockPortalApiOptions {
   pauseSyncError?: PortalApiError;
   retryFailedError?: PortalApiError;
 }
+
+export const EMPTY_MOCK_DASHBOARD_SUMMARY: DashboardSummaryResponse = {
+  hasData: false,
+  totalDistrictProfiles: 0,
+  filters: {
+    subdistrictCode: null,
+    healthServiceCode: null,
+  },
+  lastSync: null,
+  kpis: {
+    activeTotal: 0,
+    cleanCount: 0,
+    cleanPercent: 0,
+    criticalCount: 0,
+    criticalPercent: 0,
+    warningOnlyCount: 0,
+    warningOnlyPercent: 0,
+    missingInSourceCount: 0,
+  },
+  topMissingFields: [],
+  subdistricts: SONG_SUBDISTRICTS.map((s) => ({
+    subdistrictCode: s.code,
+    subdistrictNameTh: s.nameTh,
+    activeTotal: 0,
+    cleanCount: 0,
+    cleanPercent: 0,
+    criticalCount: 0,
+    warningOnlyCount: 0,
+    missingInSourceCount: 0,
+  })),
+  healthServices: [],
+  filterOptions: {
+    healthServices: [],
+  },
+};
 
 export const DEFAULT_MOCK_SESSION: OperatorSessionResponse = {
   operator: {
@@ -115,6 +156,18 @@ export function createMockPortalApi(options?: MockPortalApiOptions): PortalApiCl
         throw options.meError;
       }
       return session;
+    },
+    async getDashboardSummary(filters?: DashboardSummaryFilters) {
+      if (options?.dashboardSummaryError) {
+        throw options.dashboardSummaryError;
+      }
+      if (typeof options?.dashboardSummary === "function") {
+        return options.dashboardSummary(filters);
+      }
+      if (options?.dashboardSummary) {
+        return options.dashboardSummary;
+      }
+      return EMPTY_MOCK_DASHBOARD_SUMMARY;
     },
     async runGate0Probe() {
       if (options?.gate0Error) {

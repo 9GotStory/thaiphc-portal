@@ -9,6 +9,7 @@ import { writeAuditLog } from "./audit/audit-log.ts";
 import { createJoseAccessJwtVerifier, type AccessJwtVerifier } from "./auth/access-jwt.ts";
 import { createAccessAuthMiddleware } from "./auth/middleware.ts";
 import { isGate0ProbeEnabled, resolveAppEnvironment, type AppBindings } from "./env.ts";
+import { DashboardQueryError, getDashboardSummary } from "./dashboard/dashboard-summary.ts";
 import { runGate0EgressProbe } from "./gate0/probe.ts";
 import { createThaiPhcGate0Gateway } from "./gate0/thaiphc-gateway.ts";
 import { jsonApiError } from "./http/errors.ts";
@@ -69,6 +70,23 @@ export function createApp(deps?: AppDependencies): Hono<AppBindings> {
       },
     };
     return c.json(response, 200);
+  });
+
+  app.get("/api/dashboard/summary", async (c) => {
+    const subdistrictCode = c.req.query("subdistrict") ?? null;
+    const healthServiceCode = c.req.query("healthService") ?? null;
+    try {
+      const summary = await getDashboardSummary(c.env.DB, {
+        subdistrictCode,
+        healthServiceCode,
+      });
+      return c.json(summary, 200);
+    } catch (error) {
+      if (error instanceof DashboardQueryError) {
+        return jsonApiError(c, error.status, error.code, error.message);
+      }
+      throw error;
+    }
   });
 
   app.post("/api/gate0/probe", async (c) => {

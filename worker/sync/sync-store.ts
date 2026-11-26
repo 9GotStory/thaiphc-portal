@@ -1,4 +1,6 @@
 import type { D1Database, D1PreparedStatement } from "@cloudflare/workers-types";
+import { buildQualityDefectSyncStatements } from "../quality/defect-store.ts";
+import { evaluateVolunteerQuality } from "../quality/quality-rules.ts";
 import {
   normalizeGenericLookups,
   normalizeHealthServiceLookups,
@@ -247,6 +249,7 @@ export function buildProfilePersistenceStatements(
   profile: NormalizedVolunteerProfile,
   runId: string,
   syncedAtUtc: string,
+  referenceNowMs: number = Date.parse(syncedAtUtc),
 ): D1PreparedStatement[] {
   const stmts: D1PreparedStatement[] = [];
 
@@ -558,6 +561,10 @@ export function buildProfilePersistenceStatements(
         ),
     );
   }
+
+  // Atomically evaluate Quality Rules and synchronize Quality Defects (OPEN / auto-RESOLVED / reopened)
+  const evaluatedDefects = evaluateVolunteerQuality(profile, referenceNowMs);
+  stmts.push(...buildQualityDefectSyncStatements(db, profile.osmId, evaluatedDefects, syncedAtUtc));
 
   return stmts;
 }

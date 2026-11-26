@@ -27,6 +27,7 @@ import {
   type SyncRunSummary,
 } from "../../shared/contracts.ts";
 import { PortalApiError, type PortalApiClient } from "../api/portal-api-client.ts";
+import { formatBangkokTimestamp as formatBangkokTs } from "../lib/formatters.ts";
 import { FailedQueueInspector } from "./FailedQueueInspector.tsx";
 import { FullRefreshConfirmDialog } from "./FullRefreshConfirmDialog.tsx";
 
@@ -43,23 +44,7 @@ interface SyncErrorNotice {
 }
 
 function formatBangkokTimestamp(isoUtc: string | null): string {
-  if (!isoUtc) {
-    return "—";
-  }
-  const date = new Date(isoUtc);
-  if (Number.isNaN(date.getTime())) {
-    return isoUtc;
-  }
-  return new Intl.DateTimeFormat("th-TH", {
-    timeZone: "Asia/Bangkok",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-  }).format(date);
+  return formatBangkokTs(isoUtc, { includeSeconds: true });
 }
 
 function formatSeconds(totalSeconds: number): string {
@@ -236,6 +221,7 @@ export function ManualSyncConsole({ session, apiClient }: ManualSyncConsoleProps
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["sync-runs"] }),
       queryClient.invalidateQueries({ queryKey: ["sync-active"] }),
+      queryClient.invalidateQueries({ queryKey: ["dashboard-summary"] }),
       queryClient.invalidateQueries({
         queryKey: runIdForFailures ? ["sync-failures", runIdForFailures] : ["sync-failures"],
       }),

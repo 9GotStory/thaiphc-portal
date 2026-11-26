@@ -1,6 +1,8 @@
 import type {
   ActiveSyncResponse,
   ApiErrorResponse,
+  DashboardSummaryFilters,
+  DashboardSummaryResponse,
   Gate0ProbeReport,
   OperatorSessionResponse,
   PauseSyncResponse,
@@ -29,6 +31,7 @@ export class PortalApiError extends Error {
 
 export interface PortalApiClient {
   getMe: () => Promise<OperatorSessionResponse>;
+  getDashboardSummary: (filters?: DashboardSummaryFilters) => Promise<DashboardSummaryResponse>;
   runGate0Probe: () => Promise<Gate0ProbeReport>;
   getSyncRuns: () => Promise<SyncRunsResponse>;
   getActiveSync: () => Promise<ActiveSyncResponse>;
@@ -80,6 +83,19 @@ async function requestJson<T>(input: string, init?: RequestInit): Promise<T> {
 export function createHttpPortalApiClient(): PortalApiClient {
   return {
     getMe: () => requestJson<OperatorSessionResponse>("/api/me"),
+    getDashboardSummary: (filters?: DashboardSummaryFilters) => {
+      const params = new URLSearchParams();
+      if (filters?.subdistrictCode) {
+        params.set("subdistrict", filters.subdistrictCode);
+      }
+      if (filters?.healthServiceCode) {
+        params.set("healthService", filters.healthServiceCode);
+      }
+      const query = params.toString();
+      return requestJson<DashboardSummaryResponse>(
+        query.length > 0 ? `/api/dashboard/summary?${query}` : "/api/dashboard/summary",
+      );
+    },
     runGate0Probe: () =>
       requestJson<Gate0ProbeReport>("/api/gate0/probe", {
         method: "POST",

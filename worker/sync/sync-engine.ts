@@ -1197,7 +1197,8 @@ export async function stepManualSync(
   );
 
   // Build ONE atomic env.DB.batch() transaction with SQL-derived queue counters & completion
-  const commitNowIso = new Date(nowFn()).toISOString();
+  const commitNowMs = nowFn();
+  const commitNowIso = new Date(commitNowMs).toISOString();
   const batchStmts: D1PreparedStatement[] = [];
   let batchSucceeded = 0;
   let batchFailed = 0;
@@ -1212,7 +1213,7 @@ export async function stepManualSync(
         mergedUnexpectedFields.add(field);
       }
       batchStmts.push(
-        ...buildProfilePersistenceStatements(db, result.profile, runId, commitNowIso),
+        ...buildProfilePersistenceStatements(db, result.profile, runId, commitNowIso, commitNowMs),
       );
       batchStmts.push(
         db
