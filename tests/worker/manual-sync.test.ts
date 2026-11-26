@@ -25,10 +25,10 @@ const LOOKUP_PATHS = [
   "/api/v1/lookups/occupations",
   "/api/v1/lookups/education-levels",
   "/api/v1/lookups/banks",
-  "/api/v1/lookups/official-positions",
-  "/api/v1/lookups/special-skills",
-  "/api/v1/lookups/club-positions",
-  "/api/v1/lookups/training-courses",
+  "/api/v1/lookups/osm-official-positions",
+  "/api/v1/lookups/osm-special-skills",
+  "/api/v1/lookups/osm-club-positions",
+  "/api/v1/lookups/osm-training-courses",
 ] as const;
 
 const TEST_SYNC_ENC_KEY = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";

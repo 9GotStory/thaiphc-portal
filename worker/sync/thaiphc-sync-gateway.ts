@@ -59,22 +59,22 @@ export const LOOKUP_CATALOG_DEFINITIONS: readonly LookupCatalogDefinition[] = [
   {
     key: "official_positions",
     tableName: "lookup_official_positions",
-    pathAndQuery: "/api/v1/lookups/official-positions",
+    pathAndQuery: "/api/v1/lookups/osm-official-positions",
   },
   {
     key: "special_skills",
     tableName: "lookup_special_skills",
-    pathAndQuery: "/api/v1/lookups/special-skills",
+    pathAndQuery: "/api/v1/lookups/osm-special-skills",
   },
   {
     key: "club_positions",
     tableName: "lookup_club_positions",
-    pathAndQuery: "/api/v1/lookups/club-positions",
+    pathAndQuery: "/api/v1/lookups/osm-club-positions",
   },
   {
     key: "training_courses",
     tableName: "lookup_training_courses",
-    pathAndQuery: "/api/v1/lookups/training-courses",
+    pathAndQuery: "/api/v1/lookups/osm-training-courses",
   },
 ] as const;
 
