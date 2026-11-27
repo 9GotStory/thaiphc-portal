@@ -44,11 +44,25 @@ const ALLOWANCE_LABEL_MAP = new Map<string, string>(
   ALLOWANCE_STATUS_OPTIONS.map((opt) => [opt.code, opt.labelTh]),
 );
 
+const TABLE_GRID_BORDER_COLOR = "#CBD5E1";
+const TABLE_OUTER_BORDER_COLOR = "#94A3B8";
+const HEADER_BOTTOM_BORDER_COLOR = "#64748B";
+
+const CELL_BORDER_STYLE: Partial<CellObject> = {
+  borderStyle: "thin",
+  borderColor: TABLE_GRID_BORDER_COLOR,
+};
+
 const HEADER_STYLE: Partial<CellObject> = {
   fontWeight: "bold",
   backgroundColor: "#F1F5F9",
   textColor: "#0F172A",
   alignVertical: "center",
+  borderStyle: "thin",
+  borderColor: TABLE_GRID_BORDER_COLOR,
+  topBorderColor: TABLE_OUTER_BORDER_COLOR,
+  bottomBorderStyle: "medium",
+  bottomBorderColor: HEADER_BOTTOM_BORDER_COLOR,
 };
 
 /**
@@ -105,6 +119,7 @@ function textCell(
     ? estimateWrappedRowHeight(safeValue, options.columnWidth)
     : undefined;
   return {
+    ...CELL_BORDER_STYLE,
     value: safeValue,
     type: String,
     alignVertical: "top",
@@ -120,6 +135,7 @@ function textCell(
  */
 function idTextCell(value: string | null | undefined): CellObject {
   return {
+    ...CELL_BORDER_STYLE,
     value: neutralizeSpreadsheetFormula(value),
     type: String,
     format: "@",
@@ -127,11 +143,12 @@ function idTextCell(value: string | null | undefined): CellObject {
   };
 }
 
-function numberCell(value: number | null | undefined): Cell {
+function numberCell(value: number | null | undefined): CellObject {
   if (value === null || value === undefined || !Number.isFinite(value)) {
-    return "";
+    return textCell("");
   }
   return {
+    ...CELL_BORDER_STYLE,
     value,
     type: Number,
     alignVertical: "top",
@@ -149,17 +166,69 @@ function formatAllowanceLabel(code: string): string {
   return ALLOWANCE_LABEL_MAP.get(code) ?? code;
 }
 
+function toStyledCellObject(cell: Cell): CellObject {
+  if (cell !== null && cell !== undefined && typeof cell === "object" && !(cell instanceof Date)) {
+    return { ...CELL_BORDER_STYLE, ...cell };
+  }
+  if (typeof cell === "number" && Number.isFinite(cell)) {
+    return numberCell(cell);
+  }
+  return textCell(cell === null || cell === undefined ? "" : String(cell));
+}
+
+function applyTableFrameBorders(rows: SheetData, columnCount: number): SheetData {
+  const lastRowIndex = rows.length - 1;
+  const lastColIndex = columnCount - 1;
+
+  return rows.map((row, rowIndex) => {
+    const isHeaderRow = rowIndex === 0;
+    const isLastRow = rowIndex === lastRowIndex;
+
+    return Array.from({ length: columnCount }, (_, colIndex) => {
+      const base = toStyledCellObject(row[colIndex]);
+      const isFirstCol = colIndex === 0;
+      const isLastCol = colIndex === lastColIndex;
+
+      return {
+        ...base,
+        ...(isFirstCol
+          ? { leftBorderStyle: "thin" as const, leftBorderColor: TABLE_OUTER_BORDER_COLOR }
+          : {}),
+        ...(isLastCol
+          ? { rightBorderStyle: "thin" as const, rightBorderColor: TABLE_OUTER_BORDER_COLOR }
+          : {}),
+        ...(isLastRow && !isHeaderRow
+          ? { bottomBorderStyle: "thin" as const, bottomBorderColor: TABLE_OUTER_BORDER_COLOR }
+          : {}),
+      };
+    });
+  });
+}
+
 function makeSheet(
   name: string,
   headers: readonly string[],
   widths: readonly number[],
   bodyRows: SheetData,
 ): Sheet<never> {
+  if (widths.length !== headers.length) {
+    throw new Error(
+      `Excel sheet "${name}" column width mismatch: expected ${headers.length}, got ${widths.length}`,
+    );
+  }
+  for (let i = 0; i < bodyRows.length; i += 1) {
+    if (bodyRows[i]!.length !== headers.length) {
+      throw new Error(
+        `Excel sheet "${name}" row ${i + 2} column count mismatch: expected ${headers.length}, got ${bodyRows[i]!.length}`,
+      );
+    }
+  }
+
   return {
     sheet: name,
     stickyRowsCount: 1,
     columns: widths.map((width) => ({ width })),
-    data: [headerRow(headers), ...bodyRows],
+    data: applyTableFrameBorders([headerRow(headers), ...bodyRows], headers.length),
   };
 }
 

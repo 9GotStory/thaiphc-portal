@@ -71,6 +71,31 @@ function assertNoFormulasInWorkbook(workbook: ExcelJS.Workbook): void {
   });
 }
 
+function assertAlignedTableBorders(workbook: ExcelJS.Workbook): void {
+  workbook.eachSheet((sheet) => {
+    const headerCount = getHeaderIndexMap(sheet).size;
+    expect(headerCount).toBeGreaterThan(0);
+    expect(sheet.columnCount).toBe(headerCount);
+    expect(sheet.rowCount).toBeGreaterThanOrEqual(1);
+
+    for (let r = 1; r <= sheet.rowCount; r += 1) {
+      const row = sheet.getRow(r);
+      for (let c = 1; c <= headerCount; c += 1) {
+        const cell = row.getCell(c);
+        expect(cell.border?.top?.style, `${sheet.name} R${r}C${c} top border`).toBeTruthy();
+        expect(cell.border?.bottom?.style, `${sheet.name} R${r}C${c} bottom border`).toBeTruthy();
+        expect(cell.border?.left?.style, `${sheet.name} R${r}C${c} left border`).toBeTruthy();
+        expect(cell.border?.right?.style, `${sheet.name} R${r}C${c} right border`).toBeTruthy();
+        if (r === 1) {
+          expect(cell.border?.bottom?.style, `${sheet.name} header bottom border`).toBe("medium");
+        }
+      }
+      // Verify no stray bordered cells exist past the last column
+      expect(row.cellCount, `${sheet.name} R${r} cellCount`).toBe(headerCount);
+    }
+  });
+}
+
 const SAMPLE_SAFE_PAYLOAD: SafeHandoffExportResponse = {
   mode: "safe",
   exportedAtUtc: "2026-11-27T08:00:00.000Z",
@@ -377,6 +402,7 @@ describe("Seam 2 — Real Client-Side .xlsx Workbook Generation & OOXML Verifica
     const wb = await parseWorkbookFromBlob(blob);
     expect(wb.worksheets.map((ws) => ws.name)).toEqual([SAFE_HANDOFF_SHEET_NAME]);
     assertNoFormulasInWorkbook(wb);
+    assertAlignedTableBorders(wb);
 
     // Zero raw PII, bank, spouse, or children headers/values anywhere in Safe Handoff Export
     const allText = collectAllWorkbookText(wb);
@@ -436,6 +462,7 @@ describe("Seam 2 — Real Client-Side .xlsx Workbook Generation & OOXML Verifica
     const singleWb = await parseWorkbookFromBlob(singleBlob);
     expect(singleWb.worksheets.map((ws) => ws.name)).toEqual([FULL_AUDIT_SINGLE_SHEET_NAME]);
     assertNoFormulasInWorkbook(singleWb);
+    assertAlignedTableBorders(singleWb);
 
     const auditSheet = singleWb.getWorksheet(FULL_AUDIT_SINGLE_SHEET_NAME)!;
     const auditHeaders = getHeaderIndexMap(auditSheet);
@@ -466,6 +493,7 @@ describe("Seam 2 — Real Client-Side .xlsx Workbook Generation & OOXML Verifica
     const multiWb = await parseWorkbookFromBlob(multiBlob);
     expect(multiWb.worksheets.map((ws) => ws.name)).toEqual([...FULL_AUDIT_MULTI_SHEET_NAMES]);
     assertNoFormulasInWorkbook(multiWb);
+    assertAlignedTableBorders(multiWb);
 
     // Sheet 1: Core Profile (includes full Tab 6 allowance/system metadata)
     const coreSheet = multiWb.getWorksheet(FULL_AUDIT_MULTI_SHEET_NAMES[0])!;
