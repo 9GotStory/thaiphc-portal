@@ -3,6 +3,7 @@
   "name": "thaiphc",
   "main": "worker/index.ts",
   "compatibility_date": "2026-04-01",
+  "preview_urls": false,
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
@@ -24,6 +25,7 @@
   "env": {
     "staging": {
       "name": "thaiphc-staging",
+      "preview_urls": false,
       "vars": {
         "APP_ENV": "staging",
         "GATE0_PROBE_ENABLED": "true",
