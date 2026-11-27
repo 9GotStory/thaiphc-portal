@@ -23,7 +23,7 @@
     "db:migrate:staging": "wrangler d1 migrations apply thaiphc-d1-portal-db-staging --env staging --remote",
     "db:migrate:prod": "wrangler d1 migrations apply thaiphc-portal-db-prod --remote",
     "deploy:staging": "npm run build && wrangler deploy --env staging",
-    "deploy:prod": "npm run build && wrangler deploy"
+    "deploy:prod": "npm run build && wrangler deploy --env=\"\""
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.2",
