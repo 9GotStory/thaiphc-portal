@@ -55,7 +55,7 @@ describe("Seam 2 — React Portal Shell via PortalApiClient (MockPortalApi)", ()
     renderApp(api);
 
     expect(await screen.findByText("nattapong.sso@moph.go.th")).toBeInTheDocument();
-    expect(screen.getByText("ThaiPHC D1 Portal")).toBeInTheDocument();
+    expect(screen.getByText("ThaiPHC Portal")).toBeInTheDocument();
     expect(screen.getByText(/จ\.แพร่ 54 \/ อ\.สอง 5406/)).toBeInTheDocument();
     expect(screen.getByText("STAGING")).toBeInTheDocument();
 

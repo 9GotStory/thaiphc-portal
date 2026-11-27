@@ -1,6 +1,6 @@
-# Staging & Production Deployment Runbook — ThaiPHC D1 Portal
+# Staging & Production Deployment Runbook — ThaiPHC Portal
 
-**Scope:** Operational deployment, Cloudflare D1 migration, Worker Secrets, Cloudflare Access Email OTP configuration, and Staging UAT sign-off runbook for **`thaiphc-d1-portal`** — the Song district (`Geographic Scope (54 / 5406)`) six-section `Volunteer Profile` data quality audit portal hosted on **Cloudflare Workers (Static Assets) + Cloudflare D1** (`ADR-0001`, `ADR-0002`, `ADR-0003`).
+**Scope:** Operational deployment, Cloudflare D1 migration, Worker Secrets, Cloudflare Access Email OTP configuration, and Staging UAT sign-off runbook for **`thaiphc-portal`** — the Song district (`Geographic Scope (54 / 5406)`) six-section `Volunteer Profile` data quality audit portal hosted on **Cloudflare Workers (Static Assets) + Cloudflare D1** (`ADR-0001`, `ADR-0002`, `ADR-0003`).
 
 > **Non-Authorization Notice:** Passing offline tests, Playwright Browser QA, or Staging UAT does **not** authorize Production deployment or Production go-live. Do **not** provision Production secrets, apply Production D1 migrations, or deploy to Production until **Section 5 (Staging UAT Sign-Off)** and **Section 6 (Explicit Production Go-Live Approval Gate)** are independently completed and approved by the responsible Song district operator.
 
@@ -8,9 +8,9 @@
 
 ## 1. Architecture & Safety Invariants Enforced by Code
 
-Before provisioning any environment, note the non-negotiable runtime guardrails compiled into `thaiphc-d1-portal`:
+Before provisioning any environment, note the non-negotiable runtime guardrails compiled into `thaiphc-portal`:
 
-- **Project Isolation (`ADR-0001`):** `thaiphc-d1-portal/` is completely separate from `thaiphc-data-connector/` (GAS + Google Sheets). Deploying or migrating D1 never touches Google Sheets or Apps Script.
+- **Project Isolation (`ADR-0001`):** `thaiphc-portal/` is completely separate from `thaiphc-data-connector/` (GAS + Google Sheets). Deploying or migrating D1 never touches Google Sheets or Apps Script.
 - **Read-Only Upstream Boundary (`ADR-0002`):** The Worker only sends requests to `https://api-thaiphc.hss.moph.go.th` with `redirect: "manual"`, permitting exclusively `POST /api/v1/auth/login/json`, `POST /api/v1/auth/token/refresh`, and allowlisted read-only `GET` endpoints (`/api/v1/dashboard/assignments`, `/api/v1/osm/{id}`, and the 11 `Profile Lookup` endpoints).
 - **Fail-Closed Edge Auth (`ADR-0003`):** Every `/api/*` route verifies `Cf-Access-Jwt-Assertion` (RS256) against `CF_ACCESS_TEAM_DOMAIN` JWKS and `CF_ACCESS_AUD`. Missing configuration returns `403 ACCESS_AUTH_NOT_CONFIGURED`; missing JWT returns `401 MISSING_ACCESS_JWT`; invalid JWT returns `403 INVALID_ACCESS_JWT`. The local-dev identity bypass (`LOCAL_DEV_AUTH_ENABLED`) is hard-rejected (`403 LOCAL_DEV_AUTH_FORBIDDEN`) whenever `APP_ENV !== "local"`, Cloudflare Access config is present, or the request host is non-loopback.
 - **Production Gate 0 Lockout:** `POST /api/gate0/probe` is hard-disabled (`403 GATE0_PROBE_DISABLED`) and hidden from the UI whenever `APP_ENV=production` or `GATE0_PROBE_ENABLED !== "true"`.
@@ -23,15 +23,16 @@ Before provisioning any environment, note the non-negotiable runtime guardrails 
 
 | Setting | Staging (`--env staging`) | Production (default env) |
 |---|---|---|
-| Worker Name | `thaiphc-staging` | `thaiphc-d1-portal` |
-| D1 Database Name | `thaiphc-d1-portal-db-staging` | `thaiphc-d1-portal-db` |
+| Worker Name | `thaiphc-staging` | `thaiphc` |
+| Worker URL | `https://thaiphc-staging.9tk.workers.dev` | `https://thaiphc.9tk.workers.dev` |
+| D1 Database Name | `thaiphc-d1-portal-db-staging` | `thaiphc-portal-db-prod` |
 | D1 Binding | `DB` | `DB` |
 | `APP_ENV` | `staging` | `production` |
 | `GATE0_PROBE_ENABLED` | `true` | `false` |
 | Static Assets Binding | `ASSETS` (`./dist`, SPA fallback, `/api/*` Worker-first) | `ASSETS` (`./dist`, SPA fallback, `/api/*` Worker-first) |
 | Local Dev Auth Vars | **MUST NOT BE SET** | **MUST NOT BE SET** |
 
-All commands below assume working directory `thaiphc-d1-portal/` on **Node.js 26** (`>=26 <27`) with clean local verification (`npm run check` passing).
+All commands below assume working directory `thaiphc-portal/` on **Node.js 26** (`>=26 <27`) with clean local verification (`npm run check` passing).
 
 ---
 
@@ -40,7 +41,7 @@ All commands below assume working directory `thaiphc-d1-portal/` on **Node.js 26
 ### 3.1 Authenticate Wrangler & Verify Clean Build
 
 ```bash
-cd thaiphc-d1-portal
+cd thaiphc-portal
 npx wrangler login
 npm run check
 ```
@@ -132,21 +133,21 @@ npm run deploy:staging
 
 1. Create a **separate** Production D1 database (never share the staging D1 database with Production):
    ```bash
-   npx wrangler d1 create thaiphc-d1-portal-db
+   npx wrangler d1 create thaiphc-portal-db-prod
    ```
-2. Update `wrangler.jsonc` top-level `d1_databases[0].database_id` from the placeholder `00000000-0000-0000-0000-000000000000` to the real Production `database_id`.
+2. Update `wrangler.jsonc` top-level `d1_databases[0].database_id` to the real Production `database_id`.
 3. Verify `wrangler.jsonc` top-level `vars` strictly keep:
    - `"APP_ENV": "production"`
    - `"GATE0_PROBE_ENABLED": "false"`
 4. Apply all four SQL migrations to remote Production D1 and confirm zero pending migrations:
    ```bash
-   npx wrangler d1 migrations apply thaiphc-d1-portal-db --remote
-   npx wrangler d1 migrations list thaiphc-d1-portal-db --remote
+   npm run db:migrate:prod
+   npx wrangler d1 migrations list thaiphc-portal-db-prod --remote
    ```
 
 ### 4.2 Configure Dedicated Production Cloudflare Access Policy
 
-1. Create a **separate** Self-hosted Cloudflare Access application (`ThaiPHC D1 Portal — Song District 5406`) covering the Production hostname (`thaiphc-d1-portal.<your-subdomain>.workers.dev` or approved custom domain).
+1. Create a **separate** Self-hosted Cloudflare Access application (`ThaiPHC Portal — Song District 5406`) covering the Production hostname (`thaiphc.9tk.workers.dev` or approved custom domain).
 2. Configure **One-time PIN** login and an explicit **Allow → Emails** policy listing every authorized Song district `District Operator` (up to 50 free).
 3. Copy the Production **Application Audience (AUD) Tag** (distinct from Staging).
 
@@ -240,7 +241,7 @@ Confirm expected audit actions (`GATE0_PROBE`, `SYNC_START`, `SYNC_COMPLETE`, `P
 
 - [ ] **Release Artifact Verified:** Exact Git commit SHA recorded; `npm run check` passes cleanly on Node.js 26; offline Playwright Chromium QA passes across `1440px`, `768px`, and `375px`.
 - [ ] **Staging UAT Completed:** All checkboxes in Section 5 passed on `thaiphc-staging` with real Cloudflare Access Email OTP and real ThaiPHC read-only egress.
-- [ ] **Production Isolation Ready:** Dedicated `thaiphc-d1-portal-db` provisioned, unique Production `SYNC_SESSION_ENC_KEY` generated, Production Cloudflare Access Email OTP policy restricted to approved Song district `District Operator` emails, and `GATE0_PROBE_ENABLED=false` verified.
+- [ ] **Production Isolation Ready:** Dedicated `thaiphc-portal-db-prod` provisioned, unique Production `SYNC_SESSION_ENC_KEY` generated, Production Cloudflare Access Email OTP policy restricted to approved Song district `District Operator` emails, and `GATE0_PROBE_ENABLED=false` verified.
 - [ ] **Explicit Operator Go-Live Approval:** Responsible Song district officer explicitly approves Production deployment and initial `Manual Sync` backfill.
 
 ### Emergency Mitigation & Rollback Reference

@@ -1,9 +1,9 @@
 {
-  "name": "thaiphc-d1-portal",
-  "version": "0.1.0",
+  "name": "thaiphc-portal",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "ThaiPHC D1 Portal — Song District (54 / 5406) Volunteer Profile Data Quality Audit Web Application",
+  "description": "ThaiPHC Portal — Song District (54 / 5406) Volunteer Profile Data Quality Audit Web Application",
   "engines": {
     "node": ">=26 <27"
   },
@@ -19,9 +19,11 @@
     "test:worker": "vitest run --project worker",
     "test:web": "vitest run --project web",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm run test && npm run build",
-    "db:migrate:local": "wrangler d1 migrations apply thaiphc-d1-portal-db --local",
+    "db:migrate:local": "wrangler d1 migrations apply thaiphc-portal-db-prod --local",
     "db:migrate:staging": "wrangler d1 migrations apply thaiphc-d1-portal-db-staging --env staging --remote",
-    "deploy:staging": "npm run build && wrangler deploy --env staging"
+    "db:migrate:prod": "wrangler d1 migrations apply thaiphc-portal-db-prod --remote",
+    "deploy:staging": "npm run build && wrangler deploy --env staging",
+    "deploy:prod": "npm run build && wrangler deploy"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.2",

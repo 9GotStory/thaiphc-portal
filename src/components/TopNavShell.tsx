@@ -56,7 +56,7 @@ export function TopNavShell({ session, activeTab, onSelectTab }: TopNavShellProp
           </span>
           <div className="min-w-0">
             <span className="block truncate text-sm font-semibold tracking-tight text-foreground sm:text-base">
-              ThaiPHC D1 Portal
+              ThaiPHC Portal
             </span>
           </div>
           <span className="hidden items-center rounded-md border border-primary/25 bg-primary-soft px-2 py-0.5 font-mono text-xs font-medium text-primary-hover tabular-nums sm:inline-flex">

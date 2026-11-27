@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "thaiphc-d1-portal",
+  "name": "thaiphc",
   "main": "worker/index.ts",
   "compatibility_date": "2026-04-01",
   "assets": {
@@ -16,8 +16,8 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "thaiphc-d1-portal-db",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_name": "thaiphc-portal-db-prod",
+      "database_id": "ab4e0e5a-daaa-456b-8882-3f49df80ccb1",
       "migrations_dir": "migrations",
     },
   ],
