@@ -533,6 +533,9 @@ describe("Seam 1 — Dual-Mode Volunteer Export API (GET /api/export/volunteers)
       openCriticalCount: 2,
       openWarningCount: 0,
     });
+    expect(safeRow["missingFieldsSummaryTh"]).toEqual(
+      expect.stringMatching(/^1\. \[CRITICAL\] .*\n2\. \[CRITICAL\] /),
+    );
     expect(safeRow["missingFieldsSummaryTh"]).toEqual(expect.stringContaining("เบอร์โทรศัพท์"));
     expect(safeRow["missingFieldsSummaryTh"]).toEqual(expect.stringContaining("รหัสไปรษณีย์"));
     expect(safeRow["latestNote"]).toMatchObject({

@@ -121,7 +121,7 @@ const SAMPLE_SAFE_PAYLOAD: SafeHandoffExportResponse = {
         },
       ],
       missingFieldsSummaryTh:
-        "[CRITICAL] เบอร์โทรศัพท์ (รูปแบบเบอร์โทรศัพท์ไม่ถูกต้อง); [CRITICAL] รหัสไปรษณีย์ (ไม่ระบุข้อมูลหรือใช้ค่าแทน)",
+        "1. [CRITICAL] เบอร์โทรศัพท์ — รูปแบบเบอร์โทรศัพท์ไม่ถูกต้อง\n2. [CRITICAL] รหัสไปรษณีย์ — ไม่ระบุข้อมูลหรือใช้ค่าแทน",
       latestNote: {
         id: 101,
         followUpStatus: "NOTIFIED_FACILITY",
@@ -417,15 +417,16 @@ describe("Seam 2 — Real Client-Side .xlsx Workbook Generation & OOXML Verifica
       "'@SUM(1+1) แจ้ง รพ.สต. แล้ว",
     );
 
-    // Defect counts, Thai missing-fields summary, and latest note status
+    // Defect counts, multi-line Thai missing-fields summary (wrapped + top-aligned + expanded row height), and latest note status
     expect(row1.getCell(headers.get("จำนวน Critical")!).value).toBe(2);
     expect(row1.getCell(headers.get("จำนวน Warning")!).value).toBe(1);
-    expect(String(row1.getCell(headers.get("รายการฟิลด์ที่ขาด/ไม่ถูกต้อง")!).value)).toContain(
-      "เบอร์โทรศัพท์",
+    const missingCell = row1.getCell(headers.get("รายการฟิลด์ที่ขาด/ไม่ถูกต้อง")!);
+    expect(String(missingCell.value)).toBe(
+      "1. [CRITICAL] เบอร์โทรศัพท์ — รูปแบบเบอร์โทรศัพท์ไม่ถูกต้อง\n2. [CRITICAL] รหัสไปรษณีย์ — ไม่ระบุข้อมูลหรือใช้ค่าแทน",
     );
-    expect(String(row1.getCell(headers.get("รายการฟิลด์ที่ขาด/ไม่ถูกต้อง")!).value)).toContain(
-      "รหัสไปรษณีย์",
-    );
+    expect(missingCell.alignment?.wrapText).toBe(true);
+    expect(missingCell.alignment?.vertical).toBe("top");
+    expect(row1.height).toBeGreaterThanOrEqual(40);
     expect(row1.getCell(headers.get("สถานะติดตามล่าสุด")!).value).toBe("แจ้ง รพ.สต. แล้ว");
   });
 

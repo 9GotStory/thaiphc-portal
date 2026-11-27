@@ -392,7 +392,9 @@ export function formatMissingFieldsSummaryTh(
   if (defects.length === 0) {
     return "";
   }
-  return defects.map((d) => `[${d.severity}] ${d.labelTh} (${d.defectReasonTh})`).join("; ");
+  return defects
+    .map((d, index) => `${index + 1}. [${d.severity}] ${d.labelTh} — ${d.defectReasonTh}`)
+    .join("\n");
 }
 
 interface GeoAndHealthLookups {

@@ -33,6 +33,12 @@ export const FULL_AUDIT_MULTI_SHEET_NAMES = [
 ] as const;
 
 const FORMULA_INJECTION_RE = /^[\t\r\n ]*[=+\-@]/;
+const MISSING_FIELDS_COLUMN_WIDTH = 68;
+const TRACKING_NOTE_COLUMN_WIDTH_SAFE = 38;
+const TRACKING_NOTE_COLUMN_WIDTH_FULL = 36;
+const WRAPPED_LINE_HEIGHT_PT = 19;
+const WRAPPED_ROW_PADDING_PT = 6;
+const MIN_WRAPPED_ROW_HEIGHT_PT = 22;
 
 const ALLOWANCE_LABEL_MAP = new Map<string, string>(
   ALLOWANCE_STATUS_OPTIONS.map((opt) => [opt.code, opt.labelTh]),
@@ -59,6 +65,29 @@ export function neutralizeSpreadsheetFormula(value: string | null | undefined): 
   return value;
 }
 
+function estimateWrappedRowHeight(
+  text: string,
+  columnWidthChars: number | undefined,
+): number | undefined {
+  if (!text || !columnWidthChars) {
+    return undefined;
+  }
+  // Account for Thai glyph width & padding inside the column before calculating soft-wrap lines
+  const effectiveCharsPerLine = Math.max(20, Math.floor(columnWidthChars * 0.85));
+  const lines = text.split(/\r?\n/);
+  let visualLines = 0;
+  for (const line of lines) {
+    visualLines += Math.max(1, Math.ceil(line.length / effectiveCharsPerLine));
+  }
+  if (visualLines <= 1) {
+    return undefined;
+  }
+  return Math.max(
+    MIN_WRAPPED_ROW_HEIGHT_PT,
+    visualLines * WRAPPED_LINE_HEIGHT_PT + WRAPPED_ROW_PADDING_PT,
+  );
+}
+
 function headerRow(labels: readonly string[]): Row {
   return labels.map((label) => ({
     ...HEADER_STYLE,
@@ -67,11 +96,20 @@ function headerRow(labels: readonly string[]): Row {
   }));
 }
 
-function textCell(value: string | null | undefined, options?: { wrap?: boolean }): CellObject {
+function textCell(
+  value: string | null | undefined,
+  options?: { wrap?: boolean; columnWidth?: number },
+): CellObject {
+  const safeValue = neutralizeSpreadsheetFormula(value);
+  const height = options?.wrap
+    ? estimateWrappedRowHeight(safeValue, options.columnWidth)
+    : undefined;
   return {
-    value: neutralizeSpreadsheetFormula(value),
+    value: safeValue,
     type: String,
+    alignVertical: "top",
     ...(options?.wrap ? { wrap: true } : {}),
+    ...(height !== undefined ? { height } : {}),
   };
 }
 
@@ -85,6 +123,7 @@ function idTextCell(value: string | null | undefined): CellObject {
     value: neutralizeSpreadsheetFormula(value),
     type: String,
     format: "@",
+    alignVertical: "top",
   };
 }
 
@@ -95,6 +134,7 @@ function numberCell(value: number | null | undefined): Cell {
   return {
     value,
     type: Number,
+    alignVertical: "top",
   };
 }
 
@@ -204,9 +244,58 @@ function buildCoreProfileHeaders(includeFullPiiAndBank: boolean): readonly strin
 }
 
 const CORE_FULL_WIDTHS: readonly number[] = [
-  8, 18, 16, 18, 12, 18, 18, 24, 15, 22, 10, 14, 14, 11, 20, 20, 10, 20, 12, 12, 14, 14, 14, 18, 10,
-  14, 22, 12, 16, 10, 14, 10, 14, 14, 14, 26, 16, 22, 26, 18, 14, 14, 18, 18, 18, 12, 12, 12, 48,
-  20, 36, 22,
+  8,
+  18,
+  16,
+  18,
+  12,
+  18,
+  18,
+  24,
+  15,
+  22,
+  10,
+  14,
+  14,
+  11,
+  20,
+  20,
+  10,
+  20,
+  12,
+  12,
+  14,
+  14,
+  14,
+  18,
+  10,
+  14,
+  22,
+  12,
+  16,
+  10,
+  14,
+  10,
+  14,
+  14,
+  14,
+  26,
+  16,
+  22,
+  26,
+  18,
+  14,
+  14,
+  18,
+  18,
+  18,
+  12,
+  12,
+  12,
+  MISSING_FIELDS_COLUMN_WIDTH,
+  20,
+  TRACKING_NOTE_COLUMN_WIDTH_FULL,
+  22,
 ];
 
 function buildFamilyMemberHeaders(roleLabelTh: string): readonly string[] {
@@ -319,9 +408,12 @@ function buildFullCoreRows(items: readonly FullAuditExportRow[]): SheetData {
     textCell(row.severity),
     numberCell(row.openCriticalCount),
     numberCell(row.openWarningCount),
-    textCell(row.missingFieldsSummaryTh, { wrap: true }),
+    textCell(row.missingFieldsSummaryTh, { wrap: true, columnWidth: MISSING_FIELDS_COLUMN_WIDTH }),
     textCell(row.latestNote ? getTrackingFollowUpLabel(row.latestNote.followUpStatus) : ""),
-    textCell(row.latestNote?.noteText, { wrap: true }),
+    textCell(row.latestNote?.noteText, {
+      wrap: true,
+      columnWidth: TRACKING_NOTE_COLUMN_WIDTH_FULL,
+    }),
     textCell(row.detailSyncedAtUtc),
   ]);
 }
@@ -330,7 +422,26 @@ export async function buildSafeHandoffWorkbookBlob(
   payload: SafeHandoffExportResponse,
 ): Promise<Blob> {
   const headers = buildCoreProfileHeaders(false);
-  const widths = [8, 16, 26, 20, 12, 16, 10, 14, 22, 14, 28, 18, 12, 14, 14, 52, 20, 38];
+  const widths = [
+    8,
+    16,
+    26,
+    20,
+    12,
+    16,
+    10,
+    14,
+    22,
+    14,
+    28,
+    18,
+    12,
+    14,
+    14,
+    MISSING_FIELDS_COLUMN_WIDTH,
+    20,
+    TRACKING_NOTE_COLUMN_WIDTH_SAFE,
+  ];
 
   const rows: SheetData = payload.items.map((row, index) => [
     numberCell(index + 1),
@@ -348,9 +459,12 @@ export async function buildSafeHandoffWorkbookBlob(
     textCell(row.severity),
     numberCell(row.openCriticalCount),
     numberCell(row.openWarningCount),
-    textCell(row.missingFieldsSummaryTh, { wrap: true }),
+    textCell(row.missingFieldsSummaryTh, { wrap: true, columnWidth: MISSING_FIELDS_COLUMN_WIDTH }),
     textCell(row.latestNote ? getTrackingFollowUpLabel(row.latestNote.followUpStatus) : ""),
-    textCell(row.latestNote?.noteText, { wrap: true }),
+    textCell(row.latestNote?.noteText, {
+      wrap: true,
+      columnWidth: TRACKING_NOTE_COLUMN_WIDTH_SAFE,
+    }),
   ]);
 
   const sheet = makeSheet(SAFE_HANDOFF_SHEET_NAME, headers, widths, rows);
