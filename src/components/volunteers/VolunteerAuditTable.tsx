@@ -209,7 +209,7 @@ export function VolunteerAuditTable({
                           <span
                             key={defect.ruleCode}
                             title={`${defect.severity}: ${defect.labelTh}`}
-                            className={`inline-flex max-w-full items-center gap-1 whitespace-nowrap rounded border px-1.5 py-0.5 text-xs font-medium ${
+                            className={`relative inline-flex max-w-full items-center gap-1 whitespace-nowrap rounded border px-1.5 py-0.5 text-xs font-medium ${
                               defect.severity === "CRITICAL"
                                 ? "border-critical-border bg-critical-bg text-critical-fg"
                                 : "border-warning-border bg-warning-bg text-warning-fg"

@@ -1,0 +1,267 @@
+# Staging & Production Deployment Runbook — ThaiPHC D1 Portal
+
+**Scope:** Operational deployment, Cloudflare D1 migration, Worker Secrets, Cloudflare Access Email OTP configuration, and Staging UAT sign-off runbook for **`thaiphc-d1-portal`** — the Song district (`Geographic Scope (54 / 5406)`) six-section `Volunteer Profile` data quality audit portal hosted on **Cloudflare Workers (Static Assets) + Cloudflare D1** (`ADR-0001`, `ADR-0002`, `ADR-0003`).
+
+> **Non-Authorization Notice:** Passing offline tests, Playwright Browser QA, or Staging UAT does **not** authorize Production deployment or Production go-live. Do **not** provision Production secrets, apply Production D1 migrations, or deploy to Production until **Section 5 (Staging UAT Sign-Off)** and **Section 6 (Explicit Production Go-Live Approval Gate)** are independently completed and approved by the responsible Song district operator.
+
+---
+
+## 1. Architecture & Safety Invariants Enforced by Code
+
+Before provisioning any environment, note the non-negotiable runtime guardrails compiled into `thaiphc-d1-portal`:
+
+- **Project Isolation (`ADR-0001`):** `thaiphc-d1-portal/` is completely separate from `thaiphc-data-connector/` (GAS + Google Sheets). Deploying or migrating D1 never touches Google Sheets or Apps Script.
+- **Read-Only Upstream Boundary (`ADR-0002`):** The Worker only sends requests to `https://api-thaiphc.hss.moph.go.th` with `redirect: "manual"`, permitting exclusively `POST /api/v1/auth/login/json`, `POST /api/v1/auth/token/refresh`, and allowlisted read-only `GET` endpoints (`/api/v1/dashboard/assignments`, `/api/v1/osm/{id}`, and the 11 `Profile Lookup` endpoints).
+- **Fail-Closed Edge Auth (`ADR-0003`):** Every `/api/*` route verifies `Cf-Access-Jwt-Assertion` (RS256) against `CF_ACCESS_TEAM_DOMAIN` JWKS and `CF_ACCESS_AUD`. Missing configuration returns `403 ACCESS_AUTH_NOT_CONFIGURED`; missing JWT returns `401 MISSING_ACCESS_JWT`; invalid JWT returns `403 INVALID_ACCESS_JWT`. The local-dev identity bypass (`LOCAL_DEV_AUTH_ENABLED`) is hard-rejected (`403 LOCAL_DEV_AUTH_FORBIDDEN`) whenever `APP_ENV !== "local"`, Cloudflare Access config is present, or the request host is non-loopback.
+- **Production Gate 0 Lockout:** `POST /api/gate0/probe` is hard-disabled (`403 GATE0_PROBE_DISABLED`) and hidden from the UI whenever `APP_ENV=production` or `GATE0_PROBE_ENABLED !== "true"`.
+- **Encrypted Ephemeral Upstream Sessions:** ThaiPHC credentials stay strictly inside encrypted Cloudflare Worker Secrets. Mid-run upstream tokens stored in `sync_sessions` are AES-256-GCM encrypted using `SYNC_SESSION_ENC_KEY` and purged automatically when a run completes (`COMPLETED`), fails, or is superseded after stale-lock expiry.
+- **Zero Auto-Deletion:** Previously synchronized `Volunteer Profile` rows that disappear from ThaiPHC's active approved index are marked `Missing in Source` (`MISSING_IN_SOURCE`), preserving all six sections, defect history, and internal `Tracking Note` entries.
+
+---
+
+## 2. Environment Matrix (`wrangler.jsonc`)
+
+| Setting | Staging (`--env staging`) | Production (default env) |
+|---|---|---|
+| Worker Name | `thaiphc-staging` | `thaiphc-d1-portal` |
+| D1 Database Name | `thaiphc-d1-portal-db-staging` | `thaiphc-d1-portal-db` |
+| D1 Binding | `DB` | `DB` |
+| `APP_ENV` | `staging` | `production` |
+| `GATE0_PROBE_ENABLED` | `true` | `false` |
+| Static Assets Binding | `ASSETS` (`./dist`, SPA fallback, `/api/*` Worker-first) | `ASSETS` (`./dist`, SPA fallback, `/api/*` Worker-first) |
+| Local Dev Auth Vars | **MUST NOT BE SET** | **MUST NOT BE SET** |
+
+All commands below assume working directory `thaiphc-d1-portal/` on **Node.js 26** (`>=26 <27`) with clean local verification (`npm run check` passing).
+
+---
+
+## 3. Staging Deployment Procedure
+
+### 3.1 Authenticate Wrangler & Verify Clean Build
+
+```bash
+cd thaiphc-d1-portal
+npx wrangler login
+npm run check
+```
+
+Confirm `typecheck`, `lint`, `format:check`, Seam 1 Worker + D1 tests, Seam 2 React + `.xlsx` tests, and `vite build` all exit `0`.
+
+### 3.2 Provision Staging D1 Database & Apply SQL Migrations
+
+1. Create the isolated staging D1 database (skip if `thaiphc-d1-portal-db-staging` already exists):
+   ```bash
+   npx wrangler d1 create thaiphc-d1-portal-db-staging
+   ```
+2. Copy the returned `database_id` into `wrangler.jsonc` under `env.staging.d1_databases[0].database_id`.
+3. Apply all four SQL migrations (`0001_init_audit_logs.sql` through `0004_tracking_notes_and_audit_indexes.sql`) to remote staging D1:
+   ```bash
+   npm run db:migrate:staging
+   ```
+   *(Equivalent explicit command: `npx wrangler d1 migrations apply thaiphc-d1-portal-db-staging --env staging --remote`)*
+4. Verify all migrations are applied cleanly with zero pending files:
+   ```bash
+   npx wrangler d1 migrations list thaiphc-d1-portal-db-staging --env staging --remote
+   ```
+
+Expected migration files in order:
+- `0001_init_audit_logs.sql` — `audit_logs` table
+- `0002_sync_and_profiles.sql` — 11 `lookup_*` tables, `osm_profiles`, 7 child relational tables (`ON DELETE CASCADE`), `sync_runs`, `sync_queue`, `sync_sessions`
+- `0003_quality_defects.sql` — `quality_defects` table and composite quality indexes
+- `0004_tracking_notes_and_audit_indexes.sql` — `tracking_notes` table and audit/list query indexes
+
+### 3.3 Configure Cloudflare Access Email OTP Policy (Staging)
+
+Cloudflare Zero Trust Free Plan supports up to **50 users free** via Email One-Time PIN with **no Cloudflare account required** for Song district officers (`ADR-0003`).
+
+1. Open **Cloudflare Zero Trust Dashboard → Access → Applications → Add an application → Self-hosted**.
+2. Set **Application Name** to `ThaiPHC D1 Portal (Staging)` and **Application domain** to the staging Worker hostname (e.g., `thaiphc-staging.<your-subdomain>.workers.dev` or a dedicated staging custom domain).
+3. Set **Session Duration** to `8 hours` (or `12 hours` to cover a district workday without frequent OTP prompts).
+4. Under **Policies**, create an **Allow** policy named `Song District Operators (Staging)`:
+   - **Action:** `Allow`
+   - **Include → Emails:** explicitly list only authorized Song district (`54 / 5406`) `District Operator` email addresses. Never use public email domain wildcards or `Everyone`.
+5. Under **Login methods**, enable **One-time PIN** (and disable any unused identity providers).
+6. Save the application and record:
+   - **Team Domain:** `https://<your-team-name>.cloudflareaccess.com` (must start with `https://`)
+   - **Application Audience (AUD) Tag:** copy the hex/alphanumeric AUD string from the application overview page.
+
+### 3.4 Configure Encrypted Staging Worker Secrets
+
+Generate a dedicated 32-byte Base64 encryption key for staging `sync_sessions`:
+
+```bash
+openssl rand -base64 32
+# Alternative with Node.js 26:
+# node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
+```
+
+Upload all six encrypted secrets to the staging Worker (never commit secrets to Git, `.dev.vars`, or `wrangler.jsonc`):
+
+```bash
+npx wrangler secret put CF_ACCESS_TEAM_DOMAIN --env staging   # https://<your-team>.cloudflareaccess.com
+npx wrangler secret put CF_ACCESS_AUD --env staging           # Staging Application Audience (AUD) tag
+npx wrangler secret put THAIPHC_USERNAME --env staging        # Authorized ThaiPHC username
+npx wrangler secret put THAIPHC_PASSWORD --env staging        # Authorized ThaiPHC password
+npx wrangler secret put THAIPHC_CLIENT_ID --env staging       # Authorized ThaiPHC client_id
+npx wrangler secret put SYNC_SESSION_ENC_KEY --env staging    # 32-byte Base64 AES-256-GCM key
+```
+
+Verify the secret names (values are never printed):
+
+```bash
+npx wrangler secret list --env staging
+```
+
+Confirm all six keys are listed (`CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`, `THAIPHC_USERNAME`, `THAIPHC_PASSWORD`, `THAIPHC_CLIENT_ID`, `SYNC_SESSION_ENC_KEY`) and neither `LOCAL_DEV_AUTH_ENABLED` nor `LOCAL_DEV_OPERATOR_EMAIL` is present.
+
+### 3.5 Deploy Staging Worker + Static SPA
+
+```bash
+npm run deploy:staging
+```
+
+*(Runs `npm run build` followed by `wrangler deploy --env staging`.)*
+
+---
+
+## 4. Production Deployment Procedure (Hold Until Section 5 & Section 6 Sign-Off)
+
+> **STOP:** Execute this section **only after** Staging UAT (Section 5) passes completely and the responsible district lead grants explicit separate Production approval (Section 6).
+
+### 4.1 Provision Dedicated Production D1 Database
+
+1. Create a **separate** Production D1 database (never share the staging D1 database with Production):
+   ```bash
+   npx wrangler d1 create thaiphc-d1-portal-db
+   ```
+2. Update `wrangler.jsonc` top-level `d1_databases[0].database_id` from the placeholder `00000000-0000-0000-0000-000000000000` to the real Production `database_id`.
+3. Verify `wrangler.jsonc` top-level `vars` strictly keep:
+   - `"APP_ENV": "production"`
+   - `"GATE0_PROBE_ENABLED": "false"`
+4. Apply all four SQL migrations to remote Production D1 and confirm zero pending migrations:
+   ```bash
+   npx wrangler d1 migrations apply thaiphc-d1-portal-db --remote
+   npx wrangler d1 migrations list thaiphc-d1-portal-db --remote
+   ```
+
+### 4.2 Configure Dedicated Production Cloudflare Access Policy
+
+1. Create a **separate** Self-hosted Cloudflare Access application (`ThaiPHC D1 Portal — Song District 5406`) covering the Production hostname (`thaiphc-d1-portal.<your-subdomain>.workers.dev` or approved custom domain).
+2. Configure **One-time PIN** login and an explicit **Allow → Emails** policy listing every authorized Song district `District Operator` (up to 50 free).
+3. Copy the Production **Application Audience (AUD) Tag** (distinct from Staging).
+
+### 4.3 Configure Encrypted Production Worker Secrets
+
+Generate a **fresh, unique** 32-byte Base64 `SYNC_SESSION_ENC_KEY` for Production (do not reuse the Staging key), then upload all six secrets to the default (Production) Worker:
+
+```bash
+npx wrangler secret put CF_ACCESS_TEAM_DOMAIN   # https://<your-team>.cloudflareaccess.com
+npx wrangler secret put CF_ACCESS_AUD           # Production Application Audience (AUD) tag
+npx wrangler secret put THAIPHC_USERNAME
+npx wrangler secret put THAIPHC_PASSWORD
+npx wrangler secret put THAIPHC_CLIENT_ID
+npx wrangler secret put SYNC_SESSION_ENC_KEY    # Fresh 32-byte Base64 AES-256-GCM key
+npx wrangler secret list
+```
+
+### 4.4 Deploy Production Release
+
+From a clean Git checkout at the approved release commit SHA:
+
+```bash
+npm run check
+npx wrangler deploy
+```
+
+*(Note: `npm run check` runs `typecheck`, `lint`, `format:check`, all Vitest suites, and `npm run build`.)*
+
+### 4.5 Post-Deploy Production Smoke Verification
+
+1. **Fail-Closed Edge Auth Check (unauthenticated terminal):**
+   ```bash
+   curl -i https://<production-host>/api/me
+   ```
+   Must return `401 MISSING_ACCESS_JWT` or Cloudflare Access `302` login redirect (never `200`).
+2. **Production Badge & Gate 0 Hard-Block Check:**
+   - Sign in via Cloudflare Access Email OTP.
+   - Verify header displays `PRODUCTION` badge, `จ.แพร่ 54 / อ.สอง 5406`, and your authenticated `District Operator` email.
+   - Open **ซิงก์ข้อมูล ThaiPHC** and confirm the **Gate 0 Egress Probe** panel is **hidden** (and any direct `POST /api/gate0/probe` returns `403 GATE0_PROBE_DISABLED`).
+3. **Initial Production Backfill (`Manual Sync`):**
+   - Run `Incremental Sync` once to populate all 11 `Profile Lookup` catalogs and ~1,571 active approved Song district `Volunteer Profile` records in 20-volunteer chunks.
+   - Verify Quality Dashboard loads district KPIs, 8 subdistricts (`540601`–`540608`), health services, and zero leaked PII in browser storage (`localStorage`, `sessionStorage`, cookies).
+
+---
+
+## 5. Staging UAT Sign-Off Gates (Mandatory Before Production)
+
+Complete every check on the deployed **Staging** Worker (`thaiphc-staging`) and confirm zero blockers before requesting Production approval:
+
+### 5.1 Edge Authentication, Isolation & Gate 0
+- [ ] **Unauthenticated Fail-Closed Check:** `curl -i https://<staging-host>/api/me` returns `401 MISSING_ACCESS_JWT` or Cloudflare Access redirect; unauthorized email addresses are rejected by Cloudflare Access OTP.
+- [ ] **Authorized Email OTP Login:** At least two Song district `District Operator` emails sign in cleanly via Email One-Time PIN (without Cloudflare accounts) and see `STAGING`, `จ.แพร่ 54 / อ.สอง 5406`, and their email in the top navigation bar.
+- [ ] **Gate 0 Egress Probe (`GO_CANDIDATE`):** Running Gate 0 on Staging confirms `login`, `assignments`, and `singleProfile` return HTTP 200 with `outOfScopeCount === 0`, `withinGeographicScope5406 === true`, redirects disabled, and zero PII returned.
+
+### 5.2 Manual Sync, Resilience & D1 Schema Integrity
+- [ ] **Initial Backfill (`Incremental Sync`):** Completes all ~1,571 active approved Song district volunteers in 20-volunteer chunks, refreshes all 11 `Profile Lookup` tables, preserves leading zeros (`citizen_id`, `phone`, `postal_code`, `bank_account_number`, `village_no`, `village_code`, `osm_code`), and purges `sync_sessions` on completion.
+- [ ] **Subsequent `Incremental Sync`:** Skips unchanged volunteers quickly and records an accurate `Sync Run History` row.
+- [ ] **`Subdistrict Refresh` & `Full Refresh`:** `Subdistrict Refresh` reloads a single selected subdistrict (`540601`–`540608`); `Full Refresh` prompts confirmation before reloading the full district.
+- [ ] **Pause / Resume & Single Active Sync Lock:** Pausing mid-run preserves remaining `Sync Queue` items and resumes cleanly; a second operator attempting to start a concurrent run receives `409 SYNC_ALREADY_RUNNING` with active run metadata.
+- [ ] **Retry Failed & `Missing in Source`:** Any transient per-volunteer fetch failure isolates to the `Failed Queue Items Inspector` with working `Retry Failed`; disappeared volunteers remain preserved as `MISSING_IN_SOURCE` without auto-deletion.
+
+### 5.3 Quality Dashboard, 6-Section Drawer, PII Reveal & Tracking Notes
+- [ ] **Quality Dashboard Accuracy:** District KPIs (`ACTIVE`, `CLEAN`, `CRITICAL`, `WARNING`, `MISSING_IN_SOURCE`), Top Missing Fields chart, 8-subdistrict table, and health-service table (with unassigned volunteers pinned at top) render cleanly and drill down into filtered Volunteer Audit lists.
+- [ ] **Multi-Filter Audit List & Default Masking:** Combinable filters (subdistrict, village, health service, severity, `Quality Rule`, `MISSING_IN_SOURCE`, allowance status, `hasNote`, debounced search) and server-side pagination work cleanly; `citizen_id` renders masked (`1-5406-xxxxx-xx-x`) by default.
+- [ ] **6-Section Drawer & Audited PII Reveal:** All 6 ThaiPHC tabs display resolved Thai lookup labels and inline defect highlights; clicking **แสดงข้อมูลเต็ม** reveals unmasked `citizen_id`, `bank_account_number`, and spouse/children `citizen_id` for that single volunteer only, records `PII_REVEAL` in `audit_logs`, and automatically re-masks when the drawer closes.
+- [ ] **Internal `Tracking Note` Persistence:** Creating and editing a `Tracking Note` records `NOTE_UPSERT` in `audit_logs`, displays immediately in the table, survives subsequent `Manual Sync` runs, and never transmits data back to ThaiPHC.
+
+### 5.4 Dual-Mode Client-Side Excel Export & Security Hygiene
+- [ ] **`Safe Handoff Export` (for รพ.สต.):** Downloads `.xlsx` in browser containing masked `citizen_id`, Thai missing-fields summary, latest `Tracking Note`, plain-text (`@`) identifier columns, formula-injection neutralization, and **strictly zero** raw citizen IDs, bank account numbers, spouse, or children data; writes `EXPORT_SAFE` to `audit_logs`.
+- [ ] **`Full Audit Export` (for สสอ.):** Downloads `.xlsx` in both 8-sheet 6-section and 1-sheet audit layouts with leading zeros preserved as text (`@`) and formula neutralization; writes `EXPORT_FULL` to `audit_logs`.
+- [ ] **Browser & Storage Hygiene:** DevTools confirms zero entries in `localStorage`, `sessionStorage`, or portal-set cookies, zero console errors, and zero leaked ThaiPHC credentials, JWTs, or unmasked PII in logs or error banners.
+- [ ] **`thaiphc-data-connector` Untouched:** Confirm the existing GAS + Google Sheets connector remains completely unmodified and passing its own checks.
+
+### 5.5 D1 Audit Log & Quota Spot-Check (Staging)
+
+```bash
+npx wrangler d1 execute thaiphc-d1-portal-db-staging --env staging --remote \
+  --command "SELECT action_type, COUNT(*) AS total FROM audit_logs GROUP BY action_type ORDER BY action_type;"
+
+npx wrangler d1 execute thaiphc-d1-portal-db-staging --env staging --remote \
+  --command "SELECT COUNT(*) AS remaining_sessions FROM sync_sessions;"
+```
+
+Confirm expected audit actions (`GATE0_PROBE`, `SYNC_START`, `SYNC_COMPLETE`, `PII_REVEAL`, `NOTE_UPSERT`, `EXPORT_SAFE`, `EXPORT_FULL`) are recorded and `remaining_sessions` returns `0` once no runs remain `RUNNING` or `PAUSED`.
+
+---
+
+## 6. Explicit Production Go-Live Approval Gate & Incident Rollback
+
+> Leave every checkbox below **unchecked** until Staging UAT (Section 5) is completed and the district lead explicitly authorizes Production deployment.
+
+- [ ] **Release Artifact Verified:** Exact Git commit SHA recorded; `npm run check` passes cleanly on Node.js 26; offline Playwright Chromium QA passes across `1440px`, `768px`, and `375px`.
+- [ ] **Staging UAT Completed:** All checkboxes in Section 5 passed on `thaiphc-staging` with real Cloudflare Access Email OTP and real ThaiPHC read-only egress.
+- [ ] **Production Isolation Ready:** Dedicated `thaiphc-d1-portal-db` provisioned, unique Production `SYNC_SESSION_ENC_KEY` generated, Production Cloudflare Access Email OTP policy restricted to approved Song district `District Operator` emails, and `GATE0_PROBE_ENABLED=false` verified.
+- [ ] **Explicit Operator Go-Live Approval:** Responsible Song district officer explicitly approves Production deployment and initial `Manual Sync` backfill.
+
+### Emergency Mitigation & Rollback Reference
+
+*(Commands below target Production by default; append `--env staging` when mitigating Staging.)*
+
+- **Revoke Access Immediately:** Remove an operator's email from the Cloudflare Access **Allow** policy (takes effect immediately; revoke active sessions in Zero Trust → Logs/Users if needed).
+- **Rotate Compromised Secrets:** Re-run `npx wrangler secret put <SECRET_NAME>` (append `--env staging` for Staging). Rotate `SYNC_SESSION_ENC_KEY` only when no `Manual Sync` run is active; if a run is currently `RUNNING`, first pause it via the UI (`POST /api/sync/:runId/pause`) or wait for the 15-minute stale-lock expiry (`409 SYNC_ALREADY_RUNNING`) before starting a fresh `Incremental Sync`, because existing encrypted `sync_sessions` rows cannot be decrypted under the new key.
+- **Rollback Worker Code:** Use `npx wrangler deployments list` and `npx wrangler rollback <version-id>` (append `--env staging` for Staging) to revert the Worker/SPA bundle without dropping D1 tables or `tracking_notes`.
+
+### Blank Redacted Deployment & UAT Sign-Off Record
+
+*Never record raw ThaiPHC credentials, JWTs, `SYNC_SESSION_ENC_KEY`, `CF_ACCESS_AUD`, or unmasked volunteer PII in Git or chat.*
+
+```text
+Candidate Git SHA / Node.js 26 Version:          PENDING
+Offline Check & Playwright Chromium QA Status:   PENDING
+Staging Deployment Date (Asia/Bangkok):          PENDING
+Staging Gate 0 Egress Probe Status:              PENDING
+Staging Full Backfill & Resilience Verified:     PENDING
+Staging PII Mask/Reveal & Dual-Mode Export OK:   PENDING
+Production D1 & Access Email OTP Verified:       PENDING
+Separate Production Go-Live Approval Decision:   HOLD (Not Yet Approved)
+```
