@@ -1,0 +1,858 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import ExcelJS from "exceljs";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  SONG_SUBDISTRICTS,
+  UNASSIGNED_HEALTH_SERVICE_CODE,
+  UNASSIGNED_HEALTH_SERVICE_LABEL_TH,
+  type DashboardSummaryResponse,
+  type FullAuditExportResponse,
+  type SafeHandoffExportResponse,
+  type VolunteerExportFilters,
+  type VolunteerExportMode,
+  type VolunteerListResponse,
+} from "../../shared/contracts.ts";
+import { App } from "../../src/App.tsx";
+import { createMockPortalApi } from "../../src/api/mock-portal-api.ts";
+import type { PortalApiClient } from "../../src/api/portal-api-client.ts";
+import {
+  buildFullAuditWorkbookBlob,
+  buildSafeHandoffWorkbookBlob,
+  FULL_AUDIT_MULTI_SHEET_NAMES,
+  FULL_AUDIT_SINGLE_SHEET_NAME,
+  SAFE_HANDOFF_SHEET_NAME,
+} from "../../src/lib/excel-export.ts";
+
+const RAW_CITIZEN_ID = "0123456789012"; // leading zero citizen ID to prove text preservation
+const RAW_SPOUSE_CITIZEN_ID = "0987654321098";
+const RAW_CHILD_CITIZEN_ID = "0011223344556";
+const RAW_BANK_ACCOUNT = "0098765432";
+const RAW_PHONE = "0812345678";
+const RAW_POSTAL_CODE = "05412";
+
+async function parseWorkbookFromBlob(blob: Blob): Promise<ExcelJS.Workbook> {
+  const arrayBuffer = await blob.arrayBuffer();
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(arrayBuffer);
+  return workbook;
+}
+
+function getHeaderIndexMap(sheet: ExcelJS.Worksheet): Map<string, number> {
+  const map = new Map<string, number>();
+  const headerRow = sheet.getRow(1);
+  headerRow.eachCell((cell, colNumber) => {
+    map.set(String(cell.value ?? "").trim(), colNumber);
+  });
+  return map;
+}
+
+function collectAllWorkbookText(workbook: ExcelJS.Workbook): string {
+  const chunks: string[] = [];
+  workbook.eachSheet((sheet) => {
+    chunks.push(sheet.name);
+    sheet.eachRow((row) => {
+      row.eachCell((cell) => {
+        chunks.push(String(cell.value ?? ""));
+      });
+    });
+  });
+  return chunks.join("\n");
+}
+
+function assertNoFormulasInWorkbook(workbook: ExcelJS.Workbook): void {
+  workbook.eachSheet((sheet) => {
+    sheet.eachRow((row) => {
+      row.eachCell((cell) => {
+        expect(cell.type).not.toBe(ExcelJS.ValueType.Formula);
+      });
+    });
+  });
+}
+
+const SAMPLE_SAFE_PAYLOAD: SafeHandoffExportResponse = {
+  mode: "safe",
+  exportedAtUtc: "2026-11-27T08:00:00.000Z",
+  total: 2,
+  appliedFilters: {
+    subdistrictCode: "540601",
+    villageNo: null,
+    healthServiceCode: null,
+    severity: "CRITICAL",
+    ruleCode: null,
+    presenceStatus: "ACTIVE",
+    allowanceStatus: null,
+    hasNote: null,
+    hasSearchQuery: false,
+  },
+  items: [
+    {
+      osmId: "osm-01",
+      osmCode: "0054060101",
+      fullName: "=CMD|' /C calc'!A0", // formula injection attempt in name
+      citizenIdMasked: "1-5406-xxxxx-xx-x",
+      subdistrictCode: "540601",
+      subdistrictNameTh: "บ้านหนุน",
+      villageNo: "01",
+      villageCode: "540601001",
+      villageNameTh: "+บ้านหนุนเหนือ", // formula injection attempt with '+'
+      healthServiceCode: "0006419",
+      healthServiceNameTh: "-รพ.สต.บ้านหนุน", // formula injection attempt with '-'
+      isHealthServiceUnassigned: false,
+      presenceStatus: "ACTIVE",
+      severity: "CRITICAL",
+      openCriticalCount: 2,
+      openWarningCount: 1,
+      openDefects: [
+        {
+          ruleCode: "CRITICAL_PHONE",
+          severity: "CRITICAL",
+          labelTh: "เบอร์โทรศัพท์",
+          defectReason: "INVALID_PHONE_FORMAT",
+          defectReasonTh: "รูปแบบเบอร์โทรศัพท์ไม่ถูกต้อง",
+        },
+        {
+          ruleCode: "CRITICAL_POSTAL_CODE",
+          severity: "CRITICAL",
+          labelTh: "รหัสไปรษณีย์",
+          defectReason: "MISSING_OR_PLACEHOLDER",
+          defectReasonTh: "ไม่ระบุข้อมูลหรือใช้ค่าแทน",
+        },
+      ],
+      missingFieldsSummaryTh:
+        "[CRITICAL] เบอร์โทรศัพท์ (รูปแบบเบอร์โทรศัพท์ไม่ถูกต้อง); [CRITICAL] รหัสไปรษณีย์ (ไม่ระบุข้อมูลหรือใช้ค่าแทน)",
+      latestNote: {
+        id: 101,
+        followUpStatus: "NOTIFIED_FACILITY",
+        noteText: "@SUM(1+1) แจ้ง รพ.สต. แล้ว", // formula injection attempt with '@'
+        authorEmail: "officer.song@moph.go.th",
+        updatedAtUtc: "2026-11-26T08:00:00.000Z",
+      },
+    },
+    {
+      osmId: "osm-02",
+      osmCode: "0054060102",
+      fullName: "นางมาลี ศรีสุข",
+      citizenIdMasked: "3-5406-xxxxx-xx-x",
+      subdistrictCode: "540601",
+      subdistrictNameTh: "บ้านหนุน",
+      villageNo: "02",
+      villageCode: "540601002",
+      villageNameTh: "บ้านหนุนใต้",
+      healthServiceCode: "GA0006419",
+      healthServiceNameTh: "รพ.สต.บ้านหนุน",
+      isHealthServiceUnassigned: false,
+      presenceStatus: "ACTIVE",
+      severity: "CLEAN",
+      openCriticalCount: 0,
+      openWarningCount: 0,
+      openDefects: [],
+      missingFieldsSummaryTh: "",
+      latestNote: null,
+    },
+  ],
+};
+
+const SAMPLE_FULL_PAYLOAD: FullAuditExportResponse = {
+  mode: "full",
+  exportedAtUtc: "2026-11-27T08:30:00.000Z",
+  total: 1,
+  appliedFilters: {
+    subdistrictCode: "540601",
+    villageNo: null,
+    healthServiceCode: null,
+    severity: null,
+    ruleCode: null,
+    presenceStatus: null,
+    allowanceStatus: null,
+    hasNote: null,
+    hasSearchQuery: false,
+  },
+  items: [
+    {
+      osmId: "osm-full-01",
+      osmCode: "0054060101",
+      fullName: "นายสมชาย ใจดี",
+      citizenId: RAW_CITIZEN_ID,
+      prefixId: "01",
+      prefixNameTh: "นาย",
+      firstName: "สมชาย",
+      lastName: "ใจดี",
+      phone: RAW_PHONE,
+      email: "somchai@example.test",
+      gender: "male",
+      birthDate: "1985-04-12",
+      maritalStatus: "married",
+      numberOfChildren: 1,
+      occupationId: "occ-01",
+      occupationNameTh: "เกษตรกรรม",
+      educationId: "edu-02",
+      educationNameTh: "มัธยมศึกษาตอนปลาย",
+      bloodType: "O",
+      volunteerStatus: "already_volunteer",
+      isSmartphoneOwner: true,
+      osmYear: "2560",
+      osmRegisteredDate: "2017-01-15",
+      addressNumber: "-12/3", // leading '-' formula trigger
+      alley: "ซอย 1",
+      street: "ถนนสอง-แพร่",
+      villageNo: "01",
+      villageName: "บ้านหนุนเหนือ",
+      villageCode: "540601001",
+      villageNameTh: "บ้านหนุนเหนือ",
+      subdistrictCode: "540601",
+      subdistrictNameTh: "บ้านหนุน",
+      districtId: "5406",
+      districtNameTh: "สอง",
+      provinceId: "54",
+      provinceNameTh: "แพร่",
+      postalCode: RAW_POSTAL_CODE,
+      healthServiceCode: "0006419",
+      healthServiceNameTh: "รพ.สต.บ้านหนุน",
+      isHealthServiceUnassigned: false,
+      allowanceStatus: "1",
+      osmShowbbody: "1",
+      newRegistrationAllowanceStatus: "eligible",
+      bankId: "bank-baac",
+      bankNameTh: "ธ.ก.ส.",
+      bankAccountNumber: RAW_BANK_ACCOUNT,
+      isActive: true,
+      approvalStatus: "approved",
+      osmStatus: "",
+      approvalDate: "2024-01-10T00:00:00.000Z",
+      presenceStatus: "ACTIVE",
+      detailSyncedAtUtc: "2026-11-26T09:00:00.000Z",
+      severity: "CRITICAL",
+      openCriticalCount: 1,
+      openWarningCount: 0,
+      missingFieldsSummaryTh: "[CRITICAL] รหัสไปรษณีย์ (รหัสไปรษณีย์ไม่ถูกต้อง)",
+      latestNote: {
+        id: 201,
+        followUpStatus: "FACILITY_FIXING",
+        noteText: "=2+2 รพ.สต. กำลังแก้ไข",
+        authorEmail: "officer.song@moph.go.th",
+        updatedAtUtc: "2026-11-26T10:00:00.000Z",
+      },
+      spouse: {
+        citizenId: RAW_SPOUSE_CITIZEN_ID,
+        prefixId: "02",
+        prefixNameTh: "นาง",
+        firstName: '=HYPERLINK("http://evil","มาลี")',
+        lastName: "ใจดี",
+        phone: "0891110000",
+        gender: "female",
+        birthDate: "1987-06-20",
+        occupationId: "occ-02",
+        occupationNameTh: "ค้าขาย",
+        educationId: "edu-01",
+        educationNameTh: "ประถมศึกษา",
+        bloodType: "A",
+        isSameAddress: true,
+        addressNumber: "12/3",
+        alley: null,
+        street: null,
+        villageNo: "01",
+        villageName: "บ้านหนุนเหนือ",
+        villageNameTh: "บ้านหนุนเหนือ",
+        provinceId: "54",
+        provinceNameTh: "แพร่",
+        districtId: "5406",
+        districtNameTh: "สอง",
+        subdistrictId: "540601",
+        subdistrictNameTh: "บ้านหนุน",
+        postalCode: "05412",
+      },
+      children: [
+        {
+          orderOfChildren: 1,
+          citizenId: RAW_CHILD_CITIZEN_ID,
+          prefixId: "03",
+          prefixNameTh: "เด็กชาย",
+          firstName: "+ต้นกล้า",
+          lastName: "ใจดี",
+          phone: "0892220000",
+          gender: "male",
+          birthDate: "2010-05-01",
+          occupationId: "occ-03",
+          occupationNameTh: "นักเรียน/นักศึกษา",
+          educationId: "edu-01",
+          educationNameTh: "ประถมศึกษา",
+          bloodType: "O",
+          isSameAddress: true,
+          addressNumber: "12/3",
+          alley: null,
+          street: null,
+          villageNo: "01",
+          villageName: "บ้านหนุนเหนือ",
+          villageNameTh: "บ้านหนุนเหนือ",
+          provinceId: "54",
+          provinceNameTh: "แพร่",
+          districtId: "5406",
+          districtNameTh: "สอง",
+          subdistrictId: "540601",
+          subdistrictNameTh: "บ้านหนุน",
+          postalCode: "05412",
+        },
+      ],
+      officialPositions: [
+        {
+          id: 1,
+          positionId: "pos-01",
+          positionNameTh: "ประธาน อสม. หมู่บ้าน",
+          customTitle: null,
+          recordId: "op-rec-1",
+          legacyCode: "001",
+        },
+      ],
+      specialSkills: [
+        {
+          id: 2,
+          skillId: "sk-01",
+          skillNameTh: "ดูแลผู้สูงอายุ",
+          customSkill: "-เยี่ยมบ้านผู้ป่วยติดเตียง",
+        },
+      ],
+      clubPositions: [
+        {
+          id: 3,
+          clubPositionId: "club-01",
+          clubPositionNameTh: "กรรมการชมรม อสม. ตำบล",
+          appointedLevel: "subdistrict",
+          termStartYear: "2567",
+          termEndYear: "2571",
+          appointedDate: "2024-03-01",
+          imagePath: "/uploads/club-img.jpg",
+          certificatePath: "/uploads/club-cert.pdf",
+        },
+      ],
+      trainings: [
+        {
+          id: 4,
+          recordId: "trn-1",
+          courseId: "crs-01",
+          courseNameTh: "หลักสูตร อสม. มาตรฐาน (43 ชั่วโมง)",
+          legacyCode: "0043",
+          trainedYear: "2568",
+          topic: "@SUM(A1:A5) คัดกรอง NCDs",
+          channel: "onsite",
+          elearningCourseKey: null,
+        },
+      ],
+      elearningCourses: [
+        {
+          courseKey: "el-ncd-2568",
+          label: "หลักสูตร NCDs ออนไลน์",
+          note: "ผ่านเกณฑ์ 100%",
+          selectableUntil: "2026-12-31",
+          curriculumId: "cur-01",
+          completed: true,
+          completedAt: "2026-02-10T09:00:00.000Z",
+          completedLessons: 5,
+          totalLessons: 5,
+        },
+      ],
+      openDefects: [
+        {
+          ruleCode: "CRITICAL_POSTAL_CODE",
+          severity: "CRITICAL",
+          section: "tab1_address",
+          fieldName: "postal_code",
+          labelTh: "รหัสไปรษณีย์",
+          defectReason: "INVALID_POSTAL_CODE",
+          defectReasonTh: "รหัสไปรษณีย์ไม่ถูกต้อง (ต้องเป็นตัวเลข 5 หลัก)",
+          firstDetectedAtUtc: "2026-11-20T08:00:00.000Z",
+          lastDetectedAtUtc: "2026-11-26T09:00:00.000Z",
+        },
+      ],
+    },
+  ],
+};
+
+describe("Seam 2 — Real Client-Side .xlsx Workbook Generation & OOXML Verification", () => {
+  it("generates a real Safe Handoff Export .xlsx buffer with masked citizen_id, leading-zero text formatting, formula-injection neutralization, Thai defect summary, latest Tracking Note, and zero PII/bank/family leakage", async () => {
+    const blob = await buildSafeHandoffWorkbookBlob(SAMPLE_SAFE_PAYLOAD);
+    expect(blob.size).toBeGreaterThan(0);
+
+    const wb = await parseWorkbookFromBlob(blob);
+    expect(wb.worksheets.map((ws) => ws.name)).toEqual([SAFE_HANDOFF_SHEET_NAME]);
+    assertNoFormulasInWorkbook(wb);
+
+    // Zero raw PII, bank, spouse, or children headers/values anywhere in Safe Handoff Export
+    const allText = collectAllWorkbookText(wb);
+    expect(allText).not.toContain(RAW_CITIZEN_ID);
+    expect(allText).not.toContain(RAW_BANK_ACCOUNT);
+    expect(allText).not.toContain("เลขบัญชีธนาคาร");
+    expect(allText).not.toContain("คู่สมรส");
+    expect(allText).not.toContain("บุตร");
+
+    const sheet = wb.getWorksheet(SAFE_HANDOFF_SHEET_NAME)!;
+    const headers = getHeaderIndexMap(sheet);
+    const row1 = sheet.getRow(2);
+
+    // Plain-text (@) leading-zero preservation on identifier columns
+    const osmCodeCell = row1.getCell(headers.get("รหัส อสม.")!);
+    expect(osmCodeCell.value).toBe("0054060101");
+    expect(osmCodeCell.type).toBe(ExcelJS.ValueType.String);
+    expect(osmCodeCell.numFmt).toBe("@");
+
+    const villageNoCell = row1.getCell(headers.get("หมู่ที่")!);
+    expect(villageNoCell.value).toBe("01");
+    expect(villageNoCell.type).toBe(ExcelJS.ValueType.String);
+    expect(villageNoCell.numFmt).toBe("@");
+
+    const villageCodeCell = row1.getCell(headers.get("รหัสหมู่บ้าน")!);
+    expect(villageCodeCell.value).toBe("540601001");
+    expect(villageCodeCell.numFmt).toBe("@");
+
+    const maskedCitizenCell = row1.getCell(headers.get("เลขบัตรประชาชน (ปกปิด)")!);
+    expect(maskedCitizenCell.value).toBe("1-5406-xxxxx-xx-x");
+    expect(maskedCitizenCell.numFmt).toBe("@");
+
+    // Formula-injection neutralization on '=', '+', '-', '@'
+    expect(row1.getCell(headers.get("ชื่อ-นามสกุล")!).value).toBe("'=CMD|' /C calc'!A0");
+    expect(row1.getCell(headers.get("ชื่อหมู่บ้าน")!).value).toBe("'+บ้านหนุนเหนือ");
+    expect(row1.getCell(headers.get("หน่วยบริการ")!).value).toBe("'-รพ.สต.บ้านหนุน");
+    expect(row1.getCell(headers.get("บันทึกติดตามล่าสุด (สสอ.)")!).value).toBe(
+      "'@SUM(1+1) แจ้ง รพ.สต. แล้ว",
+    );
+
+    // Defect counts, Thai missing-fields summary, and latest note status
+    expect(row1.getCell(headers.get("จำนวน Critical")!).value).toBe(2);
+    expect(row1.getCell(headers.get("จำนวน Warning")!).value).toBe(1);
+    expect(String(row1.getCell(headers.get("รายการฟิลด์ที่ขาด/ไม่ถูกต้อง")!).value)).toContain(
+      "เบอร์โทรศัพท์",
+    );
+    expect(String(row1.getCell(headers.get("รายการฟิลด์ที่ขาด/ไม่ถูกต้อง")!).value)).toContain(
+      "รหัสไปรษณีย์",
+    );
+    expect(row1.getCell(headers.get("สถานะติดตามล่าสุด")!).value).toBe("แจ้ง รพ.สต. แล้ว");
+  });
+
+  it("generates real Full Audit Export .xlsx buffers in both filtered unmasked audit_sheet (1 sheet) and complete 6-section multi_sheet (8 sheets) layouts with leading-zero plain-text identifiers and formula neutralization across every sheet", async () => {
+    // 1. Single unmasked audit_sheet layout
+    const singleBlob = await buildFullAuditWorkbookBlob(SAMPLE_FULL_PAYLOAD, "audit_sheet");
+    const singleWb = await parseWorkbookFromBlob(singleBlob);
+    expect(singleWb.worksheets.map((ws) => ws.name)).toEqual([FULL_AUDIT_SINGLE_SHEET_NAME]);
+    assertNoFormulasInWorkbook(singleWb);
+
+    const auditSheet = singleWb.getWorksheet(FULL_AUDIT_SINGLE_SHEET_NAME)!;
+    const auditHeaders = getHeaderIndexMap(auditSheet);
+    const auditRow = auditSheet.getRow(2);
+
+    // Leading zeros preserved strictly as text (@) on all 7 required identifier columns
+    for (const [colName, expectedValue] of [
+      ["เลขบัตรประชาชน", RAW_CITIZEN_ID],
+      ["เบอร์โทรศัพท์", RAW_PHONE],
+      ["รหัสไปรษณีย์", RAW_POSTAL_CODE],
+      ["เลขบัญชีธนาคาร", RAW_BANK_ACCOUNT],
+      ["รหัส อสม.", "0054060101"],
+      ["หมู่ที่", "01"],
+      ["รหัสหมู่บ้าน", "540601001"],
+    ] as const) {
+      const cell = auditRow.getCell(auditHeaders.get(colName)!);
+      expect(cell.value).toBe(expectedValue);
+      expect(cell.type).toBe(ExcelJS.ValueType.String);
+      expect(cell.numFmt).toBe("@");
+    }
+    expect(auditRow.getCell(auditHeaders.get("บ้านเลขที่")!).value).toBe("'-12/3");
+    expect(auditRow.getCell(auditHeaders.get("บันทึกติดตามล่าสุด (สสอ.)")!).value).toBe(
+      "'=2+2 รพ.สต. กำลังแก้ไข",
+    );
+
+    // 2. Complete 6-section multi_sheet layout (8 sheets)
+    const multiBlob = await buildFullAuditWorkbookBlob(SAMPLE_FULL_PAYLOAD, "multi_sheet");
+    const multiWb = await parseWorkbookFromBlob(multiBlob);
+    expect(multiWb.worksheets.map((ws) => ws.name)).toEqual([...FULL_AUDIT_MULTI_SHEET_NAMES]);
+    assertNoFormulasInWorkbook(multiWb);
+
+    // Sheet 1: Core Profile (includes full Tab 6 allowance/system metadata)
+    const coreSheet = multiWb.getWorksheet(FULL_AUDIT_MULTI_SHEET_NAMES[0])!;
+    const coreHeaders = getHeaderIndexMap(coreSheet);
+    expect(coreSheet.getRow(2).getCell(coreHeaders.get("เลขบัตรประชาชน")!).value).toBe(
+      RAW_CITIZEN_ID,
+    );
+    expect(coreSheet.getRow(2).getCell(coreHeaders.get("เลขบัญชีธนาคาร")!).numFmt).toBe("@");
+    expect(coreSheet.getRow(2).getCell(coreHeaders.get("ธนาคาร")!).value).toBe("ธ.ก.ส.");
+    expect(coreSheet.getRow(2).getCell(coreHeaders.get("สถานะค่าป่วยการขึ้นทะเบียนใหม่")!).value).toBe(
+      "eligible",
+    );
+    expect(coreSheet.getRow(2).getCell(coreHeaders.get("วันที่อนุมัติ")!).value).toBe(
+      "2024-01-10T00:00:00.000Z",
+    );
+
+    // Sheet 2: Spouse (unmasked leading-zero citizen_id + neutralized formula in first_name)
+    const spouseSheet = multiWb.getWorksheet(FULL_AUDIT_MULTI_SHEET_NAMES[1])!;
+    const spouseHeaders = getHeaderIndexMap(spouseSheet);
+    const spouseCitizenCell = spouseSheet
+      .getRow(2)
+      .getCell(spouseHeaders.get("เลขบัตรประชาชนคู่สมรส")!);
+    expect(spouseCitizenCell.value).toBe(RAW_SPOUSE_CITIZEN_ID);
+    expect(spouseCitizenCell.numFmt).toBe("@");
+    expect(spouseSheet.getRow(2).getCell(spouseHeaders.get("ชื่อคู่สมรส")!).value).toBe(
+      '\'=HYPERLINK("http://evil","มาลี")',
+    );
+
+    // Sheet 3: Children (unmasked leading-zero citizen_id + neutralized '+')
+    const childSheet = multiWb.getWorksheet(FULL_AUDIT_MULTI_SHEET_NAMES[2])!;
+    const childHeaders = getHeaderIndexMap(childSheet);
+    const childCitizenCell = childSheet.getRow(2).getCell(childHeaders.get("เลขบัตรประชาชนบุตร")!);
+    expect(childCitizenCell.value).toBe(RAW_CHILD_CITIZEN_ID);
+    expect(childCitizenCell.numFmt).toBe("@");
+    expect(childSheet.getRow(2).getCell(childHeaders.get("ชื่อบุตร")!).value).toBe("'+ต้นกล้า");
+
+    // Sheet 4: Official Positions
+    const posSheet = multiWb.getWorksheet(FULL_AUDIT_MULTI_SHEET_NAMES[3])!;
+    expect(collectAllWorkbookText(multiWb)).toContain("ประธาน อสม. หมู่บ้าน");
+    expect(posSheet.rowCount).toBe(2);
+
+    // Sheet 5: Special Skills (neutralized '-')
+    const skillSheet = multiWb.getWorksheet(FULL_AUDIT_MULTI_SHEET_NAMES[4])!;
+    const skillHeaders = getHeaderIndexMap(skillSheet);
+    expect(skillSheet.getRow(2).getCell(skillHeaders.get("ความชำนาญเพิ่มเติม")!).value).toBe(
+      "'-เยี่ยมบ้านผู้ป่วยติดเตียง",
+    );
+
+    // Sheet 6: Club Positions (includes image_path & certificate_path)
+    const clubSheet = multiWb.getWorksheet(FULL_AUDIT_MULTI_SHEET_NAMES[5])!;
+    const clubHeaders = getHeaderIndexMap(clubSheet);
+    expect(clubSheet.rowCount).toBe(2);
+    expect(clubSheet.getRow(2).getCell(clubHeaders.get("ไฟล์รูปภาพ")!).value).toBe(
+      "/uploads/club-img.jpg",
+    );
+    expect(clubSheet.getRow(2).getCell(clubHeaders.get("ไฟล์เกียรติบัตร")!).value).toBe(
+      "/uploads/club-cert.pdf",
+    );
+
+    // Sheet 7: Trainings & e-Learning (1 training row + 1 e-learning row = 3 total rows with header)
+    const trainingSheet = multiWb.getWorksheet(FULL_AUDIT_MULTI_SHEET_NAMES[6])!;
+    const trainingHeaders = getHeaderIndexMap(trainingSheet);
+    expect(trainingSheet.rowCount).toBe(3);
+    expect(trainingSheet.getRow(2).getCell(trainingHeaders.get("ประเภท")!).value).toBe("TRAINING");
+    expect(trainingSheet.getRow(2).getCell(trainingHeaders.get("Record ID")!).value).toBe("trn-1");
+    expect(trainingSheet.getRow(2).getCell(trainingHeaders.get("หัวข้อ/หมายเหตุ")!).value).toBe(
+      "'@SUM(A1:A5) คัดกรอง NCDs",
+    );
+    expect(trainingSheet.getRow(3).getCell(trainingHeaders.get("ประเภท")!).value).toBe("ELEARNING");
+    expect(trainingSheet.getRow(3).getCell(trainingHeaders.get("หลักสูตร")!).value).toBe(
+      "หลักสูตร NCDs ออนไลน์",
+    );
+    expect(trainingSheet.getRow(3).getCell(trainingHeaders.get("เลือกได้ถึงวันที่")!).value).toBe(
+      "2026-12-31",
+    );
+
+    // Sheet 8: Open Defects
+    const defectSheet = multiWb.getWorksheet(FULL_AUDIT_MULTI_SHEET_NAMES[7])!;
+    const defectHeaders = getHeaderIndexMap(defectSheet);
+    expect(defectSheet.rowCount).toBe(2);
+    expect(defectSheet.getRow(2).getCell(defectHeaders.get("รหัสเกณฑ์")!).value).toBe(
+      "CRITICAL_POSTAL_CODE",
+    );
+  });
+});
+
+function renderApp(apiClient: PortalApiClient) {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+      },
+    },
+  });
+
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <App apiClient={apiClient} />
+    </QueryClientProvider>,
+  );
+}
+
+const DASHBOARD_FOR_EXPORT: DashboardSummaryResponse = {
+  hasData: true,
+  totalDistrictProfiles: 2,
+  filters: { subdistrictCode: null, healthServiceCode: null },
+  lastSync: {
+    runId: "sync_20261127_001",
+    syncMode: "INCREMENTAL",
+    status: "COMPLETED",
+    startedAtUtc: "2026-11-27T07:00:00.000Z",
+    finishedAtUtc: "2026-11-27T07:01:00.000Z",
+  },
+  kpis: {
+    activeTotal: 2,
+    cleanCount: 1,
+    cleanPercent: 50,
+    criticalCount: 1,
+    criticalPercent: 50,
+    warningOnlyCount: 0,
+    warningOnlyPercent: 0,
+    missingInSourceCount: 0,
+  },
+  topMissingFields: [],
+  subdistricts: SONG_SUBDISTRICTS.map((s) => ({
+    subdistrictCode: s.code,
+    subdistrictNameTh: s.nameTh,
+    activeTotal: s.code === "540601" ? 2 : 0,
+    cleanCount: s.code === "540601" ? 1 : 0,
+    cleanPercent: s.code === "540601" ? 50 : 0,
+    criticalCount: s.code === "540601" ? 1 : 0,
+    warningOnlyCount: 0,
+    missingInSourceCount: 0,
+  })),
+  healthServices: [
+    {
+      healthServiceCode: "GA0006419",
+      healthServiceNameTh: "รพ.สต.บ้านหนุน",
+      primarySubdistrictCode: "540601",
+      primarySubdistrictNameTh: "บ้านหนุน",
+      isUnassigned: false,
+      activeTotal: 2,
+      cleanCount: 1,
+      cleanPercent: 50,
+      criticalCount: 1,
+      warningOnlyCount: 0,
+      missingInSourceCount: 0,
+    },
+  ],
+  filterOptions: {
+    healthServices: [
+      {
+        code: "GA0006419",
+        nameTh: "รพ.สต.บ้านหนุน",
+        subdistrictCode: "540601",
+        isUnassigned: false,
+      },
+      {
+        code: UNASSIGNED_HEALTH_SERVICE_CODE,
+        nameTh: UNASSIGNED_HEALTH_SERVICE_LABEL_TH,
+        subdistrictCode: null,
+        isUnassigned: true,
+      },
+    ],
+  },
+};
+
+const LIST_FOR_EXPORT: VolunteerListResponse = {
+  items: [
+    {
+      osmId: "osm-01",
+      osmCode: "0054060101",
+      fullName: "นายสมชาย ใจดี",
+      citizenIdMasked: "1-5406-xxxxx-xx-x",
+      subdistrictCode: "540601",
+      subdistrictNameTh: "บ้านหนุน",
+      villageNo: "01",
+      villageCode: "540601001",
+      villageNameTh: "บ้านหนุนเหนือ",
+      healthServiceCode: "GA0006419",
+      healthServiceNameTh: "รพ.สต.บ้านหนุน",
+      isHealthServiceUnassigned: false,
+      presenceStatus: "ACTIVE",
+      allowanceStatus: "1",
+      severity: "CRITICAL",
+      openCriticalCount: 2,
+      openWarningCount: 0,
+      openDefects: [
+        { ruleCode: "CRITICAL_PHONE", severity: "CRITICAL", labelTh: "เบอร์โทรศัพท์" },
+        { ruleCode: "CRITICAL_POSTAL_CODE", severity: "CRITICAL", labelTh: "รหัสไปรษณีย์" },
+      ],
+      latestNote: null,
+      detailSyncedAtUtc: "2026-11-26T09:00:00.000Z",
+    },
+  ],
+  pagination: {
+    page: 1,
+    pageSize: 25,
+    total: 1,
+    totalPages: 1,
+    districtTotal: 2,
+  },
+  appliedFilters: {
+    subdistrictCode: "540601",
+    villageNo: null,
+    healthServiceCode: null,
+    severity: "CRITICAL",
+    ruleCode: null,
+    presenceStatus: "ACTIVE",
+    allowanceStatus: null,
+    hasNote: null,
+    hasSearchQuery: false,
+  },
+  filterOptions: {
+    villages: [
+      {
+        subdistrictCode: "540601",
+        villageNo: "1",
+        villageCode: "540601001",
+        villageNameTh: "บ้านหนุนเหนือ",
+      },
+    ],
+    healthServices: DASHBOARD_FOR_EXPORT.filterOptions.healthServices,
+  },
+};
+
+describe("Seam 2 — Dual-Mode Export Modal UI (Volunteer Audit Workspace & Quality Dashboard)", () => {
+  const originalFetch = globalThis.fetch;
+  const originalCreateObjectURL = URL.createObjectURL;
+  const originalRevokeObjectURL = URL.revokeObjectURL;
+
+  beforeEach(() => {
+    globalThis.fetch = vi.fn(() => {
+      throw new Error("Seam 2 tests must never invoke live network fetch()");
+    }) as unknown as typeof fetch;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    URL.createObjectURL = originalCreateObjectURL;
+    URL.revokeObjectURL = originalRevokeObjectURL;
+    vi.restoreAllMocks();
+  });
+
+  it("opens from Volunteer Audit Workspace with active filter scope, defaults to Safe Handoff Export, contrasts Full Audit Export with crimson Audit Log callout, generates real .xlsx Blobs, and restores focus on Escape", async () => {
+    const user = userEvent.setup();
+    const capturedBlobs: Blob[] = [];
+    URL.createObjectURL = vi.fn((obj: Blob | MediaSource) => {
+      if (obj instanceof Blob) {
+        capturedBlobs.push(obj);
+      }
+      return "blob:mock-xlsx-url";
+    });
+    URL.revokeObjectURL = vi.fn();
+
+    const exportCalls: Array<{ mode: VolunteerExportMode; filters?: VolunteerExportFilters }> = [];
+    const api = createMockPortalApi({
+      dashboardSummary: DASHBOARD_FOR_EXPORT,
+      volunteers: LIST_FOR_EXPORT,
+      exportVolunteers: (mode, filters) => {
+        exportCalls.push({ mode, filters });
+        return mode === "safe" ? SAMPLE_SAFE_PAYLOAD : SAMPLE_FULL_PAYLOAD;
+      },
+    });
+
+    renderApp(api);
+    await screen.findByText("officer.song@moph.go.th");
+
+    // Navigate to Volunteer Audit Workspace & apply subdistrict + severity filters
+    await user.click(screen.getByRole("button", { name: /ตรวจสอบรายชื่อ อสม\./ }));
+    await screen.findByRole("table", { name: /ตารางตรวจสอบรายชื่อ อสม\./ });
+    await user.selectOptions(screen.getByLabelText("ตำบล"), "540601");
+    await user.selectOptions(screen.getByLabelText("ระดับปัญหา"), "CRITICAL");
+
+    // Open Dual-Mode Export Modal
+    const exportTrigger = screen.getByRole("button", { name: /ส่งออก Excel \(1 รายการ\)/ });
+    await user.click(exportTrigger);
+
+    const dialog = await screen.findByRole("dialog", { name: /ส่งออกไฟล์ Excel/ });
+    // Shows active filter scope & row count
+    expect(dialog).toHaveTextContent("1 รายการ");
+    expect(dialog).toHaveTextContent("540601 บ้านหนุน");
+    expect(dialog).toHaveTextContent("CRITICAL");
+
+    // Defaults to Safe Handoff Export with explicit privacy boundary notice
+    const safeRadio = within(dialog).getByRole("radio", { name: /Safe Handoff Export/ });
+    const fullRadio = within(dialog).getByRole("radio", { name: /Full Audit Export/ });
+    expect(safeRadio).toBeChecked();
+    expect(fullRadio).not.toBeChecked();
+    expect(dialog).toHaveTextContent("ไม่รวมเลขบัตรเต็ม เลขบัญชีธนาคาร คู่สมรส และบุตร");
+
+    // Trigger Safe Handoff Export download -> generates real .xlsx Blob
+    await user.click(within(dialog).getByRole("button", { name: /ดาวน์โหลด Safe Handoff/ }));
+
+    await waitFor(() => {
+      expect(exportCalls).toHaveLength(1);
+    });
+    expect(exportCalls[0]).toMatchObject({
+      mode: "safe",
+      filters: {
+        subdistrictCode: "540601",
+        severity: "CRITICAL",
+      },
+    });
+    await waitFor(() => {
+      expect(capturedBlobs).toHaveLength(1);
+    });
+    const safeWb = await parseWorkbookFromBlob(capturedBlobs[0]!);
+    expect(safeWb.worksheets.map((ws) => ws.name)).toEqual([SAFE_HANDOFF_SHEET_NAME]);
+    expect(collectAllWorkbookText(safeWb)).not.toContain(RAW_CITIZEN_ID);
+
+    // Switch to Full Audit Export -> reveals crimson Audit Log sensitivity notice + layout choices
+    await user.click(fullRadio);
+    expect(fullRadio).toBeChecked();
+    expect(dialog).toHaveTextContent("Audit Log");
+    expect(dialog).toHaveTextContent("EXPORT_FULL");
+    expect(within(dialog).getByRole("radio", { name: /6 แท็บแบบหลายชีต/ })).toBeChecked();
+
+    // Trigger Full Audit Export (multi_sheet) -> generates real 8-sheet .xlsx Blob
+    await user.click(within(dialog).getByRole("button", { name: /ยืนยันดาวน์โหลด Full Audit/ }));
+    await waitFor(() => {
+      expect(exportCalls).toHaveLength(2);
+    });
+    expect(exportCalls[1]?.mode).toBe("full");
+    await waitFor(() => {
+      expect(capturedBlobs).toHaveLength(2);
+    });
+    const fullWb = await parseWorkbookFromBlob(capturedBlobs[1]!);
+    expect(fullWb.worksheets.map((ws) => ws.name)).toEqual([...FULL_AUDIT_MULTI_SHEET_NAMES]);
+
+    // Escape closes modal and restores focus to trigger button
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: /ส่งออกไฟล์ Excel/ })).not.toBeInTheDocument();
+    });
+    expect(document.activeElement).toBe(exportTrigger);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it("opens Dual-Mode Export Modal directly from Quality Dashboard scoped to the active Dashboard subdistrict/health-service filter", async () => {
+    const user = userEvent.setup();
+    const capturedBlobs: Blob[] = [];
+    URL.createObjectURL = vi.fn((obj: Blob | MediaSource) => {
+      if (obj instanceof Blob) {
+        capturedBlobs.push(obj);
+      }
+      return "blob:mock-dashboard-xlsx-url";
+    });
+    URL.revokeObjectURL = vi.fn();
+
+    const exportCalls: Array<{ mode: VolunteerExportMode; filters?: VolunteerExportFilters }> = [];
+    const api = createMockPortalApi({
+      dashboardSummary: DASHBOARD_FOR_EXPORT,
+      exportVolunteers: (mode, filters) => {
+        exportCalls.push({ mode, filters });
+        return mode === "safe" ? SAMPLE_SAFE_PAYLOAD : SAMPLE_FULL_PAYLOAD;
+      },
+    });
+
+    renderApp(api);
+    await screen.findByText("officer.song@moph.go.th");
+
+    // Apply subdistrict filter on Quality Dashboard
+    await user.selectOptions(await screen.findByLabelText(/กรองตามตำบล/), "540601");
+
+    // Click primary export CTA on Dashboard -> opens Dual-Mode Export Modal directly
+    const dashboardExportCta = screen.getByRole("button", {
+      name: /ส่งออก Excel \(รพ\.สต\. \/ สสอ\.\)/,
+    });
+    await user.click(dashboardExportCta);
+
+    const dialog = await screen.findByRole("dialog", { name: /ส่งออกไฟล์ Excel/ });
+    expect(dialog).toHaveTextContent("2 รายการ");
+    expect(dialog).toHaveTextContent("540601 บ้านหนุน");
+
+    await user.click(within(dialog).getByRole("button", { name: /ดาวน์โหลด Safe Handoff/ }));
+    await waitFor(() => {
+      expect(exportCalls).toHaveLength(1);
+    });
+    expect(exportCalls[0]).toEqual({
+      mode: "safe",
+      filters: {
+        subdistrictCode: "540601",
+        healthServiceCode: null,
+      },
+    });
+    await waitFor(() => {
+      expect(capturedBlobs).toHaveLength(1);
+    });
+  });
+});

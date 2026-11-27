@@ -11,11 +11,12 @@ import {
   UserMinus,
   Users,
 } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   SONG_SUBDISTRICTS,
   type QualityRuleCode,
   type VolunteerAuditDrilldownFilter,
+  type VolunteerExportFilters,
 } from "../../shared/contracts.ts";
 import type { PortalApiClient } from "../api/portal-api-client.ts";
 import { formatBangkokTimestamp, formatNumber, formatPercent } from "../lib/formatters.ts";
@@ -24,6 +25,8 @@ import {
   SubdistrictBreakdownTable,
   TopMissingFieldsChart,
 } from "./dashboard/DashboardTables.tsx";
+import { DualModeExportModal } from "./export/DualModeExportModal.tsx";
+import { describeExportFilterScope } from "./export/export-scope.ts";
 
 interface QualityDashboardProps {
   apiClient: PortalApiClient;
@@ -38,9 +41,23 @@ export function QualityDashboard({
 }: QualityDashboardProps) {
   const [subdistrictCode, setSubdistrictCode] = useState<string>("");
   const [healthServiceCode, setHealthServiceCode] = useState<string>("");
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [exportTriggerEl, setExportTriggerEl] = useState<HTMLElement | null>(null);
 
   const activeSubdistrict = subdistrictCode || null;
   const activeHealthService = healthServiceCode || null;
+
+  const handleCloseExportModal = useCallback(() => {
+    setExportModalOpen(false);
+  }, []);
+
+  const dashboardExportFilters = useMemo<VolunteerExportFilters>(
+    () => ({
+      subdistrictCode: activeSubdistrict,
+      healthServiceCode: activeHealthService,
+    }),
+    [activeSubdistrict, activeHealthService],
+  );
 
   const summaryQuery = useQuery({
     queryKey: ["dashboard-summary", activeSubdistrict, activeHealthService],
@@ -233,13 +250,14 @@ export function QualityDashboard({
 
             <button
               type="button"
-              onClick={() =>
-                onDrillDown(buildScopedFilter({ severity: "CRITICAL", presenceStatus: "ACTIVE" }))
-              }
+              onClick={(e) => {
+                setExportTriggerEl(e.currentTarget);
+                setExportModalOpen(true);
+              }}
               className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-sm font-medium text-primary-foreground transition-colors duration-150 hover:bg-primary-hover motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
               <FileSpreadsheet className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>ส่งออกรายงานแจ้งแก้ไข (รพ.สต.)</span>
+              <span>ส่งออก Excel (รพ.สต. / สสอ.)</span>
             </button>
           </div>
         </div>
@@ -412,6 +430,20 @@ export function QualityDashboard({
         healthServices={summary.healthServices}
         onSelectHealthService={handleSelectHealthServiceRow}
       />
+
+      {exportModalOpen ? (
+        <DualModeExportModal
+          apiClient={apiClient}
+          filters={dashboardExportFilters}
+          estimatedCount={kpis.activeTotal + kpis.missingInSourceCount}
+          isCountRefreshing={summaryQuery.isFetching}
+          scopeLabels={describeExportFilterScope(dashboardExportFilters, {
+            healthServices: summary.filterOptions.healthServices,
+          })}
+          returnFocusTo={exportTriggerEl}
+          onClose={handleCloseExportModal}
+        />
+      ) : null}
     </div>
   );
 }

@@ -13,7 +13,7 @@ import {
   UserMinus,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type {
   QualityRuleSection,
   VolunteerDetailDefectItem,
@@ -21,6 +21,7 @@ import type {
 } from "../../../shared/contracts.ts";
 import type { PortalApiClient } from "../../api/portal-api-client.ts";
 import { formatBangkokTimestamp } from "../../lib/formatters.ts";
+import { useDialogFocusTrap } from "../../lib/use-dialog-focus-trap.ts";
 import { DefectReasonList } from "./VolunteerDetailPrimitives.tsx";
 import {
   VOLUNTEER_DETAIL_TABS,
@@ -28,9 +29,6 @@ import {
   type VolunteerDetailTabId,
 } from "./VolunteerDetailSections.tsx";
 import { VolunteerTrackingNotesPanel } from "./VolunteerTrackingNotesPanel.tsx";
-
-const FOCUSABLE_SELECTOR =
-  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 const SECTION_TO_TAB: Readonly<Record<QualityRuleSection, VolunteerDetailTabId>> = {
   tab1_general: "general_family",
@@ -79,48 +77,12 @@ export function VolunteerDetailDrawer({
     },
   });
 
-  // Focus management: focus close button on mount, trap Tab, close on Escape, restore focus on unmount
-  useEffect(() => {
-    closeButtonRef.current?.focus();
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onClose();
-        return;
-      }
-
-      if (event.key === "Tab" && drawerRef.current) {
-        const focusables = Array.from(
-          drawerRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
-        );
-        if (focusables.length === 0) {
-          return;
-        }
-        const first = focusables[0]!;
-        const last = focusables[focusables.length - 1]!;
-        const active = document.activeElement as HTMLElement | null;
-
-        if (event.shiftKey) {
-          if (!active || active === first || !drawerRef.current.contains(active)) {
-            event.preventDefault();
-            last.focus();
-          }
-        } else if (!active || active === last || !drawerRef.current.contains(active)) {
-          event.preventDefault();
-          first.focus();
-        }
-      }
-    };
-
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      if (returnFocusTo && document.contains(returnFocusTo)) {
-        returnFocusTo.focus();
-      }
-    };
-  }, [onClose, returnFocusTo]);
+  useDialogFocusTrap({
+    containerRef: drawerRef,
+    initialFocusRef: closeButtonRef,
+    returnFocusTo,
+    onEscape: onClose,
+  });
 
   const detail = detailQuery.data ?? null;
 

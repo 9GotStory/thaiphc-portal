@@ -33,7 +33,7 @@ interface VolunteerFilterBarProps {
   onChangeSubdistrict: (code: string) => void;
   onChangeSearchText: (value: string) => void;
   onClearFilters: () => void;
-  onExportClick: () => void;
+  onExportClick: (triggerElement: HTMLElement | null) => void;
 }
 
 const SELECT_CLASS =
@@ -326,7 +326,7 @@ export function VolunteerFilterBar({
 
           <button
             type="button"
-            onClick={onExportClick}
+            onClick={(e) => onExportClick(e.currentTarget)}
             className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors duration-150 hover:bg-primary-hover motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           >
             <FileSpreadsheet className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />

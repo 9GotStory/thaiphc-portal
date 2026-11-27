@@ -964,3 +964,173 @@ export interface VolunteerPiiRevealResponse {
     citizenId: string | null;
   }>;
 }
+
+export type VolunteerExportMode = "safe" | "full";
+
+export type FullAuditExportLayout = "audit_sheet" | "multi_sheet";
+
+export type VolunteerExportFilters = Omit<VolunteerListFilters, "page" | "pageSize">;
+
+export type VolunteerExportAppliedFilters = VolunteerListResponse["appliedFilters"];
+
+export interface SafeHandoffExportDefect {
+  ruleCode: QualityRuleCode;
+  severity: QualitySeverity;
+  labelTh: string;
+  defectReason: string;
+  defectReasonTh: string;
+}
+
+export interface SafeHandoffExportRow {
+  osmId: string;
+  osmCode: string | null;
+  fullName: string;
+  citizenIdMasked: string | null;
+  subdistrictCode: string | null;
+  subdistrictNameTh: string | null;
+  villageNo: string | null;
+  villageCode: string | null;
+  villageNameTh: string | null;
+  healthServiceCode: string;
+  healthServiceNameTh: string;
+  isHealthServiceUnassigned: boolean;
+  presenceStatus: PresenceStatus;
+  severity: VolunteerSeverityFilter;
+  openCriticalCount: number;
+  openWarningCount: number;
+  openDefects: SafeHandoffExportDefect[];
+  missingFieldsSummaryTh: string;
+  latestNote: VolunteerLatestNotePreview | null;
+}
+
+export interface SafeHandoffExportResponse {
+  mode: "safe";
+  exportedAtUtc: string;
+  total: number;
+  appliedFilters: VolunteerExportAppliedFilters;
+  items: SafeHandoffExportRow[];
+}
+
+export interface FullAuditExportFamilyMember {
+  citizenId: string | null;
+  prefixId: string | null;
+  prefixNameTh: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  phone: string | null;
+  gender: string | null;
+  birthDate: string | null;
+  occupationId: string | null;
+  occupationNameTh: string | null;
+  educationId: string | null;
+  educationNameTh: string | null;
+  bloodType: string | null;
+  isSameAddress: boolean | null;
+  addressNumber: string | null;
+  alley: string | null;
+  street: string | null;
+  villageNo: string | null;
+  villageName: string | null;
+  villageNameTh: string | null;
+  provinceId: string | null;
+  provinceNameTh: string | null;
+  districtId: string | null;
+  districtNameTh: string | null;
+  subdistrictId: string | null;
+  subdistrictNameTh: string | null;
+  postalCode: string | null;
+}
+
+export interface FullAuditExportChild extends FullAuditExportFamilyMember {
+  orderOfChildren: number;
+}
+
+export interface FullAuditExportDefect {
+  ruleCode: QualityRuleCode;
+  severity: QualitySeverity;
+  section: QualityRuleSection;
+  fieldName: string;
+  labelTh: string;
+  defectReason: string;
+  defectReasonTh: string;
+  firstDetectedAtUtc: string;
+  lastDetectedAtUtc: string;
+}
+
+export interface FullAuditExportRow {
+  osmId: string;
+  osmCode: string | null;
+  fullName: string;
+  citizenId: string | null;
+  prefixId: string | null;
+  prefixNameTh: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  phone: string | null;
+  email: string | null;
+  gender: string | null;
+  birthDate: string | null;
+  maritalStatus: string | null;
+  numberOfChildren: number | null;
+  occupationId: string | null;
+  occupationNameTh: string | null;
+  educationId: string | null;
+  educationNameTh: string | null;
+  bloodType: string | null;
+  volunteerStatus: string | null;
+  isSmartphoneOwner: boolean | null;
+  osmYear: string | null;
+  osmRegisteredDate: string | null;
+  addressNumber: string | null;
+  alley: string | null;
+  street: string | null;
+  villageNo: string | null;
+  villageName: string | null;
+  villageCode: string | null;
+  villageNameTh: string | null;
+  subdistrictCode: string | null;
+  subdistrictNameTh: string | null;
+  districtId: string | null;
+  districtNameTh: string | null;
+  provinceId: string | null;
+  provinceNameTh: string | null;
+  postalCode: string | null;
+  healthServiceCode: string;
+  healthServiceNameTh: string;
+  isHealthServiceUnassigned: boolean;
+  allowanceStatus: AllowanceStatusCode;
+  osmShowbbody: string | null;
+  newRegistrationAllowanceStatus: string | null;
+  bankId: string | null;
+  bankNameTh: string | null;
+  bankAccountNumber: string | null;
+  isActive: boolean | null;
+  approvalStatus: string | null;
+  osmStatus: string | null;
+  approvalDate: string | null;
+  presenceStatus: PresenceStatus;
+  detailSyncedAtUtc: string | null;
+  severity: VolunteerSeverityFilter;
+  openCriticalCount: number;
+  openWarningCount: number;
+  missingFieldsSummaryTh: string;
+  latestNote: VolunteerLatestNotePreview | null;
+  spouse: FullAuditExportFamilyMember | null;
+  children: FullAuditExportChild[];
+  officialPositions: VolunteerOfficialPositionDetail[];
+  specialSkills: VolunteerSpecialSkillDetail[];
+  clubPositions: VolunteerClubPositionDetail[];
+  trainings: VolunteerTrainingDetail[];
+  elearningCourses: VolunteerElearningCourseDetail[];
+  openDefects: FullAuditExportDefect[];
+}
+
+export interface FullAuditExportResponse {
+  mode: "full";
+  exportedAtUtc: string;
+  total: number;
+  appliedFilters: VolunteerExportAppliedFilters;
+  items: FullAuditExportRow[];
+}
+
+export type VolunteerExportResponse = SafeHandoffExportResponse | FullAuditExportResponse;

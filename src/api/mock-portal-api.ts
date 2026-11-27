@@ -20,6 +20,9 @@ import {
   type TrackingNoteMutationResponse,
   type UpdateTrackingNoteRequest,
   type UpsertTrackingNoteRequest,
+  type VolunteerExportFilters,
+  type VolunteerExportMode,
+  type VolunteerExportResponse,
   type VolunteerListFilters,
   type VolunteerListResponse,
   type VolunteerPiiRevealResponse,
@@ -35,6 +38,10 @@ export interface MockPortalApiOptions {
   dashboardSummaryError?: PortalApiError;
   volunteers?: VolunteerListResponse | ((filters?: VolunteerListFilters) => VolunteerListResponse);
   volunteersError?: PortalApiError;
+  exportVolunteers?:
+    | VolunteerExportResponse
+    | ((mode: VolunteerExportMode, filters?: VolunteerExportFilters) => VolunteerExportResponse);
+  exportVolunteersError?: PortalApiError;
   volunteerDetails?:
     | Record<string, VolunteerProfileDetailResponse>
     | ((osmId: string) => VolunteerProfileDetailResponse);
@@ -234,6 +241,48 @@ export function createMockPortalApi(options?: MockPortalApiOptions): PortalApiCl
         return options.volunteers;
       }
       return EMPTY_MOCK_VOLUNTEER_LIST;
+    },
+    async exportVolunteers(
+      mode: VolunteerExportMode,
+      filters?: VolunteerExportFilters,
+    ): Promise<VolunteerExportResponse> {
+      if (options?.exportVolunteersError) {
+        throw options.exportVolunteersError;
+      }
+      if (typeof options?.exportVolunteers === "function") {
+        return options.exportVolunteers(mode, filters);
+      }
+      if (options?.exportVolunteers) {
+        return options.exportVolunteers;
+      }
+      const appliedFilters = {
+        subdistrictCode: filters?.subdistrictCode ?? null,
+        villageNo: filters?.villageNo ?? null,
+        healthServiceCode: filters?.healthServiceCode ?? null,
+        severity: filters?.severity ?? null,
+        ruleCode: filters?.ruleCode ?? null,
+        presenceStatus: filters?.presenceStatus ?? null,
+        allowanceStatus: filters?.allowanceStatus ?? null,
+        hasNote: filters?.hasNote ?? null,
+        hasSearchQuery: Boolean(filters?.q?.trim()),
+      };
+      const exportedAtUtc = new Date().toISOString();
+      if (mode === "safe") {
+        return {
+          mode: "safe",
+          exportedAtUtc,
+          total: 0,
+          appliedFilters,
+          items: [],
+        };
+      }
+      return {
+        mode: "full",
+        exportedAtUtc,
+        total: 0,
+        appliedFilters,
+        items: [],
+      };
     },
     async getVolunteerDetail(osmId: string): Promise<VolunteerProfileDetailResponse> {
       if (options?.volunteerDetailError) {

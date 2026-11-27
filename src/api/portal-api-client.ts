@@ -16,6 +16,9 @@ import type {
   TrackingNoteMutationResponse,
   UpdateTrackingNoteRequest,
   UpsertTrackingNoteRequest,
+  VolunteerExportFilters,
+  VolunteerExportMode,
+  VolunteerExportResponse,
   VolunteerListFilters,
   VolunteerListResponse,
   VolunteerPiiRevealResponse,
@@ -40,6 +43,10 @@ export interface PortalApiClient {
   getMe: () => Promise<OperatorSessionResponse>;
   getDashboardSummary: (filters?: DashboardSummaryFilters) => Promise<DashboardSummaryResponse>;
   getVolunteers: (filters?: VolunteerListFilters) => Promise<VolunteerListResponse>;
+  exportVolunteers: (
+    mode: VolunteerExportMode,
+    filters?: VolunteerExportFilters,
+  ) => Promise<VolunteerExportResponse>;
   getVolunteerDetail: (osmId: string) => Promise<VolunteerProfileDetailResponse>;
   revealVolunteerPii: (osmId: string) => Promise<VolunteerPiiRevealResponse>;
   createTrackingNote: (
@@ -99,6 +106,39 @@ async function requestJson<T>(input: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
+function appendVolunteerFilterParams(
+  params: URLSearchParams,
+  filters?: VolunteerExportFilters,
+): void {
+  if (filters?.subdistrictCode) {
+    params.set("subdistrict", filters.subdistrictCode);
+  }
+  if (filters?.villageNo) {
+    params.set("village", filters.villageNo);
+  }
+  if (filters?.healthServiceCode) {
+    params.set("healthService", filters.healthServiceCode);
+  }
+  if (filters?.severity) {
+    params.set("severity", filters.severity);
+  }
+  if (filters?.ruleCode) {
+    params.set("ruleCode", filters.ruleCode);
+  }
+  if (filters?.presenceStatus) {
+    params.set("presenceStatus", filters.presenceStatus);
+  }
+  if (filters?.allowanceStatus) {
+    params.set("allowanceStatus", filters.allowanceStatus);
+  }
+  if (filters?.hasNote !== null && filters?.hasNote !== undefined) {
+    params.set("hasNote", String(filters.hasNote));
+  }
+  if (filters?.q && filters.q.trim().length > 0) {
+    params.set("q", filters.q.trim());
+  }
+}
+
 export function createHttpPortalApiClient(): PortalApiClient {
   return {
     getMe: () => requestJson<OperatorSessionResponse>("/api/me"),
@@ -117,33 +157,7 @@ export function createHttpPortalApiClient(): PortalApiClient {
     },
     getVolunteers: (filters?: VolunteerListFilters) => {
       const params = new URLSearchParams();
-      if (filters?.subdistrictCode) {
-        params.set("subdistrict", filters.subdistrictCode);
-      }
-      if (filters?.villageNo) {
-        params.set("village", filters.villageNo);
-      }
-      if (filters?.healthServiceCode) {
-        params.set("healthService", filters.healthServiceCode);
-      }
-      if (filters?.severity) {
-        params.set("severity", filters.severity);
-      }
-      if (filters?.ruleCode) {
-        params.set("ruleCode", filters.ruleCode);
-      }
-      if (filters?.presenceStatus) {
-        params.set("presenceStatus", filters.presenceStatus);
-      }
-      if (filters?.allowanceStatus) {
-        params.set("allowanceStatus", filters.allowanceStatus);
-      }
-      if (filters?.hasNote !== null && filters?.hasNote !== undefined) {
-        params.set("hasNote", String(filters.hasNote));
-      }
-      if (filters?.q && filters.q.trim().length > 0) {
-        params.set("q", filters.q.trim());
-      }
+      appendVolunteerFilterParams(params, filters);
       if (filters?.page !== undefined) {
         params.set("page", String(filters.page));
       }
@@ -154,6 +168,12 @@ export function createHttpPortalApiClient(): PortalApiClient {
       return requestJson<VolunteerListResponse>(
         query.length > 0 ? `/api/volunteers?${query}` : "/api/volunteers",
       );
+    },
+    exportVolunteers: (mode: VolunteerExportMode, filters?: VolunteerExportFilters) => {
+      const params = new URLSearchParams();
+      params.set("mode", mode);
+      appendVolunteerFilterParams(params, filters);
+      return requestJson<VolunteerExportResponse>(`/api/export/volunteers?${params.toString()}`);
     },
     getVolunteerDetail: (osmId: string) =>
       requestJson<VolunteerProfileDetailResponse>(`/api/volunteers/${encodeURIComponent(osmId)}`),

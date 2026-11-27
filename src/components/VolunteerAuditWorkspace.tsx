@@ -1,12 +1,15 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Database, FilterX, Info, OctagonAlert, RefreshCw, ShieldCheck, X } from "lucide-react";
+import { Database, FilterX, OctagonAlert, RefreshCw, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type {
   VolunteerAuditListItem,
+  VolunteerExportFilters,
   VolunteerListFilters,
   VolunteerPageSize,
 } from "../../shared/contracts.ts";
 import type { PortalApiClient } from "../api/portal-api-client.ts";
+import { DualModeExportModal } from "./export/DualModeExportModal.tsx";
+import { describeExportFilterScope } from "./export/export-scope.ts";
 import { VolunteerAuditTable } from "./volunteers/VolunteerAuditTable.tsx";
 import { VolunteerDetailDrawer } from "./volunteers/VolunteerDetailDrawer.tsx";
 import { VolunteerFilterBar } from "./volunteers/VolunteerFilterBar.tsx";
@@ -45,7 +48,8 @@ export function VolunteerAuditWorkspace({
   onChangePageSize,
   onNavigateSync,
 }: VolunteerAuditWorkspaceProps) {
-  const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
+  const [exportTriggerEl, setExportTriggerEl] = useState<HTMLElement | null>(null);
+  const [exportModalOpen, setExportModalOpen] = useState(false);
   const [selectedVolunteer, setSelectedVolunteer] = useState<{
     osmId: string;
     fullName: string;
@@ -128,11 +132,33 @@ export function VolunteerAuditWorkspace({
     setSelectedVolunteer(null);
   }, []);
 
-  function handleExportClick() {
-    setNoticeMessage(
-      "หน้าต่างส่งออก Excel 2 โหมด (Safe Handoff Export / Full Audit Export) พร้อมใช้งานใน Ticket 07",
-    );
+  const handleCloseExportModal = useCallback(() => {
+    setExportModalOpen(false);
+  }, []);
+
+  function handleExportClick(triggerElement: HTMLElement | null) {
+    setExportTriggerEl(triggerElement);
+    setExportModalOpen(true);
   }
+
+  const liveSearchTrimmed = draft.searchText.trim();
+  const isExportCountRefreshing =
+    volunteersQuery.isFetching || liveSearchTrimmed !== debouncedSearch;
+
+  const exportFilters = useMemo<VolunteerExportFilters>(
+    () => ({
+      subdistrictCode: queryFilters.subdistrictCode,
+      villageNo: queryFilters.villageNo,
+      healthServiceCode: queryFilters.healthServiceCode,
+      severity: queryFilters.severity,
+      ruleCode: queryFilters.ruleCode,
+      presenceStatus: queryFilters.presenceStatus,
+      allowanceStatus: queryFilters.allowanceStatus,
+      hasNote: queryFilters.hasNote,
+      q: liveSearchTrimmed || null,
+    }),
+    [queryFilters, liveSearchTrimmed],
+  );
 
   const data = volunteersQuery.data;
   const total = data?.pagination.total ?? 0;
@@ -173,26 +199,6 @@ export function VolunteerAuditWorkspace({
         onClearFilters={onClearFilters}
         onExportClick={handleExportClick}
       />
-
-      {noticeMessage ? (
-        <div
-          role="status"
-          className="flex items-start justify-between gap-3 rounded-lg border border-info-border bg-info-bg px-4 py-3 text-xs text-info-fg"
-        >
-          <div className="flex items-start gap-2">
-            <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <p className="leading-relaxed">{noticeMessage}</p>
-          </div>
-          <button
-            type="button"
-            aria-label="ปิดการแจ้งเตือน"
-            onClick={() => setNoticeMessage(null)}
-            className="rounded p-0.5 text-info-fg transition-colors duration-150 hover:bg-card/60 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-          >
-            <X className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-        </div>
-      ) : null}
 
       {/* Main Content States */}
       {volunteersQuery.isPending ? (
@@ -288,6 +294,20 @@ export function VolunteerAuditWorkspace({
           apiClient={apiClient}
           returnFocusTo={selectedVolunteer.triggerElement}
           onClose={handleCloseDrawer}
+        />
+      ) : null}
+
+      {exportModalOpen ? (
+        <DualModeExportModal
+          apiClient={apiClient}
+          filters={exportFilters}
+          estimatedCount={total}
+          isCountRefreshing={isExportCountRefreshing}
+          scopeLabels={describeExportFilterScope(exportFilters, {
+            healthServices: data?.filterOptions.healthServices,
+          })}
+          returnFocusTo={exportTriggerEl}
+          onClose={handleCloseExportModal}
         />
       ) : null}
     </div>

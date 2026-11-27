@@ -14,6 +14,7 @@ import { runGate0EgressProbe } from "./gate0/probe.ts";
 import { createThaiPhcGate0Gateway } from "./gate0/thaiphc-gateway.ts";
 import { jsonApiError } from "./http/errors.ts";
 import { listVolunteerAuditRows, VolunteerQueryError } from "./volunteers/volunteer-list.ts";
+import { exportVolunteers } from "./volunteers/volunteer-export.ts";
 import { getVolunteerProfileDetail } from "./volunteers/volunteer-detail.ts";
 import { revealVolunteerPii } from "./volunteers/volunteer-reveal.ts";
 import { createTrackingNote, updateTrackingNote } from "./volunteers/tracking-notes.ts";
@@ -56,6 +57,20 @@ function mapVolunteerError(c: Context<AppBindings>, error: unknown): Response {
     return jsonApiError(c, error.status, error.code, error.message);
   }
   throw error;
+}
+
+function extractVolunteerFilterQueryParams(c: Context<AppBindings>) {
+  return {
+    subdistrict: c.req.query("subdistrict") ?? null,
+    village: c.req.query("village") ?? null,
+    healthService: c.req.query("healthService") ?? null,
+    severity: c.req.query("severity") ?? null,
+    ruleCode: c.req.query("ruleCode") ?? null,
+    presenceStatus: c.req.query("presenceStatus") ?? null,
+    allowanceStatus: c.req.query("allowanceStatus") ?? null,
+    hasNote: c.req.query("hasNote") ?? null,
+    q: c.req.query("q") ?? null,
+  };
 }
 
 async function parseNoteJsonBody(
@@ -116,18 +131,28 @@ export function createApp(deps?: AppDependencies): Hono<AppBindings> {
   app.get("/api/volunteers", async (c) => {
     try {
       const response = await listVolunteerAuditRows(c.env.DB, {
-        subdistrict: c.req.query("subdistrict") ?? null,
-        village: c.req.query("village") ?? null,
-        healthService: c.req.query("healthService") ?? null,
-        severity: c.req.query("severity") ?? null,
-        ruleCode: c.req.query("ruleCode") ?? null,
-        presenceStatus: c.req.query("presenceStatus") ?? null,
-        allowanceStatus: c.req.query("allowanceStatus") ?? null,
-        hasNote: c.req.query("hasNote") ?? null,
-        q: c.req.query("q") ?? null,
+        ...extractVolunteerFilterQueryParams(c),
         page: c.req.query("page") ?? null,
         pageSize: c.req.query("pageSize") ?? null,
       });
+      return c.json(response, 200);
+    } catch (error) {
+      return mapVolunteerError(c, error);
+    }
+  });
+
+  app.get("/api/export/volunteers", async (c) => {
+    const operator = c.get("operator");
+    try {
+      const response = await exportVolunteers(
+        c.env.DB,
+        {
+          mode: c.req.query("mode") ?? null,
+          ...extractVolunteerFilterQueryParams(c),
+        },
+        operator.email,
+        nowFn,
+      );
       return c.json(response, 200);
     } catch (error) {
       return mapVolunteerError(c, error);
