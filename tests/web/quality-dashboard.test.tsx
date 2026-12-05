@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -8,6 +8,7 @@ import {
   UNASSIGNED_HEALTH_SERVICE_LABEL_TH,
   type DashboardSummaryFilters,
   type DashboardSummaryResponse,
+  type SyncRunSummary,
 } from "../../shared/contracts.ts";
 import { App } from "../../src/App.tsx";
 import {
@@ -215,9 +216,10 @@ describe("Seam 2 — Quality Dashboard UI via PortalApiClient (MockPortalApi)", 
       await screen.findByRole("heading", { name: /ภาพรวมคุณภาพข้อมูล อสม\. — อ\.สอง \(5406\)/ }),
     ).toBeInTheDocument();
     const startSyncCta = screen.getByRole("button", {
-      name: /ไปหน้าซิงก์ข้อมูล \(เริ่มต้นดึง 1,571 รายการ\)/,
+      name: "ไปหน้า Manual Sync เพื่อเริ่มซิงก์",
     });
     expect(startSyncCta).toBeInTheDocument();
+    expect(screen.getByText("ยังไม่มีรอบซิงก์ที่จบ")).toBeInTheDocument();
 
     await user.click(startSyncCta);
     expect(screen.getByRole("link", { name: /ซิงก์ข้อมูล ThaiPHC/ })).toHaveAttribute(
@@ -226,6 +228,135 @@ describe("Seam 2 — Quality Dashboard UI via PortalApiClient (MockPortalApi)", 
     );
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
+
+  it.each([null, "RUNNING", "PAUSED", "FAILED", "COMPLETED"] as const)(
+    "shows no completed run when the API supplies %s without a qualifying finish time",
+    async (status) => {
+      const summary = buildPopulatedDashboardSummary();
+      renderApp(
+        createMockPortalApi({
+          dashboardSummary: {
+            ...summary,
+            lastSync: status && {
+              ...summary.lastSync!,
+              status,
+              finishedAtUtc: status === "FAILED" ? "2026-11-26T09:01:25.000Z" : null,
+            },
+          },
+        }),
+      );
+
+      expect(await screen.findByText("ยังไม่มีรอบซิงก์ที่จบ")).toBeInTheDocument();
+      expect(screen.queryByText(/26\/11\/2569 16:0[01]/)).not.toBeInTheDocument();
+    },
+  );
+
+  it("shows loading and a retryable error while the completed run is unknown", async () => {
+    const user = userEvent.setup();
+    const api = createMockPortalApi({ dashboardSummary: buildPopulatedDashboardSummary() });
+    let rejectSummary!: (reason: Error) => void;
+    vi.spyOn(api, "getDashboardSummary").mockReturnValueOnce(
+      new Promise((_, reject) => {
+        rejectSummary = reject;
+      }),
+    );
+    renderApp(api);
+
+    expect(await screen.findByText(/กำลังโหลดภาพรวมคุณภาพข้อมูล/)).toBeInTheDocument();
+    expect(screen.queryByText("ยังไม่มีรอบซิงก์ที่จบ")).not.toBeInTheDocument();
+    rejectSummary(new Error("Dashboard unavailable"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Dashboard unavailable");
+    expect(screen.queryByText("ยังไม่มีรอบซิงก์ที่จบ")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "ลองใหม่อีกครั้ง" }));
+    expect(await screen.findByRole("button", { name: /รอบซิงก์ที่จบล่าสุด/ })).toBeInTheDocument();
+  });
+
+  it.each(["available", "outside recent history", "history unavailable"])(
+    "opens the completed Subdistrict Refresh and its failures (%s)",
+    async (historyState) => {
+      const user = userEvent.setup();
+      const summary = buildPopulatedDashboardSummary();
+      const lastSync = { ...summary.lastSync!, syncMode: "SUBDISTRICT_REFRESH" as const };
+      const completed: SyncRunSummary = {
+        ...lastSync,
+        targetSubdistrictCode: "540601",
+        startedByEmail: "operator@example.test",
+        heartbeatAtUtc: "2026-11-26T09:01:25.000Z",
+        totalInSource: 2,
+        unchangedCount: 0,
+        totalQueued: 2,
+        processedCount: 2,
+        succeededCount: 1,
+        failedCount: 1,
+        missingInSourceCount: 0,
+        remainingPending: 0,
+        unexpectedFields: [],
+        errorSummary: null,
+      };
+      const newerFailed = {
+        ...completed,
+        runId: "newer-failed-run",
+        status: "FAILED" as const,
+        startedAtUtc: "2026-11-26T10:00:00.000Z",
+        finishedAtUtc: "2026-11-26T10:01:00.000Z",
+      };
+      const api = createMockPortalApi({
+        dashboardSummary: { ...summary, lastSync },
+        syncRuns: historyState === "available" ? [newerFailed, completed] : [newerFailed],
+        syncFailuresByRun: {
+          [lastSync.runId]: [
+            {
+              runId: lastSync.runId,
+              osmId: "synthetic-failed-profile",
+              volunteerName: null,
+              osmCode: null,
+              subdistrictCode: null,
+              attempts: 1,
+              lastErrorCode: "HTTP_502",
+              processedAtUtc: null,
+            },
+          ],
+        },
+      });
+      if (historyState === "history unavailable") {
+        vi.spyOn(api, "getSyncRuns").mockRejectedValue(new Error("History unavailable"));
+      }
+      const getFailures = vi.spyOn(api, "getSyncRunFailures");
+      renderApp(api);
+
+      const completedSync = await screen.findByRole("button", { name: /รอบซิงก์ที่จบล่าสุด/ });
+      expect(completedSync).toHaveTextContent("26/11/2569 16:01:25");
+      expect(completedSync).toHaveTextContent("SUBDISTRICT_REFRESH");
+      expect(screen.getByText(/รอบที่จบอาจมีรายการล้มเหลวหรือซิงก์เฉพาะตำบล/)).toBeInTheDocument();
+      await user.click(completedSync);
+
+      expect(window.location.pathname + window.location.search).toBe("/sync");
+      if (historyState === "available") {
+        const run = await screen.findByRole("button", { name: new RegExp(lastSync.runId) });
+        expect(run).toHaveAttribute("aria-expanded", "true");
+        expect(screen.getByText(/ตำบลเป้าหมาย/)).toHaveTextContent("บ้านหนุน");
+      } else {
+        expect(await screen.findByText(/รายละเอียดขอบเขตของรอบนี้/)).toBeInTheDocument();
+        if (historyState === "history unavailable") {
+          expect(screen.getByRole("alert")).toHaveTextContent("History unavailable");
+        }
+      }
+      const failures = await screen.findByRole("region", { name: /รายการที่ดึงข้อมูลล้มเหลว/ });
+      expect(await within(failures).findByText("HTTP_502")).toBeInTheDocument();
+      expect(getFailures).toHaveBeenCalledExactlyOnceWith(lastSync.runId);
+
+      if (historyState === "available") {
+        window.history.back();
+        await screen.findByRole("button", { name: /รอบซิงก์ที่จบล่าสุด/ });
+        window.history.forward();
+        await waitFor(() => expect(window.location.pathname).toBe("/sync"));
+        expect(
+          await screen.findByRole("button", { name: new RegExp(lastSync.runId) }),
+        ).toHaveAttribute("aria-expanded", "true");
+        expect(await screen.findByText("HTTP_502")).toBeInTheDocument();
+      }
+    },
+  );
 
   it("renders all 5 KPI cards, descending Top Missing Fields bars with direct count/% labels, 8-subdistrict table, pinned Unassigned health-service row, and filter re-querying", async () => {
     const user = userEvent.setup();

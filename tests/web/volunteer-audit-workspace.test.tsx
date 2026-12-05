@@ -508,7 +508,7 @@ describe("Seam 2 — Volunteer Audit Workspace, Multi-Filter Search & Dashboard 
     expect(nextButton).toBeDisabled();
   });
 
-  it("waits for the confirmed Critical scope and opens the matching first page", async () => {
+  it("waits for the confirmed Dashboard scope and opens the matching first page from Critical", async () => {
     const user = userEvent.setup();
     let resolveScopedSummary!: (summary: DashboardSummaryResponse) => void;
     const scopedSummary = new Promise<DashboardSummaryResponse>((resolve) => {
@@ -536,6 +536,11 @@ describe("Seam 2 — Volunteer Audit Workspace, Multi-Filter Search & Dashboard 
     await user.selectOptions(screen.getByLabelText("กรองตามหน่วยบริการ"), "UNASSIGNED");
     const updating = await screen.findByRole("button", { name: /มีข้อบกพร่องสำคัญ/ });
     expect(updating).toBeDisabled();
+    expect(screen.getByRole("button", { name: /มีข้อสังเกตข้ามแท็บ/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /MISSING_IN_SOURCE/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /รหัสไปรษณีย์/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^540601.*บ้านหนุน/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /ดูรายชื่อ.*ยังไม่ระบุหน่วยบริการ/ })).toBeDisabled();
     expect(listRequests).not.toHaveBeenCalled();
 
     resolveScopedSummary({
@@ -546,6 +551,7 @@ describe("Seam 2 — Volunteer Audit Workspace, Multi-Filter Search & Dashboard 
       name: /มีข้อบกพร่องสำคัญ.*1 คน.*บ้านหนุน.*ยังไม่ระบุหน่วยบริการ/,
     });
     expect(critical).toBeEnabled();
+    expect(screen.getByRole("button", { name: /540602.*บ้านกลาง/ })).toBeDisabled();
     await user.click(critical);
 
     expect(await screen.findByText("นางมาลี ศรีสุข")).toBeInTheDocument();
@@ -561,6 +567,28 @@ describe("Seam 2 — Volunteer Audit Workspace, Multi-Filter Search & Dashboard 
     );
     expect(window.location.pathname).toBe("/volunteers");
     expect(window.location.search).toBe("");
+
+    const scopedDrilldowns = [
+      { name: /มีข้อสังเกตข้ามแท็บ/, severity: "WARNING", presenceStatus: "ACTIVE" },
+      { name: /MISSING_IN_SOURCE/, severity: null, presenceStatus: "MISSING_IN_SOURCE" },
+      { name: /รหัสไปรษณีย์/, ruleCode: "CRITICAL_POSTAL_CODE", presenceStatus: "ACTIVE" },
+      { name: /^540601.*บ้านหนุน/, severity: null, presenceStatus: "ACTIVE" },
+      { name: /ดูรายชื่อ.*ยังไม่ระบุหน่วยบริการ/, severity: null, presenceStatus: "ACTIVE" },
+    ];
+    for (const { name, ...expected } of scopedDrilldowns) {
+      await user.click(screen.getByRole("link", { name: /แดชบอร์ดคุณภาพข้อมูล/ }));
+      await user.click(await screen.findByRole("button", { name }));
+      await waitFor(() =>
+        expect(listRequests).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            page: 1,
+            subdistrictCode: "540601",
+            healthServiceCode: "UNASSIGNED",
+            ...expected,
+          }),
+        ),
+      );
+    }
   });
 
   it("transfers exact filters from Dashboard KPI cards, Top Missing Field bars, subdistrict rows, and health-service rows directly into the Volunteer Audit Workspace", async () => {
@@ -636,7 +664,7 @@ describe("Seam 2 — Volunteer Audit Workspace, Multi-Filter Search & Dashboard 
 
     // 6. Return to Dashboard & click ACTIVE, CLEAN (0 ACTIVE rows — excludes MISSING_IN_SOURCE), and WARNING KPI cards
     await user.click(screen.getByRole("link", { name: /แดชบอร์ดคุณภาพข้อมูล/ }));
-    await user.click(await screen.findByRole("button", { name: /อสม\. ปกติทั้งหมด/ }));
+    await user.click(await screen.findByRole("button", { name: /อสม\. ในรายชื่อปกติทั้งหมด/ }));
     expect(await screen.findByRole("button", { name: /เฉพาะ ACTIVE/ })).toHaveAttribute(
       "aria-pressed",
       "true",

@@ -4,7 +4,6 @@ import {
   ArrowRight,
   CheckCircle2,
   Clock,
-  Database,
   FileSpreadsheet,
   FilterX,
   OctagonAlert,
@@ -15,6 +14,7 @@ import {
 import { useCallback, useState } from "react";
 import {
   SONG_SUBDISTRICTS,
+  type DashboardLastSyncInfo,
   type DashboardSummaryResponse,
   type QualityRuleCode,
   type VolunteerAuditDrilldownFilter,
@@ -33,8 +33,57 @@ interface QualityDashboardProps {
   apiClient: PortalApiClient;
   filters: DashboardSummaryResponse["filters"];
   onChangeFilters: (filters: DashboardSummaryResponse["filters"]) => void;
-  onNavigateSync: () => void;
+  onNavigateSync: (run?: DashboardLastSyncInfo) => void;
   onDrillDown: (filter: VolunteerAuditDrilldownFilter) => void;
+}
+
+function LatestCompletedSync({
+  lastSync,
+  onNavigateSync,
+  showStartSyncAction = false,
+}: {
+  lastSync: DashboardLastSyncInfo | null;
+  onNavigateSync: QualityDashboardProps["onNavigateSync"];
+  showStartSyncAction?: boolean;
+}) {
+  const finishedAt = lastSync?.status === "COMPLETED" ? lastSync.finishedAtUtc : null;
+
+  return (
+    <div className="space-y-2">
+      {finishedAt && lastSync ? (
+        <>
+          <button
+            type="button"
+            onClick={() => onNavigateSync(lastSync)}
+            className="flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1 rounded-lg px-2 text-left text-sm font-semibold text-primary-hover hover:bg-primary-soft focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none"
+          >
+            <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>รอบซิงก์ที่จบล่าสุด</span>
+            <time dateTime={finishedAt} className="font-mono tabular-nums">
+              {formatBangkokTimestamp(finishedAt, { includeSeconds: true })}
+            </time>
+            <span>{lastSync.syncMode}</span>
+            <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+          </button>
+          <p className="px-2 text-sm text-muted-foreground">
+            รอบที่จบอาจมีรายการล้มเหลวหรือซิงก์เฉพาะตำบล
+          </p>
+        </>
+      ) : (
+        <p className="text-sm text-muted-foreground">ยังไม่มีรอบซิงก์ที่จบ</p>
+      )}
+      {showStartSyncAction || !finishedAt ? (
+        <button
+          type="button"
+          onClick={() => onNavigateSync()}
+          className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none"
+        >
+          {showStartSyncAction ? "ไปหน้า Manual Sync เพื่อเริ่มซิงก์" : "ไปหน้า Manual Sync"}
+          <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+        </button>
+      ) : null}
+    </div>
+  );
 }
 
 export function QualityDashboard({
@@ -66,7 +115,7 @@ export function QualityDashboard({
   if (summaryQuery.isPending) {
     return (
       <section className="rounded-xl border border-border bg-card p-6 shadow-[var(--shadow-card)]">
-        <div className="flex items-center gap-2.5 text-sm text-muted-foreground">
+        <div role="status" className="flex items-center gap-2.5 text-sm text-muted-foreground">
           <RefreshCw
             className="h-4 w-4 animate-spin text-primary motion-reduce:animate-none"
             aria-hidden="true"
@@ -81,7 +130,7 @@ export function QualityDashboard({
     return (
       <section className="rounded-xl border border-critical-border bg-critical-bg p-6 shadow-[var(--shadow-card)]">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex items-start gap-2.5 text-critical-fg">
+          <div role="alert" className="flex items-start gap-2.5 text-critical-fg">
             <OctagonAlert className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
             <div>
               <h1 className="text-base font-semibold">ไม่สามารถโหลดข้อมูลแดชบอร์ดคุณภาพได้</h1>
@@ -108,40 +157,27 @@ export function QualityDashboard({
     return (
       <section className="rounded-xl border border-border bg-card p-6 shadow-[var(--shadow-card)] sm:p-8">
         <div className="max-w-2xl space-y-3">
-          <span className="inline-flex items-center gap-1.5 rounded-md border border-info-border bg-info-bg px-2.5 py-0.5 font-mono text-xs font-medium text-info-fg">
-            <Database className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            INITIAL BACKFILL REQUIRED
-          </span>
           <h1 className="text-xl font-semibold tracking-tight text-foreground">
             ภาพรวมคุณภาพข้อมูล อสม. — อ.สอง (5406)
           </h1>
           <p className="text-sm leading-relaxed text-muted-foreground">
-            ยังไม่มีระเบียนข้อมูล อสม. (Volunteer Profile) ในฐานข้อมูล D1 — กรุณาเริ่มการซิงก์ข้อมูลจากระบบ ThaiPHC
-            เพื่อดึงข้อมูลทั้ง 6 แท็บและประเมินเกณฑ์คุณภาพข้อมูล (Quality Rule) โดยอัตโนมัติ
+            ยังไม่มีระเบียน อสม. ในพอร์ทัล เริ่มซิงก์เพื่อดึง Volunteer Profile จาก ThaiPHC และประเมินคุณภาพข้อมูล
           </p>
-          <div className="pt-2">
-            <button
-              type="button"
-              onClick={onNavigateSync}
-              className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors duration-150 hover:bg-primary-hover motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-            >
-              <RefreshCw className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>ไปหน้าซิงก์ข้อมูล (เริ่มต้นดึง 1,571 รายการ)</span>
-            </button>
-          </div>
+          <LatestCompletedSync
+            lastSync={summary.lastSync}
+            onNavigateSync={onNavigateSync}
+            showStartSyncAction
+          />
         </div>
       </section>
     );
   }
 
   const { kpis, filters: confirmedFilters } = summary;
+  const isScopeUpdating = summaryQuery.isPlaceholderData;
   const criticalScope = describeExportFilterScope(confirmedFilters, {
     healthServices: summary.filterOptions.healthServices,
   });
-  const lastSyncTimestamp = formatBangkokTimestamp(
-    summary.lastSync?.finishedAtUtc ?? summary.lastSync?.startedAtUtc,
-    { fallback: "ยังไม่มีประวัติซิงก์" },
-  );
 
   function buildScopedFilter(extra: VolunteerAuditDrilldownFilter): VolunteerAuditDrilldownFilter {
     return {
@@ -236,16 +272,6 @@ export function QualityDashboard({
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
-              onClick={onNavigateSync}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-muted px-3 py-2 text-xs font-medium text-foreground transition-colors duration-150 hover:bg-muted/70 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-            >
-              <Clock className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
-              <span>ซิงก์ล่าสุด:</span>
-              <span className="font-mono tabular-nums">{lastSyncTimestamp}</span>
-            </button>
-
-            <button
-              type="button"
               onClick={(e) => {
                 setExportTriggerEl(e.currentTarget);
                 setExportModalOpen(true);
@@ -266,7 +292,7 @@ export function QualityDashboard({
       >
         <button
           type="button"
-          disabled={summaryQuery.isPlaceholderData}
+          disabled={isScopeUpdating}
           onClick={() =>
             onDrillDown(buildScopedFilter({ severity: "CRITICAL", presenceStatus: "ACTIVE" }))
           }
@@ -293,16 +319,17 @@ export function QualityDashboard({
             <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
           </span>
         </button>
-        {summaryQuery.isPlaceholderData ? (
+        {isScopeUpdating ? (
           <p role="status" className="col-span-full text-sm text-muted-foreground">
-            กำลังอัปเดตจำนวนและขอบเขต Critical
+            กำลังอัปเดตจำนวนและขอบเขตแดชบอร์ด
           </p>
         ) : null}
         {/* 1. ACTIVE */}
         <button
           type="button"
+          disabled={isScopeUpdating}
           onClick={() => onDrillDown(buildScopedFilter({ presenceStatus: "ACTIVE" }))}
-          className="flex flex-col justify-between rounded-xl border border-border bg-card p-4 text-left shadow-[var(--shadow-card)] transition-colors duration-150 hover:border-primary/40 hover:bg-primary-soft/30 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          className="flex min-w-0 flex-col justify-between rounded-xl border border-border bg-card p-3 text-left shadow-[var(--shadow-card)] transition-colors duration-150 enabled:hover:border-primary/40 enabled:hover:bg-primary-soft/30 disabled:cursor-wait sm:p-4 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1 rounded border border-info-border bg-info-bg px-1.5 py-0.5 font-mono text-[11px] font-semibold text-info-fg">
@@ -311,12 +338,9 @@ export function QualityDashboard({
             </span>
           </div>
           <div className="mt-3">
-            <p className="text-xs font-medium text-muted-foreground">อสม. ปกติทั้งหมด</p>
+            <p className="text-xs font-medium text-muted-foreground">อสม. ในรายชื่อปกติทั้งหมด</p>
             <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-foreground">
               {formatNumber(kpis.activeTotal)}
-            </p>
-            <p className="mt-1 truncate font-mono text-[11px] text-muted-foreground tabular-nums">
-              {lastSyncTimestamp}
             </p>
           </div>
         </button>
@@ -324,12 +348,13 @@ export function QualityDashboard({
         {/* 2. CLEAN */}
         <button
           type="button"
+          disabled={isScopeUpdating}
           onClick={() =>
             onDrillDown(buildScopedFilter({ severity: "CLEAN", presenceStatus: "ACTIVE" }))
           }
-          className="flex flex-col justify-between rounded-xl border border-border border-l-4 border-l-clean-fg bg-card p-4 text-left shadow-[var(--shadow-card)] transition-colors duration-150 hover:bg-clean-bg/40 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          className="flex min-w-0 flex-col justify-between rounded-xl border border-border border-l-4 border-l-clean-fg bg-card p-3 text-left shadow-[var(--shadow-card)] transition-colors duration-150 enabled:hover:bg-clean-bg/40 disabled:cursor-wait sm:p-4 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1 rounded border border-clean-border bg-clean-bg px-1.5 py-0.5 font-mono text-[11px] font-semibold text-clean-fg">
               <CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden="true" />
               CLEAN
@@ -350,12 +375,13 @@ export function QualityDashboard({
         {/* 4. WARNING-only */}
         <button
           type="button"
+          disabled={isScopeUpdating}
           onClick={() =>
             onDrillDown(buildScopedFilter({ severity: "WARNING", presenceStatus: "ACTIVE" }))
           }
-          className="flex flex-col justify-between rounded-xl border border-warning-border bg-warning-bg p-4 text-left shadow-[var(--shadow-card)] transition-colors duration-150 hover:bg-warning-bg/70 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          className="flex min-w-0 flex-col justify-between rounded-xl border border-warning-border bg-warning-bg p-3 text-left shadow-[var(--shadow-card)] transition-colors duration-150 enabled:hover:bg-warning-bg/70 disabled:cursor-wait sm:p-4 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1 rounded border border-warning-border bg-card px-1.5 py-0.5 font-mono text-[11px] font-semibold text-warning-fg">
               <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
               WARNING
@@ -365,22 +391,23 @@ export function QualityDashboard({
             </span>
           </div>
           <div className="mt-3">
-            <p className="text-xs font-medium text-warning-fg">มีข้อสังเกตข้ามแท็บ (เท่านั้น)</p>
+            <p className="text-xs font-medium text-warning-fg">มีข้อสังเกตข้ามแท็บหรือด้านการอบรม</p>
             <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-warning-fg">
               {formatNumber(kpis.warningOnlyCount)}
             </p>
-            <p className="mt-1 text-[11px] text-warning-fg">คู่สมรส / บุตร / ประวัติอบรม</p>
+            <p className="mt-1 text-[11px] text-warning-fg">เฉพาะรายการระดับ Warning</p>
           </div>
         </button>
 
         {/* 5. MISSING_IN_SOURCE */}
         <button
           type="button"
+          disabled={isScopeUpdating}
           onClick={() => onDrillDown(buildScopedFilter({ presenceStatus: "MISSING_IN_SOURCE" }))}
-          className={`flex flex-col justify-between rounded-xl border p-4 text-left shadow-[var(--shadow-card)] transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
+          className={`flex min-w-0 flex-col justify-between rounded-xl border p-3 text-left shadow-[var(--shadow-card)] transition-colors duration-150 disabled:cursor-wait sm:p-4 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
             kpis.missingInSourceCount > 0
-              ? "border-missing-border bg-missing-bg hover:bg-missing-bg/75"
-              : "border-border bg-card hover:bg-muted/50"
+              ? "border-missing-border bg-missing-bg enabled:hover:bg-missing-bg/75"
+              : "border-border bg-card enabled:hover:bg-muted/50"
           }`}
         >
           <div className="flex items-center justify-between gap-2">
@@ -401,7 +428,7 @@ export function QualityDashboard({
                 kpis.missingInSourceCount > 0 ? "text-missing-fg" : "text-muted-foreground"
               }`}
             >
-              ไม่พบในต้นทาง (คงข้อมูลไว้)
+              ไม่พบในต้นทาง (รายชื่อปกติของ ThaiPHC)
             </p>
             <p
               className={`mt-1 font-mono text-2xl font-bold tabular-nums ${
@@ -410,9 +437,13 @@ export function QualityDashboard({
             >
               {formatNumber(kpis.missingInSourceCount)}
             </p>
-            <p className="mt-1 text-[11px] text-muted-foreground">ไม่มีการลบข้อมูลอัตโนมัติ</p>
+            <p className="mt-1 text-[11px] text-muted-foreground">คงระเบียนเดิมไว้ให้ตรวจสอบ</p>
           </div>
         </button>
+      </section>
+
+      <section className="rounded-xl border border-border bg-card p-4 shadow-[var(--shadow-card)]">
+        <LatestCompletedSync lastSync={summary.lastSync} onNavigateSync={onNavigateSync} />
       </section>
 
       {/* 3. Main Analytical Split */}
@@ -420,11 +451,13 @@ export function QualityDashboard({
         <TopMissingFieldsChart
           items={summary.topMissingFields}
           activeTotal={kpis.activeTotal}
+          isScopeUpdating={isScopeUpdating}
           onSelectRule={handleSelectRule}
         />
         <SubdistrictBreakdownTable
           subdistricts={summary.subdistricts}
           selectedSubdistrictCode={confirmedFilters.subdistrictCode}
+          isScopeUpdating={isScopeUpdating}
           onSelectSubdistrict={handleSelectSubdistrictRow}
         />
       </div>
@@ -432,6 +465,7 @@ export function QualityDashboard({
       {/* 4. Health Service Breakdown Card (Full Width) */}
       <HealthServiceBreakdownTable
         healthServices={summary.healthServices}
+        isScopeUpdating={isScopeUpdating}
         onSelectHealthService={handleSelectHealthServiceRow}
       />
 

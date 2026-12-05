@@ -10,34 +10,44 @@ Give `District Operator` officers an immediate, scannable picture of Song distri
 ### 1. Context Strip & Quick Actions
 - Compact top bar inside the page:
   - Left: Page title (`ภาพรวมคุณภาพข้อมูล อสม. — อ.สอง (5406)`) + optional filter dropdowns (`ทุกตำบล` / select 1 of 8 subdistricts, `ทุกหน่วยบริการ`).
-  - Right: Last `Manual Sync` timestamp pill (clicking navigates to Manual Sync Console) + primary CTA `ส่งออกรายงานแจ้งแก้ไข (รพ.สต.)`.
+  - Right: `ส่งออก Excel (รพ.สต. / สสอ.)` action.
 
 ### 2. Critical drill-down and supporting KPIs
 
-Place a full-width Critical action above the supporting grid. Display the number of affected volunteers, percentage and scope returned by the dashboard API. The action opens page 1 of the volunteer list with the confirmed subdistrict and health service filters, `CRITICAL` severity and `ACTIVE` presence. While the scope updates, show the previous confirmed result with a status message and disable its Critical action.
+Place a full-width Critical action first in the visual and reading order of the results. Display the affected volunteer count, percentage, and confirmed scope. The action opens page 1 of the volunteer list with `CRITICAL` severity and `ACTIVE` presence. While the scope updates, retain the previous confirmed results, announce `กำลังอัปเดตจำนวนและขอบเขตแดชบอร์ด`, and disable all actions that open the volunteer list from those results.
 
-Display the remaining clickable KPIs in two columns on small screens and four on desktop. Each opens the volunteer list with the corresponding filter.
-1. **อสม. ปกติทั้งหมด (`ACTIVE`):** Total synced active volunteers (`1,571`) + subtitle of last sync date.
-2. **ข้อมูลสมบูรณ์ 100% (`CLEAN`):** Count + percentage (`bg-clean-bg` left accent bar, `CheckCircle2`).
-3. **มีข้อสังเกตข้ามแท็บ (`WARNING` เท่านั้น):** Count and percentage (`bg-warning-bg`, `AlertTriangle`).
-4. **ไม่พบในต้นทาง (`MISSING_IN_SOURCE`):** Count (`bg-missing-bg`, `UserMinus`), highlighted when greater than zero.
+Display the remaining clickable KPIs in two columns on small screens and four on desktop. All actions preserve the confirmed subdistrict and health service and open page 1 with the corresponding filters.
 
-### 3. Main Analytical Split (`grid-cols-1 xl:grid-cols-12 gap-5`)
+| KPI | Display and list filter |
+| --- | --- |
+| `ACTIVE` | Count of synchronized volunteers in the active ThaiPHC population. Filter by `ACTIVE` presence. |
+| `CLEAN` | Count and percentage with `CheckCircle2`. Filter by `CLEAN` severity and `ACTIVE` presence. |
+| `WARNING` | Count and percentage of active volunteers with Warning only, with `AlertTriangle` and text describing cross-section or training observations. Filter by `WARNING` severity and `ACTIVE` presence. |
+| `MISSING_IN_SOURCE` | Count with `UserMinus` and text explaining the preserved records. Filter by `MISSING_IN_SOURCE` presence. |
+
+### 3. Latest completed Manual Sync
+
+Place `รอบซิงก์ที่จบล่าสุด` below the KPI grid. Show it with a Bangkok finish time and Sync Mode when the dashboard API supplies `COMPLETED` and a finish time. The action opens Manual Sync for the reported run. Include `รอบที่จบอาจมีรายการล้มเหลวหรือซิงก์เฉพาะตำบล`. When no eligible run is reported, show `ยังไม่มีรอบซิงก์ที่จบ` and an action to open Manual Sync.
+
+### 4. Main Analytical Split (`grid-cols-1 xl:grid-cols-12 gap-5`)
 - **Left (`xl:col-span-7`) — Top Missing / Malformed Fields Ranking (`Horizontal Bar Chart`):**
   - Displays top `10–15` open `Quality Rule` defects sorted descending by affected volunteer count (per `ui-ux-pro-max` chart rule: horizontal bars for `≤ 15` categories, sorted descending).
   - Each row is a full-width keyboard-focusable button showing:
     - Severity pill (`CRITICAL` / `WARNING`) + Thai field label (e.g., `รหัสไปรษณีย์`, `เบอร์โทรศัพท์`, `สังกัดหน่วยบริการ`, `หมู่เลือด`)
     - Horizontal fill bar (`bg-critical-fg/80` for Critical, `bg-warning-fg/80` for Warning on `bg-muted` track)
     - Direct right-aligned tabular count + `% ของทั้งหมด` (never hover-only!)
-  - Clicking any bar drills into Volunteer Audit Workspace pre-filtered by `ruleCode=<rule>`.
+  - Each bar opens page 1 with the selected Quality Rule and `ACTIVE` presence within the confirmed dashboard scope.
 - **Right (`xl:col-span-5`) — Subdistrict Completion Breakdown (8 Subdistricts Table):**
   - Compact sortable table for all 8 Song subdistricts (`540601`–`540608`):
     - Columns: `ตำบล`, `ทั้งหมด`, `สมบูรณ์ (%)` (with inline 6px progress bar), `Critical`, `Warning`.
-  - Clicking any subdistrict row drills into Volunteer Audit Workspace pre-filtered by `subdistrict=<code >`.
+  - Each in-scope subdistrict opens page 1 with that subdistrict, the confirmed health service, and `ACTIVE` presence. Rows outside the selected subdistrict remain visible with disabled actions.
 
-### 4. Health Service (รพ.สต. / รพท.) Breakdown Card (Full Width)
+### 5. Health Service (รพ.สต. / รพท.) Breakdown Card (Full Width)
 - Sortable dense table listing every health service in district `5406` plus an explicit top/pinned row **`ยังไม่ระบุหน่วยบริการ (Unassigned)`** whenever volunteers have missing `health_service_id` (so unassigned migration records are impossible to overlook!).
-- Columns: `หน่วยบริการ`, `ตำบลหลัก`, `อสม. ทั้งหมด`, `สมบูรณ์ (%)`, `Critical`, `Warning`, `ปุ่มดูรายชื่อ / Export รพ.สต.`.
+- Columns include `หน่วยบริการ`, `ตำบลหลัก`, `อสม. ทั้งหมด`, `สมบูรณ์ (%)`, `Critical`, `Warning`, and `รายชื่อ อสม.`.
+- `ดูรายชื่อ` opens page 1 with the row health service, the confirmed subdistrict, and `ACTIVE` presence. The unassigned row uses the `UNASSIGNED` filter.
 
-## Empty & First-Run State
-- When D1 has `0` synced volunteers (before initial backfill), show a single calm onboarding card explaining that no `Volunteer Profile` data has been synced yet, with a single primary button `ไปหน้าซิงก์ข้อมูล (เริ่มต้นดึง 1,571 รายการ)`.
+## Empty, loading, and error states
+
+- If the district has no synchronized Volunteer Profiles, show an onboarding card with the latest completed status and the primary action `ไปหน้า Manual Sync เพื่อเริ่มซิงก์`.
+- While the dashboard summary loads, announce loading. If the request fails, show the error and a retry action.

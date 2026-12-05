@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import type {
+  DashboardLastSyncInfo,
   DashboardSummaryResponse,
   OperatorSessionResponse,
   VolunteerAuditDrilldownFilter,
@@ -18,12 +19,19 @@ import {
 
 interface WorkspaceViewProps {
   activeTab: PortalTabId;
+  dashboardSyncRun: DashboardLastSyncInfo | null;
   session: OperatorSessionResponse;
   apiClient: PortalApiClient;
-  onNavigate: (tab: PortalTabId) => void;
+  onNavigate: (tab: PortalTabId, syncRun?: DashboardLastSyncInfo) => void;
 }
 
-export function WorkspaceView({ activeTab, session, apiClient, onNavigate }: WorkspaceViewProps) {
+export function WorkspaceView({
+  activeTab,
+  dashboardSyncRun,
+  session,
+  apiClient,
+  onNavigate,
+}: WorkspaceViewProps) {
   const [dashboardFilters, setDashboardFilters] = useState<DashboardSummaryResponse["filters"]>({
     subdistrictCode: null,
     healthServiceCode: null,
@@ -90,7 +98,11 @@ export function WorkspaceView({ activeTab, session, apiClient, onNavigate }: Wor
   if (activeTab === "sync") {
     return (
       <div className="space-y-5">
-        <ManualSyncConsole session={session} apiClient={apiClient} />
+        <ManualSyncConsole
+          session={session}
+          apiClient={apiClient}
+          dashboardRun={dashboardSyncRun}
+        />
         {session.environment.gate0ProbeEnabled ? <Gate0ProbePanel apiClient={apiClient} /> : null}
       </div>
     );
@@ -121,7 +133,7 @@ export function WorkspaceView({ activeTab, session, apiClient, onNavigate }: Wor
       apiClient={apiClient}
       filters={dashboardFilters}
       onChangeFilters={setDashboardFilters}
-      onNavigateSync={() => onNavigate("sync")}
+      onNavigateSync={(run) => onNavigate("sync", run)}
       onDrillDown={handleDashboardDrillDown}
     />
   );

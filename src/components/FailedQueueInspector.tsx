@@ -1,8 +1,9 @@
 import { Clock, OctagonAlert, RotateCcw } from "lucide-react";
-import type { SyncQueueFailureItem, SyncRunSummary } from "../../shared/contracts.ts";
+import type { SyncQueueFailureItem } from "../../shared/contracts.ts";
 
 interface FailedQueueInspectorProps {
-  run: SyncRunSummary;
+  runId: string;
+  failedCount?: number;
   modeDisplay: string;
   failures: readonly SyncQueueFailureItem[];
   isPending: boolean;
@@ -13,7 +14,8 @@ interface FailedQueueInspectorProps {
 }
 
 export function FailedQueueInspector({
-  run,
+  runId,
+  failedCount,
   modeDisplay,
   failures,
   isPending,
@@ -34,30 +36,34 @@ export function FailedQueueInspector({
             <h2 id="failed-queue-heading" className="text-base font-semibold text-foreground">
               รายการที่ดึงข้อมูลล้มเหลว (Failed Queue Items Inspector)
             </h2>
-            <span className="rounded border border-critical-border bg-critical-bg px-2 py-0.5 font-mono text-xs font-semibold text-critical-fg tabular-nums">
-              {run.failedCount.toLocaleString("en-US")} รายการ
-            </span>
+            {failedCount !== undefined ? (
+              <span className="rounded border border-critical-border bg-critical-bg px-2 py-0.5 font-mono text-xs font-semibold text-critical-fg tabular-nums">
+                {failedCount.toLocaleString("en-US")} รายการ
+              </span>
+            ) : null}
           </div>
           <p className="text-xs text-muted-foreground">
-            รอบซิงก์: <span className="font-mono text-foreground">{run.runId}</span> · โหมด:{" "}
+            รอบซิงก์: <span className="font-mono text-foreground">{runId}</span> · โหมด:{" "}
             <span className="font-mono text-foreground">{modeDisplay}</span> ·
             ข้อผิดพลาดรายบุคคลไม่หยุดชุดซิงก์อื่น และสามารถสั่งลองใหม่เฉพาะรายการที่ล้มเหลวได้
           </p>
         </div>
 
-        <button
-          type="button"
-          disabled={retryDisabled}
-          onClick={() => onRetryFailed(run.runId)}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-critical-border bg-critical-bg px-3.5 py-2 text-xs font-medium text-critical-fg transition-colors duration-150 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-        >
-          <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>ลองใหม่เฉพาะรายการที่ล้มเหลว (Retry Failed)</span>
-        </button>
+        {failedCount !== undefined && failedCount > 0 ? (
+          <button
+            type="button"
+            disabled={retryDisabled}
+            onClick={() => onRetryFailed(runId)}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-critical-border bg-critical-bg px-3.5 py-2 text-xs font-medium text-critical-fg transition-colors duration-150 hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          >
+            <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>ลองใหม่เฉพาะรายการที่ล้มเหลว (Retry Failed)</span>
+          </button>
+        ) : null}
       </div>
 
       {isPending ? (
-        <div className="mt-4 flex items-center gap-2 text-xs text-muted-foreground">
+        <div role="status" className="mt-4 flex items-center gap-2 text-xs text-muted-foreground">
           <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>กำลังโหลดรายการที่ล้มเหลว...</span>
         </div>

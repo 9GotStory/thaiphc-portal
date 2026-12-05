@@ -20,6 +20,7 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import {
   getSongSubdistrictLabel,
   SONG_SUBDISTRICTS,
+  type DashboardLastSyncInfo,
   type OperatorSessionResponse,
   type PlanSyncRequest,
   type SongSubdistrictInfo,
@@ -34,6 +35,7 @@ import { FullRefreshConfirmDialog } from "./FullRefreshConfirmDialog.tsx";
 interface ManualSyncConsoleProps {
   session: OperatorSessionResponse;
   apiClient: PortalApiClient;
+  dashboardRun: DashboardLastSyncInfo | null;
 }
 
 interface SyncErrorNotice {
@@ -74,7 +76,7 @@ function SyncStatusBadge({ status }: { status: SyncRunStatus }) {
       <span className="inline-flex items-center gap-1 rounded border border-clean-border bg-clean-bg px-2 py-0.5 text-xs font-medium whitespace-nowrap text-clean-fg">
         <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         <span className="font-mono">COMPLETED</span>
-        <span>สำเร็จ</span>
+        <span>จบรอบ</span>
       </span>
     );
   }
@@ -119,7 +121,7 @@ function formatSyncModeDisplay(run: SyncRunSummary): string {
   return run.syncMode;
 }
 
-export function ManualSyncConsole({ session, apiClient }: ManualSyncConsoleProps) {
+export function ManualSyncConsole({ session, apiClient, dashboardRun }: ManualSyncConsoleProps) {
   const queryClient = useQueryClient();
   const [isExecuting, setIsExecuting] = useState(false);
   const [isPausing, setIsPausing] = useState(false);
@@ -128,7 +130,7 @@ export function ManualSyncConsole({ session, apiClient }: ManualSyncConsoleProps
   const [lookupsRefreshed, setLookupsRefreshed] = useState<number | null>(null);
   const [syncError, setSyncError] = useState<SyncErrorNotice | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
-  const [expandedRunId, setExpandedRunId] = useState<string | null>(null);
+  const [expandedRunId, setExpandedRunId] = useState<string | null>(dashboardRun?.runId ?? null);
   const [selectedSubdistrict, setSelectedSubdistrict] = useState<SongSubdistrictInfo["code"]>(
     SONG_SUBDISTRICTS[0]!.code,
   );
@@ -160,6 +162,9 @@ export function ManualSyncConsole({ session, apiClient }: ManualSyncConsoleProps
   });
 
   const runs = syncRunsQuery.data?.runs ?? [];
+  const dashboardHistoryRun = runs.find((run) => run.runId === dashboardRun?.runId);
+  const dashboardRunWithoutHistory =
+    !syncRunsQuery.isPending && !dashboardHistoryRun ? dashboardRun : null;
   const remoteActiveRun = activeSyncQuery.data?.activeRun ?? null;
   const remoteActiveIsStale = activeSyncQuery.data?.isStale ?? false;
 
@@ -188,16 +193,24 @@ export function ManualSyncConsole({ session, apiClient }: ManualSyncConsoleProps
     if (liveRun && liveRun.failedCount > 0) {
       return liveRun;
     }
+    if (dashboardHistoryRun && dashboardHistoryRun.failedCount > 0) {
+      return dashboardHistoryRun;
+    }
+    if (dashboardRun && !dashboardHistoryRun) {
+      return null;
+    }
     if (remoteActiveRun && remoteActiveRun.failedCount > 0) {
       return remoteActiveRun;
     }
     return runs.find((r) => r.failedCount > 0) ?? null;
   })();
 
+  const failureRun = inspectedFailureRun ?? dashboardRunWithoutHistory;
+  const failureRunId = failureRun?.runId;
   const failuresQuery = useQuery({
-    queryKey: ["sync-failures", inspectedFailureRun?.runId ?? "none"],
-    queryFn: () => apiClient.getSyncRunFailures(inspectedFailureRun!.runId),
-    enabled: inspectedFailureRun !== null,
+    queryKey: ["sync-failures", failureRunId ?? "none"],
+    queryFn: () => apiClient.getSyncRunFailures(failureRunId!),
+    enabled: failureRunId !== undefined,
   });
 
   function captureError(error: unknown) {
@@ -352,7 +365,7 @@ export function ManualSyncConsole({ session, apiClient }: ManualSyncConsoleProps
             onClick={() => {
               void activeSyncQuery.refetch();
               void syncRunsQuery.refetch();
-              if (inspectedFailureRun) {
+              if (failureRunId) {
                 void failuresQuery.refetch();
               }
             }}
@@ -765,10 +778,22 @@ export function ManualSyncConsole({ session, apiClient }: ManualSyncConsoleProps
       </section>
 
       {/* 4. Failed Queue Items Inspector */}
-      {inspectedFailureRun ? (
+      {dashboardRunWithoutHistory ? (
+        <p className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">
+          รอบซิงก์ที่จบล่าสุด {formatBangkokTimestamp(dashboardRunWithoutHistory.finishedAtUtc)} ·{" "}
+          {dashboardRunWithoutHistory.syncMode} ·{" "}
+          {syncRunsQuery.isError
+            ? "โหลดรายละเอียดขอบเขตของรอบนี้ไม่ได้"
+            : "ไม่พบรายละเอียดขอบเขตของรอบนี้ในประวัติล่าสุด"}
+        </p>
+      ) : null}
+      {failureRun ? (
         <FailedQueueInspector
-          run={inspectedFailureRun}
-          modeDisplay={formatSyncModeDisplay(inspectedFailureRun)}
+          runId={failureRun.runId}
+          failedCount={inspectedFailureRun?.failedCount}
+          modeDisplay={
+            inspectedFailureRun ? formatSyncModeDisplay(inspectedFailureRun) : failureRun.syncMode
+          }
           failures={failures}
           isPending={failuresQuery.isPending}
           errorMessage={failuresQuery.isError ? failuresQuery.error.message : null}
@@ -793,7 +818,7 @@ export function ManualSyncConsole({ session, apiClient }: ManualSyncConsoleProps
         </div>
 
         {syncRunsQuery.isPending ? (
-          <div className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
+          <div role="status" className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
             <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>กำลังโหลดประวัติการซิงก์...</span>
           </div>

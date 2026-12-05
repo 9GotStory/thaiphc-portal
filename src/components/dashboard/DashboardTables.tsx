@@ -80,12 +80,14 @@ function CompletionProgressCell({ cleanPercent }: { cleanPercent: number }) {
 interface TopMissingFieldsChartProps {
   items: readonly DashboardTopMissingField[];
   activeTotal: number;
+  isScopeUpdating: boolean;
   onSelectRule: (ruleCode: QualityRuleCode) => void;
 }
 
 export function TopMissingFieldsChart({
   items,
   activeTotal,
+  isScopeUpdating,
   onSelectRule,
 }: TopMissingFieldsChartProps) {
   const maxAffected = items.reduce((max, item) => Math.max(max, item.affectedCount), 0);
@@ -130,8 +132,9 @@ export function TopMissingFieldsChart({
               <button
                 key={item.ruleCode}
                 type="button"
+                disabled={isScopeUpdating}
                 onClick={() => onSelectRule(item.ruleCode)}
-                className="group block w-full rounded-lg border border-transparent px-2.5 py-2 text-left transition-colors duration-150 hover:border-border hover:bg-muted/60 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                className="group block w-full rounded-lg border border-transparent px-2.5 py-2 text-left transition-colors duration-150 enabled:hover:border-border enabled:hover:bg-muted/60 disabled:cursor-wait motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
@@ -197,12 +200,14 @@ type SubdistrictSortKey =
 interface SubdistrictBreakdownTableProps {
   subdistricts: readonly DashboardSubdistrictMetric[];
   selectedSubdistrictCode: string | null;
+  isScopeUpdating: boolean;
   onSelectSubdistrict: (code: string) => void;
 }
 
 export function SubdistrictBreakdownTable({
   subdistricts,
   selectedSubdistrictCode,
+  isScopeUpdating,
   onSelectSubdistrict,
 }: SubdistrictBreakdownTableProps) {
   const [sortKey, setSortKey] = useState<SubdistrictSortKey>("code");
@@ -304,8 +309,11 @@ export function SubdistrictBreakdownTable({
                   <td className="px-2.5 py-2">
                     <button
                       type="button"
+                      disabled={
+                        isScopeUpdating || (selectedSubdistrictCode !== null && !isSelected)
+                      }
                       onClick={() => onSelectSubdistrict(row.subdistrictCode)}
-                      className="inline-flex items-center gap-1.5 rounded text-left font-medium text-foreground transition-colors duration-150 hover:text-primary motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                      className="inline-flex items-center gap-1.5 rounded text-left font-medium text-foreground transition-colors duration-150 enabled:hover:text-primary disabled:text-muted-foreground motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                     >
                       <span className="font-mono text-xs text-muted-foreground tabular-nums">
                         {row.subdistrictCode}
@@ -340,11 +348,13 @@ type HealthServiceSortKey =
 
 interface HealthServiceBreakdownTableProps {
   healthServices: readonly DashboardHealthServiceMetric[];
+  isScopeUpdating: boolean;
   onSelectHealthService: (code: string) => void;
 }
 
 export function HealthServiceBreakdownTable({
   healthServices,
+  isScopeUpdating,
   onSelectHealthService,
 }: HealthServiceBreakdownTableProps) {
   const [sortKey, setSortKey] = useState<HealthServiceSortKey>("criticalCount");
@@ -453,7 +463,7 @@ export function HealthServiceBreakdownTable({
                   onSort={handleSort}
                 />
                 <th scope="col" className="px-3 py-2 text-right">
-                  ดูรายชื่อ / Export รพ.สต.
+                  รายชื่อ อสม.
                 </th>
               </tr>
             </thead>
@@ -462,26 +472,19 @@ export function HealthServiceBreakdownTable({
                 <tr
                   key={row.healthServiceCode}
                   className={`transition-colors duration-150 motion-reduce:transition-none ${
-                    row.isUnassigned
-                      ? "bg-critical-bg/50 hover:bg-critical-bg/80"
-                      : "hover:bg-muted/50"
+                    row.isUnassigned ? "bg-info-bg/50 hover:bg-info-bg/80" : "hover:bg-muted/50"
                   }`}
                 >
                   <td className="px-3 py-2.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      {row.isUnassigned ? (
-                        <span className="inline-flex items-center gap-1 rounded border border-critical-border bg-critical-bg px-1.5 py-0.5 font-mono text-[11px] font-semibold text-critical-fg">
-                          <OctagonAlert className="h-3 w-3 shrink-0" aria-hidden="true" />
-                          PINNED
-                        </span>
-                      ) : (
+                      {!row.isUnassigned ? (
                         <span className="font-mono text-xs text-muted-foreground tabular-nums">
                           {row.healthServiceCode}
                         </span>
-                      )}
+                      ) : null}
                       <span
                         className={`leading-snug font-medium ${
-                          row.isUnassigned ? "text-critical-fg" : "text-foreground"
+                          row.isUnassigned ? "text-info-fg" : "text-foreground"
                         }`}
                       >
                         {row.healthServiceNameTh}
@@ -515,11 +518,12 @@ export function HealthServiceBreakdownTable({
                   <td className="px-3 py-2.5 text-right">
                     <button
                       type="button"
+                      disabled={isScopeUpdating}
                       onClick={() => onSelectHealthService(row.healthServiceCode)}
-                      aria-label={`ดูรายชื่อ / Export รพ.สต. ${row.healthServiceNameTh}`}
-                      className="inline-flex items-center gap-1 rounded-md border border-input bg-card px-2.5 py-1 text-xs font-medium text-foreground transition-colors duration-150 hover:bg-muted motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                      aria-label={`ดูรายชื่อ ${row.healthServiceNameTh}`}
+                      className="inline-flex items-center gap-1 rounded-md border border-input bg-card px-2.5 py-1 text-xs font-medium text-foreground transition-colors duration-150 enabled:hover:bg-muted disabled:cursor-wait motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                     >
-                      <span>ดูรายชื่อ / ส่งออก</span>
+                      <span>ดูรายชื่อ</span>
                       <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     </button>
                   </td>

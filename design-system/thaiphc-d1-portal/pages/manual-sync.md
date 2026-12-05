@@ -35,10 +35,12 @@ Disabled while another run is actively executing:
    - Explanation: บังคับดึงรายละเอียด 6 แท็บใหม่ครบทั้ง 1,571 คน + อัปเดต Lookup ทั้ง 11 ชุด (~2.5–3.5 นาที)
    - Secondary CTA with brief confirmation dialog: `เริ่ม Full Refresh ทั้งอำเภอ`
 
-### 4. Failed Queue Items Inspector (Visible when latest/active run has `failed_count > 0`)
+### 4. Failed Queue Items Inspector
 - Compact table listing only failed `osm_id` / volunteer name, `attempts`, safe diagnostic code (e.g., `HTTP_502`, `SCOPE_MISMATCH`, `TIMEOUT`), and a `Retry Failed` action button.
+- When opened from the dashboard's latest completed run, show that run's failures when available. If the run falls outside the recent history or the history request fails, keep the reported finish time and Sync Mode visible, explain that detailed scope is unavailable, and show the failures that the API still returns by run ID.
 
 ### 5. Sync Run History Table
 - Dense chronological table of past `sync_runs`:
   - Columns: `เวลาเริ่ม`, `โหมด (Sync Mode)`, `ผู้สั่งซิงก์`, `สถานะ`, `คิวทั้งหมด`, `สำเร็จ`, `ล้มเหลว`, `ไม่พบในต้นทาง`, `ระยะเวลา`.
   - Clicking a run row expands safe summary diagnostics (including any `unexpected_fields` drift notices detected during that run).
+  - The dashboard action expands the corresponding history row, including the target subdistrict when supplied. `COMPLETED` uses `จบรอบ` beside the separate success and failure counts.
