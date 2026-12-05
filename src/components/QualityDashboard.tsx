@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
+  ArrowRight,
   CheckCircle2,
   Clock,
   Database,
@@ -11,12 +12,12 @@ import {
   UserMinus,
   Users,
 } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useState } from "react";
 import {
   SONG_SUBDISTRICTS,
+  type DashboardSummaryResponse,
   type QualityRuleCode,
   type VolunteerAuditDrilldownFilter,
-  type VolunteerExportFilters,
 } from "../../shared/contracts.ts";
 import type { PortalApiClient } from "../api/portal-api-client.ts";
 import { formatBangkokTimestamp, formatNumber, formatPercent } from "../lib/formatters.ts";
@@ -30,34 +31,27 @@ import { describeExportFilterScope } from "./export/export-scope.ts";
 
 interface QualityDashboardProps {
   apiClient: PortalApiClient;
+  filters: DashboardSummaryResponse["filters"];
+  onChangeFilters: (filters: DashboardSummaryResponse["filters"]) => void;
   onNavigateSync: () => void;
   onDrillDown: (filter: VolunteerAuditDrilldownFilter) => void;
 }
 
 export function QualityDashboard({
   apiClient,
+  filters,
+  onChangeFilters,
   onNavigateSync,
   onDrillDown,
 }: QualityDashboardProps) {
-  const [subdistrictCode, setSubdistrictCode] = useState<string>("");
-  const [healthServiceCode, setHealthServiceCode] = useState<string>("");
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [exportTriggerEl, setExportTriggerEl] = useState<HTMLElement | null>(null);
 
-  const activeSubdistrict = subdistrictCode || null;
-  const activeHealthService = healthServiceCode || null;
+  const { subdistrictCode: activeSubdistrict, healthServiceCode: activeHealthService } = filters;
 
   const handleCloseExportModal = useCallback(() => {
     setExportModalOpen(false);
   }, []);
-
-  const dashboardExportFilters = useMemo<VolunteerExportFilters>(
-    () => ({
-      subdistrictCode: activeSubdistrict,
-      healthServiceCode: activeHealthService,
-    }),
-    [activeSubdistrict, activeHealthService],
-  );
 
   const summaryQuery = useQuery({
     queryKey: ["dashboard-summary", activeSubdistrict, activeHealthService],
@@ -140,7 +134,10 @@ export function QualityDashboard({
     );
   }
 
-  const { kpis } = summary;
+  const { kpis, filters: confirmedFilters } = summary;
+  const criticalScope = describeExportFilterScope(confirmedFilters, {
+    healthServices: summary.filterOptions.healthServices,
+  });
   const lastSyncTimestamp = formatBangkokTimestamp(
     summary.lastSync?.finishedAtUtc ?? summary.lastSync?.startedAtUtc,
     { fallback: "ยังไม่มีประวัติซิงก์" },
@@ -148,8 +145,12 @@ export function QualityDashboard({
 
   function buildScopedFilter(extra: VolunteerAuditDrilldownFilter): VolunteerAuditDrilldownFilter {
     return {
-      ...(activeSubdistrict ? { subdistrictCode: activeSubdistrict } : {}),
-      ...(activeHealthService ? { healthServiceCode: activeHealthService } : {}),
+      ...(confirmedFilters.subdistrictCode
+        ? { subdistrictCode: confirmedFilters.subdistrictCode }
+        : {}),
+      ...(confirmedFilters.healthServiceCode
+        ? { healthServiceCode: confirmedFilters.healthServiceCode }
+        : {}),
       ...extra,
     };
   }
@@ -159,19 +160,11 @@ export function QualityDashboard({
   }
 
   function handleSelectSubdistrictRow(code: string) {
-    onDrillDown({
-      subdistrictCode: code,
-      ...(activeHealthService ? { healthServiceCode: activeHealthService } : {}),
-      presenceStatus: "ACTIVE",
-    });
+    onDrillDown(buildScopedFilter({ subdistrictCode: code, presenceStatus: "ACTIVE" }));
   }
 
   function handleSelectHealthServiceRow(code: string) {
-    onDrillDown({
-      ...(activeSubdistrict ? { subdistrictCode: activeSubdistrict } : {}),
-      healthServiceCode: code,
-      presenceStatus: "ACTIVE",
-    });
+    onDrillDown(buildScopedFilter({ healthServiceCode: code, presenceStatus: "ACTIVE" }));
   }
 
   const hasActiveFilter = activeSubdistrict !== null || activeHealthService !== null;
@@ -191,8 +184,10 @@ export function QualityDashboard({
                 <span>กรองตามตำบล</span>
                 <select
                   aria-label="กรองตามตำบล"
-                  value={subdistrictCode}
-                  onChange={(e) => setSubdistrictCode(e.target.value)}
+                  value={activeSubdistrict ?? ""}
+                  onChange={(e) =>
+                    onChangeFilters({ ...filters, subdistrictCode: e.target.value || null })
+                  }
                   className="rounded-md border border-input bg-card px-2.5 py-1.5 text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 >
                   <option value="">ทุกตำบล (8 ตำบล)</option>
@@ -208,8 +203,10 @@ export function QualityDashboard({
                 <span>กรองตามหน่วยบริการ</span>
                 <select
                   aria-label="กรองตามหน่วยบริการ"
-                  value={healthServiceCode}
-                  onChange={(e) => setHealthServiceCode(e.target.value)}
+                  value={activeHealthService ?? ""}
+                  onChange={(e) =>
+                    onChangeFilters({ ...filters, healthServiceCode: e.target.value || null })
+                  }
                   className="max-w-[260px] rounded-md border border-input bg-card px-2.5 py-1.5 text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 >
                   <option value="">ทุกหน่วยบริการ</option>
@@ -224,10 +221,9 @@ export function QualityDashboard({
               {hasActiveFilter ? (
                 <button
                   type="button"
-                  onClick={() => {
-                    setSubdistrictCode("");
-                    setHealthServiceCode("");
-                  }}
+                  onClick={() =>
+                    onChangeFilters({ subdistrictCode: null, healthServiceCode: null })
+                  }
                   className="inline-flex items-center gap-1 rounded-md border border-border bg-muted px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors duration-150 hover:bg-muted/80 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 >
                   <FilterX className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -263,11 +259,45 @@ export function QualityDashboard({
         </div>
       </section>
 
-      {/* 2. Primary KPI Row (5-Column Dense Grid) */}
+      {/* 2. Critical drill-down and supporting KPIs */}
       <section
         aria-label="ตัวชี้วัดคุณภาพข้อมูลระดับอำเภอ"
-        className="grid grid-cols-2 gap-3 lg:grid-cols-5"
+        className="grid grid-cols-2 gap-3 lg:grid-cols-4"
       >
+        <button
+          type="button"
+          disabled={summaryQuery.isPlaceholderData}
+          onClick={() =>
+            onDrillDown(buildScopedFilter({ severity: "CRITICAL", presenceStatus: "ACTIVE" }))
+          }
+          className="col-span-full grid min-w-0 cursor-pointer gap-4 rounded-xl border border-critical-border bg-critical-bg p-4 text-left text-critical-fg shadow-[var(--shadow-card)] transition-colors duration-150 enabled:hover:border-critical-fg disabled:cursor-wait sm:grid-cols-[1fr_auto] sm:items-center sm:px-6 motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none"
+        >
+          <span className="flex min-w-0 flex-col items-start gap-2">
+            <span className="inline-flex flex-wrap items-center gap-x-2 text-sm font-semibold">
+              <OctagonAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+              มีข้อบกพร่องสำคัญ <span className="font-mono text-xs">CRITICAL</span>
+            </span>
+            <span className="flex flex-wrap items-baseline gap-x-3">
+              <span className="font-mono text-4xl font-bold tabular-nums">
+                {formatNumber(kpis.criticalCount)}
+              </span>{" "}
+              <span className="text-sm font-medium">คน</span>
+              <span className="font-mono text-xs tabular-nums">
+                {formatPercent(kpis.criticalPercent)}
+              </span>
+            </span>
+            <span className="text-sm break-words">{criticalScope.join(" · ")}</span>
+          </span>
+          <span className="inline-flex min-h-11 w-fit max-w-full items-center gap-2 rounded-lg bg-critical-fg px-3 py-2 text-sm font-semibold text-white">
+            ดูรายชื่อ Critical
+            <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+          </span>
+        </button>
+        {summaryQuery.isPlaceholderData ? (
+          <p role="status" className="col-span-full text-sm text-muted-foreground">
+            กำลังอัปเดตจำนวนและขอบเขต Critical
+          </p>
+        ) : null}
         {/* 1. ACTIVE */}
         <button
           type="button"
@@ -317,32 +347,6 @@ export function QualityDashboard({
           </div>
         </button>
 
-        {/* 3. CRITICAL */}
-        <button
-          type="button"
-          onClick={() =>
-            onDrillDown(buildScopedFilter({ severity: "CRITICAL", presenceStatus: "ACTIVE" }))
-          }
-          className="flex flex-col justify-between rounded-xl border border-critical-border bg-critical-bg p-4 text-left shadow-[var(--shadow-card)] transition-colors duration-150 hover:bg-critical-bg/70 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1 rounded border border-critical-border bg-card px-1.5 py-0.5 font-mono text-[11px] font-semibold text-critical-fg">
-              <OctagonAlert className="h-3 w-3 shrink-0" aria-hidden="true" />
-              CRITICAL
-            </span>
-            <span className="font-mono text-xs font-semibold tabular-nums text-critical-fg">
-              {formatPercent(kpis.criticalPercent)}
-            </span>
-          </div>
-          <div className="mt-3">
-            <p className="text-xs font-medium text-critical-fg">มีข้อบกพร่องสำคัญ</p>
-            <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-critical-fg">
-              {formatNumber(kpis.criticalCount)}
-            </p>
-            <p className="mt-1 text-[11px] text-critical-fg">ต้องแจ้ง รพ.สต. แก้ไขด่วน</p>
-          </div>
-        </button>
-
         {/* 4. WARNING-only */}
         <button
           type="button"
@@ -373,7 +377,7 @@ export function QualityDashboard({
         <button
           type="button"
           onClick={() => onDrillDown(buildScopedFilter({ presenceStatus: "MISSING_IN_SOURCE" }))}
-          className={`col-span-2 flex flex-col justify-between rounded-xl border p-4 text-left shadow-[var(--shadow-card)] transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 lg:col-span-1 ${
+          className={`flex flex-col justify-between rounded-xl border p-4 text-left shadow-[var(--shadow-card)] transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
             kpis.missingInSourceCount > 0
               ? "border-missing-border bg-missing-bg hover:bg-missing-bg/75"
               : "border-border bg-card hover:bg-muted/50"
@@ -420,7 +424,7 @@ export function QualityDashboard({
         />
         <SubdistrictBreakdownTable
           subdistricts={summary.subdistricts}
-          selectedSubdistrictCode={activeSubdistrict}
+          selectedSubdistrictCode={confirmedFilters.subdistrictCode}
           onSelectSubdistrict={handleSelectSubdistrictRow}
         />
       </div>
@@ -434,10 +438,10 @@ export function QualityDashboard({
       {exportModalOpen ? (
         <DualModeExportModal
           apiClient={apiClient}
-          filters={dashboardExportFilters}
+          filters={filters}
           estimatedCount={kpis.activeTotal + kpis.missingInSourceCount}
           isCountRefreshing={summaryQuery.isFetching}
-          scopeLabels={describeExportFilterScope(dashboardExportFilters, {
+          scopeLabels={describeExportFilterScope(filters, {
             healthServices: summary.filterOptions.healthServices,
           })}
           returnFocusTo={exportTriggerEl}

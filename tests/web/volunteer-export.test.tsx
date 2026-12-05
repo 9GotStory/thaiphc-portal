@@ -763,7 +763,7 @@ describe("Seam 2 — Dual-Mode Export Modal UI (Volunteer Audit Workspace & Qual
     await screen.findByText("officer.song@moph.go.th");
 
     // Navigate to Volunteer Audit Workspace & apply subdistrict + severity filters
-    await user.click(screen.getByRole("button", { name: /ตรวจสอบรายชื่อ อสม\./ }));
+    await user.click(screen.getByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ }));
     await screen.findByRole("table", { name: /ตารางตรวจสอบรายชื่อ อสม\./ });
     await user.selectOptions(screen.getByLabelText("ตำบล"), "540601");
     await user.selectOptions(screen.getByLabelText("ระดับปัญหา"), "CRITICAL");

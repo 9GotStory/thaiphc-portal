@@ -125,7 +125,7 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
     renderApp(api);
     await screen.findByText("officer.song@moph.go.th");
 
-    await user.click(screen.getByRole("button", { name: /ซิงก์ข้อมูล ThaiPHC/ }));
+    await user.click(screen.getByRole("link", { name: /ซิงก์ข้อมูล ThaiPHC/ }));
 
     // History table shows prior run (including runId, unchanged count, and expandable unexpected_fields)
     expect(await screen.findByText("prev.officer@moph.go.th")).toBeInTheDocument();
@@ -231,7 +231,7 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
     const firstView = renderApp(api);
     await screen.findByText("officer.song@moph.go.th");
 
-    await user.click(screen.getByRole("button", { name: /ซิงก์ข้อมูล ThaiPHC/ }));
+    await user.click(screen.getByRole("link", { name: /ซิงก์ข้อมูล ThaiPHC/ }));
 
     expect(await screen.findByText("SYNC_ALREADY_RUNNING")).toBeInTheDocument();
     expect(screen.getByText(/กำลังมีรอบซิงก์ทำงานอยู่/)).toBeInTheDocument();
@@ -250,7 +250,7 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
 
     const raceView = renderApp(raceApi);
     await screen.findByText("officer.song@moph.go.th");
-    await user.click(screen.getByRole("button", { name: /ซิงก์ข้อมูล ThaiPHC/ }));
+    await user.click(screen.getByRole("link", { name: /ซิงก์ข้อมูล ThaiPHC/ }));
 
     const launchButton = await screen.findByRole("button", { name: /เริ่ม Incremental Sync/i });
     await user.click(launchButton);
@@ -272,7 +272,7 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
 
     renderApp(api);
     await screen.findByText("officer.song@moph.go.th");
-    await user.click(screen.getByRole("button", { name: /ซิงก์ข้อมูล ThaiPHC/ }));
+    await user.click(screen.getByRole("link", { name: /ซิงก์ข้อมูล ThaiPHC/ }));
 
     await user.click(await screen.findByRole("button", { name: /เริ่ม Incremental Sync/i }));
 
@@ -295,7 +295,7 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
 
     renderApp(api);
     await screen.findByText("officer.song@moph.go.th");
-    await user.click(screen.getByRole("button", { name: /ซิงก์ข้อมูล ThaiPHC/ }));
+    await user.click(screen.getByRole("link", { name: /ซิงก์ข้อมูล ThaiPHC/ }));
 
     // 1. Subdistrict Refresh: select 540603 (ห้วยหม้าย) and launch
     const subdistrictSelect = await screen.findByLabelText(/เลือกตำบล/i);
@@ -424,7 +424,7 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
 
     const view1 = renderApp(api);
     await screen.findByText("officer.song@moph.go.th");
-    await user.click(screen.getByRole("button", { name: /ซิงก์ข้อมูล ThaiPHC/ }));
+    await user.click(screen.getByRole("link", { name: /ซิงก์ข้อมูล ThaiPHC/ }));
 
     await user.click(await screen.findByRole("button", { name: /เริ่ม Incremental Sync/i }));
 
@@ -483,7 +483,7 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
 
     const view2 = renderApp(staleApi);
     await screen.findByText("officer.song@moph.go.th");
-    await user.click(screen.getByRole("button", { name: /ซิงก์ข้อมูล ThaiPHC/ }));
+    await user.click(screen.getByRole("link", { name: /ซิงก์ข้อมูล ThaiPHC/ }));
 
     expect(await screen.findByText(/STALE_LOCK/i)).toBeInTheDocument();
     const staleResumeBtn = screen.getByRole("button", { name: /ทำต่อ \(Resume\)/i });
@@ -549,7 +549,7 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
 
     renderApp(api);
     await screen.findByText("officer.song@moph.go.th");
-    await user.click(screen.getByRole("button", { name: /ซิงก์ข้อมูล ThaiPHC/ }));
+    await user.click(screen.getByRole("link", { name: /ซิงก์ข้อมูล ThaiPHC/ }));
 
     // Inspector renders failed queue items with volunteer name, osm_id, attempts, and safe diagnostic codes
     expect(await screen.findByText("osm-5406-011")).toBeInTheDocument();

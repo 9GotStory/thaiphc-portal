@@ -220,7 +220,7 @@ describe("Seam 2 — Quality Dashboard UI via PortalApiClient (MockPortalApi)", 
     expect(startSyncCta).toBeInTheDocument();
 
     await user.click(startSyncCta);
-    expect(screen.getByRole("button", { name: /ซิงก์ข้อมูล ThaiPHC/ })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /ซิงก์ข้อมูล ThaiPHC/ })).toHaveAttribute(
       "aria-current",
       "page",
     );
@@ -319,14 +319,14 @@ describe("Seam 2 — Quality Dashboard UI via PortalApiClient (MockPortalApi)", 
     // 1. Click CRITICAL KPI card -> navigates to volunteers tab with severity=CRITICAL
     const criticalKpiButton = await screen.findByRole("button", { name: /มีข้อบกพร่องสำคัญ/ });
     await user.click(criticalKpiButton);
-    expect(screen.getByRole("button", { name: /ตรวจสอบรายชื่อ อสม\./ })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ })).toHaveAttribute(
       "aria-current",
       "page",
     );
     expect(await screen.findByLabelText("ระดับปัญหา")).toHaveValue("CRITICAL");
 
     // 2. Return and click Top Missing Field bar for postal_code -> ruleCode=CRITICAL_POSTAL_CODE
-    await user.click(screen.getByRole("button", { name: /แดชบอร์ดคุณภาพข้อมูล/ }));
+    await user.click(screen.getByRole("link", { name: /แดชบอร์ดคุณภาพข้อมูล/ }));
     const postalBarButton = await screen.findByRole("button", { name: /รหัสไปรษณีย์/ });
     await user.click(postalBarButton);
     expect(await screen.findByLabelText("ฟิลด์ที่ขาด (Quality Rule)")).toHaveValue(
@@ -334,18 +334,18 @@ describe("Seam 2 — Quality Dashboard UI via PortalApiClient (MockPortalApi)", 
     );
 
     // 3. Return and click subdistrict row 540601 -> subdistrictCode=540601
-    await user.click(screen.getByRole("button", { name: /แดชบอร์ดคุณภาพข้อมูล/ }));
+    await user.click(screen.getByRole("link", { name: /แดชบอร์ดคุณภาพข้อมูล/ }));
     const subdistrictTable = await screen.findByRole("table", { name: /ตารางความสมบูรณ์รายตำบล/ });
     await user.click(within(subdistrictTable).getByRole("button", { name: /540601.*บ้านหนุน/ }));
     expect(await screen.findByLabelText("ตำบล")).toHaveValue("540601");
 
     // 4. Return and click Unassigned health-service drill-down button -> healthServiceCode=UNASSIGNED
-    await user.click(screen.getByRole("button", { name: /แดชบอร์ดคุณภาพข้อมูล/ }));
+    await user.click(screen.getByRole("link", { name: /แดชบอร์ดคุณภาพข้อมูล/ }));
     const unassignedAction = await screen.findByRole("button", {
       name: new RegExp(`ดูรายชื่อ.*${UNASSIGNED_HEALTH_SERVICE_LABEL_TH.replace(/[()]/g, "\\$&")}`),
     });
     await user.click(unassignedAction);
-    expect(screen.getByRole("button", { name: /ตรวจสอบรายชื่อ อสม\./ })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ })).toHaveAttribute(
       "aria-current",
       "page",
     );

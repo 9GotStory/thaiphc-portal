@@ -46,8 +46,8 @@
   --space-5: 20px;
   --space-6: 24px;
   --space-8: 32px;
-  --header-height: 56px;
-  --sticky-scroll-offset: calc(var(--header-height) + 88px);
+  --header-height: 120px;
+  --sticky-scroll-offset: calc(var(--header-height) + 20px);
 
   /* Radii & Subtle Elevation */
   --radius-sm: 6px;
@@ -95,16 +95,10 @@
   --color-paused-fg: var(--paused-fg);
 }
 
-@media (min-width: 768px) {
-  :root {
-    /* Clear single-row tablet sticky header (56px) + breathing room */
-    --sticky-scroll-offset: calc(var(--header-height) + 20px);
-  }
-}
-
 @media (min-width: 1024px) {
   :root {
-    /* Clear desktop sticky header (56px) + lg:sticky VolunteerFilterBar (~136px) + breathing room */
+    /* Clear the single-row header and sticky VolunteerFilterBar on desktop. */
+    --header-height: 64px;
     --sticky-scroll-offset: calc(var(--header-height) + 160px);
   }
 }

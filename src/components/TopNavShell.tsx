@@ -1,7 +1,6 @@
 import { LayoutDashboard, RefreshCw, ShieldCheck, UserCheck, Users } from "lucide-react";
 import type { OperatorSessionResponse } from "../../shared/contracts.ts";
-
-export type PortalTabId = "dashboard" | "volunteers" | "sync";
+import { PORTAL_PATHS, type PortalTabId } from "../lib/portal-routes.ts";
 
 interface NavItem {
   id: PortalTabId;
@@ -48,50 +47,62 @@ export function TopNavShell({ session, activeTab, onSelectTab }: TopNavShellProp
   const envBadge = getEnvBadgeStyles(session.environment.appEnv);
 
   return (
-    <header className="sticky top-0 z-30 border-b border-border bg-card shadow-[var(--shadow-card)]">
-      <div className="mx-auto flex min-h-14 max-w-[1440px] flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-2 sm:px-6 md:flex-nowrap md:py-0">
+    <header className="sticky top-0 z-30 border-b border-primary/20 bg-card shadow-[var(--shadow-card)]">
+      <div className="mx-auto grid max-w-[1440px] grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-3 gap-y-2 px-4 py-2 sm:px-6 lg:min-h-[calc(var(--header-height)-1px)] lg:grid-cols-[auto_minmax(0,1fr)_auto] lg:py-0">
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
             <ShieldCheck className="h-4 w-4" aria-hidden="true" />
           </span>
           <div className="min-w-0">
-            <span className="block truncate text-sm font-semibold tracking-tight text-foreground sm:text-base">
+            <span className="block text-sm font-semibold tracking-tight text-primary-hover sm:text-base">
               ThaiPHC Portal
             </span>
+            <span className="block text-xs font-medium text-muted-foreground">
+              จ.{scope.provinceNameTh} {scope.provinceCode} / อ.{scope.districtNameTh}{" "}
+              {scope.districtCode}
+            </span>
           </div>
-          <span className="hidden items-center rounded-md border border-primary/25 bg-primary-soft px-2 py-0.5 font-mono text-xs font-medium text-primary-hover tabular-nums sm:inline-flex">
-            จ.{scope.provinceNameTh} {scope.provinceCode} / อ.{scope.districtNameTh}{" "}
-            {scope.districtCode}
-          </span>
         </div>
 
         <nav
           aria-label="เมนูหลัก"
-          className="order-3 flex w-full items-center gap-1 overflow-x-auto border-t border-border pt-1.5 md:order-2 md:w-auto md:border-t-0 md:pt-0"
+          className="col-span-full row-start-2 grid grid-cols-3 gap-2 rounded-xl bg-primary-soft p-1 lg:col-span-1 lg:col-start-2 lg:row-start-1 lg:flex lg:justify-self-center"
         >
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
             return (
-              <button
+              <a
                 key={item.id}
-                type="button"
+                href={PORTAL_PATHS[item.id]}
                 aria-current={isActive ? "page" : undefined}
-                onClick={() => onSelectTab(item.id)}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors duration-150 sm:text-sm motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
+                onClick={(event) => {
+                  if (
+                    event.button !== 0 ||
+                    event.metaKey ||
+                    event.ctrlKey ||
+                    event.shiftKey ||
+                    event.altKey
+                  ) {
+                    return;
+                  }
+                  event.preventDefault();
+                  onSelectTab(item.id);
+                }}
+                className={`flex min-h-11 min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-1.5 text-center text-xs leading-tight font-medium transition-colors duration-150 sm:flex-row sm:px-3 sm:text-sm motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none ${
                   isActive
-                    ? "bg-primary-soft text-primary-hover ring-1 ring-inset ring-primary/25"
-                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                    ? "bg-primary-hover text-primary-foreground"
+                    : "text-primary-hover hover:bg-card"
                 }`}
               >
                 <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span className="whitespace-nowrap">{item.label}</span>
-              </button>
+                <span>{item.label}</span>
+              </a>
             );
           })}
         </nav>
 
-        <div className="order-2 flex min-w-0 items-center gap-2 md:order-3">
+        <div className="col-start-2 row-start-1 flex min-w-0 max-w-full items-center justify-self-end gap-2 lg:col-start-3">
           <span
             className={`inline-flex shrink-0 items-center rounded-md border px-2 py-0.5 font-mono text-xs font-semibold ${envBadge.className}`}
           >

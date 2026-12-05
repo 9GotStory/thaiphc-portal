@@ -168,7 +168,7 @@ export function Gate0ProbePanel({ apiClient }: Gate0ProbePanelProps) {
     probeMutation.error instanceof PortalApiError ? probeMutation.error.code : "PROBE_ERROR";
 
   return (
-    <section className="rounded-xl border border-border bg-card p-5 shadow-[var(--shadow-card)]">
+    <section className="rounded-xl border border-primary/20 bg-primary-soft p-5 shadow-[var(--shadow-card)]">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -197,7 +197,7 @@ export function Gate0ProbePanel({ apiClient }: Gate0ProbePanelProps) {
           type="button"
           disabled={probeMutation.isPending}
           onClick={() => probeMutation.mutate()}
-          className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors duration-150 hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors duration-150 hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
           <RefreshCw
             className={`h-4 w-4 shrink-0 ${probeMutation.isPending ? "animate-spin motion-reduce:animate-none" : ""}`}

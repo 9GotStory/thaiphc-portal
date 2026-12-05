@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import type {
+  DashboardSummaryResponse,
   OperatorSessionResponse,
   VolunteerAuditDrilldownFilter,
   VolunteerPageSize,
@@ -8,7 +9,7 @@ import type { PortalApiClient } from "../api/portal-api-client.ts";
 import { Gate0ProbePanel } from "./Gate0ProbePanel.tsx";
 import { ManualSyncConsole } from "./ManualSyncConsole.tsx";
 import { QualityDashboard } from "./QualityDashboard.tsx";
-import type { PortalTabId } from "./TopNavShell.tsx";
+import type { PortalTabId } from "../lib/portal-routes.ts";
 import { VolunteerAuditWorkspace } from "./VolunteerAuditWorkspace.tsx";
 import {
   EMPTY_VOLUNTEER_FILTER_DRAFT,
@@ -23,6 +24,10 @@ interface WorkspaceViewProps {
 }
 
 export function WorkspaceView({ activeTab, session, apiClient, onNavigate }: WorkspaceViewProps) {
+  const [dashboardFilters, setDashboardFilters] = useState<DashboardSummaryResponse["filters"]>({
+    subdistrictCode: null,
+    healthServiceCode: null,
+  });
   const [auditDraft, setAuditDraft] = useState<VolunteerFilterDraft>(() => ({
     ...EMPTY_VOLUNTEER_FILTER_DRAFT,
   }));
@@ -114,6 +119,8 @@ export function WorkspaceView({ activeTab, session, apiClient, onNavigate }: Wor
   return (
     <QualityDashboard
       apiClient={apiClient}
+      filters={dashboardFilters}
+      onChangeFilters={setDashboardFilters}
       onNavigateSync={() => onNavigate("sync")}
       onDrillDown={handleDashboardDrillDown}
     />

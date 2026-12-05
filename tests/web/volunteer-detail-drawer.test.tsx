@@ -374,7 +374,7 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
 
     renderApp(api);
     await screen.findByText("officer.song@moph.go.th");
-    await user.click(screen.getByRole("button", { name: /ตรวจสอบรายชื่อ อสม\./ }));
+    await user.click(screen.getByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ }));
 
     const inspectButton = await screen.findByRole("button", {
       name: /ตรวจสอบ 6 แท็บ นายสมชาย ใจดี/,
@@ -501,7 +501,7 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
 
     renderApp(api);
     await screen.findByText("officer.song@moph.go.th");
-    await user.click(screen.getByRole("button", { name: /ตรวจสอบรายชื่อ อสม\./ }));
+    await user.click(screen.getByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ }));
     await user.click(await screen.findByRole("button", { name: /ตรวจสอบ 6 แท็บ นายสมชาย ใจดี/ }));
 
     const dialog = await screen.findByRole("dialog", { name: /นายสมชาย ใจดี/ });
@@ -540,7 +540,7 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
 
     renderApp(api);
     await screen.findByText("officer.song@moph.go.th");
-    await user.click(screen.getByRole("button", { name: /ตรวจสอบรายชื่อ อสม\./ }));
+    await user.click(screen.getByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ }));
 
     const inspectButton = await screen.findByRole("button", {
       name: /ตรวจสอบ 6 แท็บ นายสมชาย ใจดี/,
@@ -631,7 +631,7 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
 
     renderApp(api);
     await screen.findByText("officer.song@moph.go.th");
-    await user.click(screen.getByRole("button", { name: /ตรวจสอบรายชื่อ อสม\./ }));
+    await user.click(screen.getByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ }));
 
     // Open drawer for osm-drawer-01
     await user.click(await screen.findByRole("button", { name: /ตรวจสอบ 6 แท็บ นายสมชาย ใจดี/ }));

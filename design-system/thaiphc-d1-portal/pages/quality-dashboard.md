@@ -12,13 +12,15 @@ Give `District Operator` officers an immediate, scannable picture of Song distri
   - Left: Page title (`ภาพรวมคุณภาพข้อมูล อสม. — อ.สอง (5406)`) + optional filter dropdowns (`ทุกตำบล` / select 1 of 8 subdistricts, `ทุกหน่วยบริการ`).
   - Right: Last `Manual Sync` timestamp pill (clicking navigates to Manual Sync Console) + primary CTA `ส่งออกรายงานแจ้งแก้ไข (รพ.สต.)`.
 
-### 2. Primary KPI Row (5-Column Dense Grid: `grid-cols-2 lg:grid-cols-5 gap-3`)
-Each KPI card is clickable to drill directly into the Volunteer Audit Workspace with the corresponding filter applied:
+### 2. Critical drill-down and supporting KPIs
+
+Place a full-width Critical action above the supporting grid. Display the number of affected volunteers, percentage and scope returned by the dashboard API. The action opens page 1 of the volunteer list with the confirmed subdistrict and health service filters, `CRITICAL` severity and `ACTIVE` presence. While the scope updates, show the previous confirmed result with a status message and disable its Critical action.
+
+Display the remaining clickable KPIs in two columns on small screens and four on desktop. Each opens the volunteer list with the corresponding filter.
 1. **อสม. ปกติทั้งหมด (`ACTIVE`):** Total synced active volunteers (`1,571`) + subtitle of last sync date.
 2. **ข้อมูลสมบูรณ์ 100% (`CLEAN`):** Count + percentage (`bg-clean-bg` left accent bar, `CheckCircle2`).
-3. **มีข้อบกพร่องสำคัญ (`CRITICAL`):** Count + percentage (`bg-critical-bg` tint, `OctagonAlert`, bold crimson count).
-4. **มีข้อสังเกตข้ามแท็บ (`WARNING` เท่านั้น):** Count + percentage (`bg-warning-bg` tint, `AlertTriangle`).
-5. **ไม่พบในต้นทาง (`MISSING_IN_SOURCE`):** Count (`bg-missing-bg` tint, `UserMinus`) — highlighted only when `> 0`.
+3. **มีข้อสังเกตข้ามแท็บ (`WARNING` เท่านั้น):** Count and percentage (`bg-warning-bg`, `AlertTriangle`).
+4. **ไม่พบในต้นทาง (`MISSING_IN_SOURCE`):** Count (`bg-missing-bg`, `UserMinus`), highlighted when greater than zero.
 
 ### 3. Main Analytical Split (`grid-cols-1 xl:grid-cols-12 gap-5`)
 - **Left (`xl:col-span-7`) — Top Missing / Malformed Fields Ranking (`Horizontal Bar Chart`):**

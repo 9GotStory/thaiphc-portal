@@ -136,7 +136,8 @@ Configure all tokens CSS-first using Tailwind CSS v4 `@import "tailwindcss";`, `
   --space-5: 20px;
   --space-6: 24px;
   --space-8: 32px;
-  --header-height: 56px;
+  --header-height: 120px;
+  --sticky-scroll-offset: calc(var(--header-height) + 20px);
 
   /* Radii & Subtle Elevation */
   --radius-sm: 6px;
@@ -166,8 +167,15 @@ Configure all tokens CSS-first using Tailwind CSS v4 `@import "tailwindcss";`, `
   --color-destructive-foreground: var(--destructive-foreground);
 }
 
+@media (min-width: 1024px) {
+  :root {
+    --header-height: 64px;
+    --sticky-scroll-offset: calc(var(--header-height) + 160px);
+  }
+}
+
 html {
-  scroll-padding-top: calc(var(--header-height) + 16px);
+  scroll-padding-top: var(--sticky-scroll-offset);
 }
 ```
 
@@ -193,10 +201,9 @@ html {
 
 ## 5. App Shell, Layout & Responsive Breakpoints
 
-- **Top Navigation Bar (Sticky, `h-14` / `56px`, `bg-card border-b border-border`):**
-  - Left: Portal title (`ThaiPHC D1 Portal`) + fixed scope pill (`จ.แพร่ 54 / อ.สอง 5406`).
-  - Center: 3 primary navigation tabs with active bottom/pill indicator (`แดชบอร์ดคุณภาพข้อมูล`, `ตรวจสอบรายชื่อ อสม.`, `ซิงก์ข้อมูล ThaiPHC`).
-  - Right: Last synced timestamp badge + authenticated `District Operator` email pill (from Cloudflare Access).
+- **Sticky top navigation.** Use one row from `1024px` and a full-width, three-column menu beneath the portal identity on narrower screens. Show the portal title, Geographic Scope, environment badge and authenticated `District Operator` email.
+- **Primary navigation links.** Use `/` for the dashboard, `/volunteers` for the volunteer list and `/sync` for `Manual Sync`. Give each link a text label, icon, visible keyboard focus and a target at least `44px` tall. Use `primary-soft` for the menu surface and `primary-hover` with white text and `aria-current="page"` for the current page. Place a skip link before the header and focus the main landmark when switching pages.
+- **Session status.** Before authorization, show a centered status card on the soft teal surface. Announce verification with a status region. Announce access denials and connection failures with an alert and offer a retry. Cloudflare Access handles authentication. Show Gate 0 on `Manual Sync` when the authenticated environment enables it.
 - **Content Container:** `max-w-[1440px] mx-auto px-4 sm:px-6 py-4 sm:py-6 space-y-5` — optimized for desktop widescreen auditing (`1280px–1440px`) while degrading gracefully at `768px` (tablet) and `375px` (mobile) via `overflow-x-auto` table wrappers and stacked filter panels.
 - **Compact Badge Collections (`html-tailwind` verified):** Always wrap multi-defect chip lists in `flex flex-wrap gap-1.5` with `min-w-0 whitespace-nowrap truncate` on labels and `shrink-0` on icons — never clip chips inside fixed-height `overflow-hidden` rows.
 

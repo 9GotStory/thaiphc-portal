@@ -352,7 +352,7 @@ describe("Seam 2 — Volunteer Audit Workspace, Multi-Filter Search & Dashboard 
     renderApp(api);
     await screen.findByText("officer.song@moph.go.th");
 
-    await user.click(screen.getByRole("button", { name: /ตรวจสอบรายชื่อ อสม\./ }));
+    await user.click(screen.getByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ }));
 
     const table = await screen.findByRole("table", { name: /ตารางตรวจสอบรายชื่อ อสม\./ });
     const headers = within(table).getAllByRole("columnheader");
@@ -408,7 +408,7 @@ describe("Seam 2 — Volunteer Audit Workspace, Multi-Filter Search & Dashboard 
 
     renderApp(api);
     await screen.findByText("officer.song@moph.go.th");
-    await user.click(screen.getByRole("button", { name: /ตรวจสอบรายชื่อ อสม\./ }));
+    await user.click(screen.getByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ }));
     await screen.findByRole("table", { name: /ตารางตรวจสอบรายชื่อ อสม\./ });
 
     // Village select is disabled until a subdistrict is selected
@@ -482,7 +482,7 @@ describe("Seam 2 — Volunteer Audit Workspace, Multi-Filter Search & Dashboard 
 
     renderApp(api);
     await screen.findByText("officer.song@moph.go.th");
-    await user.click(screen.getByRole("button", { name: /ตรวจสอบรายชื่อ อสม\./ }));
+    await user.click(screen.getByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ }));
 
     const table = await screen.findByRole("table", { name: /ตารางตรวจสอบรายชื่อ อสม\./ });
     expect(within(table).getAllByRole("row").slice(1)).toHaveLength(25);
@@ -506,6 +506,61 @@ describe("Seam 2 — Volunteer Audit Workspace, Multi-Filter Search & Dashboard 
     expect(within(table).getAllByRole("row").slice(1)).toHaveLength(30);
     expect(prevButton).toBeDisabled();
     expect(nextButton).toBeDisabled();
+  });
+
+  it("waits for the confirmed Critical scope and opens the matching first page", async () => {
+    const user = userEvent.setup();
+    let resolveScopedSummary!: (summary: DashboardSummaryResponse) => void;
+    const scopedSummary = new Promise<DashboardSummaryResponse>((resolve) => {
+      resolveScopedSummary = resolve;
+    });
+    const api = createMockPortalApi({
+      dashboardSummary: (filters) => ({
+        ...POPULATED_DASHBOARD,
+        filters: {
+          subdistrictCode: filters?.subdistrictCode ?? null,
+          healthServiceCode: filters?.healthServiceCode ?? null,
+        },
+      }),
+      volunteers: (filters) => buildMockVolunteerResponse(filters),
+    });
+    const getSummary = api.getDashboardSummary;
+    vi.spyOn(api, "getDashboardSummary").mockImplementation((filters) =>
+      filters?.healthServiceCode ? scopedSummary : getSummary(filters),
+    );
+    const listRequests = vi.spyOn(api, "getVolunteers");
+
+    renderApp(api);
+    await screen.findByRole("button", { name: /มีข้อบกพร่องสำคัญ/ });
+    await user.selectOptions(screen.getByLabelText("กรองตามตำบล"), "540601");
+    await user.selectOptions(screen.getByLabelText("กรองตามหน่วยบริการ"), "UNASSIGNED");
+    const updating = await screen.findByRole("button", { name: /มีข้อบกพร่องสำคัญ/ });
+    expect(updating).toBeDisabled();
+    expect(listRequests).not.toHaveBeenCalled();
+
+    resolveScopedSummary({
+      ...POPULATED_DASHBOARD,
+      filters: { subdistrictCode: "540601", healthServiceCode: "UNASSIGNED" },
+    });
+    const critical = await screen.findByRole("button", {
+      name: /มีข้อบกพร่องสำคัญ.*1 คน.*บ้านหนุน.*ยังไม่ระบุหน่วยบริการ/,
+    });
+    expect(critical).toBeEnabled();
+    await user.click(critical);
+
+    expect(await screen.findByText("นางมาลี ศรีสุข")).toBeInTheDocument();
+    expect(screen.queryByText("นายสมชาย ใจดี")).not.toBeInTheDocument();
+    expect(listRequests).toHaveBeenCalledWith(
+      expect.objectContaining({
+        page: 1,
+        subdistrictCode: "540601",
+        healthServiceCode: "UNASSIGNED",
+        severity: "CRITICAL",
+        presenceStatus: "ACTIVE",
+      }),
+    );
+    expect(window.location.pathname).toBe("/volunteers");
+    expect(window.location.search).toBe("");
   });
 
   it("transfers exact filters from Dashboard KPI cards, Top Missing Field bars, subdistrict rows, and health-service rows directly into the Volunteer Audit Workspace", async () => {
@@ -532,7 +587,7 @@ describe("Seam 2 — Volunteer Audit Workspace, Multi-Filter Search & Dashboard 
     expect(screen.getByText(/พบ 1 จาก 3 รายการ/)).toBeInTheDocument();
 
     // 2. Return to Dashboard & click Top Missing Field bar -> ruleCode=CRITICAL_POSTAL_CODE + presenceStatus=ACTIVE pre-applied
-    await user.click(screen.getByRole("button", { name: /แดชบอร์ดคุณภาพข้อมูล/ }));
+    await user.click(screen.getByRole("link", { name: /แดชบอร์ดคุณภาพข้อมูล/ }));
     await user.click(await screen.findByRole("button", { name: /รหัสไปรษณีย์/ }));
     expect(await screen.findByLabelText("ฟิลด์ที่ขาด (Quality Rule)")).toHaveValue(
       "CRITICAL_POSTAL_CODE",
@@ -545,7 +600,7 @@ describe("Seam 2 — Volunteer Audit Workspace, Multi-Filter Search & Dashboard 
     });
 
     // 3. Return to Dashboard & click subdistrict 540601 row -> subdistrict=540601 + presenceStatus=ACTIVE pre-applied & village unlocked
-    await user.click(screen.getByRole("button", { name: /แดชบอร์ดคุณภาพข้อมูล/ }));
+    await user.click(screen.getByRole("link", { name: /แดชบอร์ดคุณภาพข้อมูล/ }));
     const subdistrictTable = await screen.findByRole("table", { name: /ตารางความสมบูรณ์รายตำบล/ });
     await user.click(within(subdistrictTable).getByRole("button", { name: /540601.*บ้านหนุน/ }));
     expect(await screen.findByLabelText("ตำบล")).toHaveValue("540601");
@@ -557,7 +612,7 @@ describe("Seam 2 — Volunteer Audit Workspace, Multi-Filter Search & Dashboard 
     });
 
     // 4. Return to Dashboard & click Unassigned health-service row -> healthService=UNASSIGNED + presenceStatus=ACTIVE pre-applied
-    await user.click(screen.getByRole("button", { name: /แดชบอร์ดคุณภาพข้อมูล/ }));
+    await user.click(screen.getByRole("link", { name: /แดชบอร์ดคุณภาพข้อมูล/ }));
     const unassignedBtn = await screen.findByRole("button", {
       name: new RegExp(`ดูรายชื่อ.*${UNASSIGNED_HEALTH_SERVICE_LABEL_TH.replace(/[()]/g, "\\$&")}`),
     });
@@ -570,7 +625,7 @@ describe("Seam 2 — Volunteer Audit Workspace, Multi-Filter Search & Dashboard 
     });
 
     // 5. Return to Dashboard & click MISSING_IN_SOURCE KPI card -> presenceStatus=MISSING_IN_SOURCE chip pressed
-    await user.click(screen.getByRole("button", { name: /แดชบอร์ดคุณภาพข้อมูล/ }));
+    await user.click(screen.getByRole("link", { name: /แดชบอร์ดคุณภาพข้อมูล/ }));
     await user.click(await screen.findByRole("button", { name: /ไม่พบในต้นทาง/ }));
     const missingChip = await screen.findByRole("button", { name: /เฉพาะ MISSING_IN_SOURCE/ });
     expect(missingChip).toHaveAttribute("aria-pressed", "true");
@@ -580,7 +635,7 @@ describe("Seam 2 — Volunteer Audit Workspace, Multi-Filter Search & Dashboard 
     });
 
     // 6. Return to Dashboard & click ACTIVE, CLEAN (0 ACTIVE rows — excludes MISSING_IN_SOURCE), and WARNING KPI cards
-    await user.click(screen.getByRole("button", { name: /แดชบอร์ดคุณภาพข้อมูล/ }));
+    await user.click(screen.getByRole("link", { name: /แดชบอร์ดคุณภาพข้อมูล/ }));
     await user.click(await screen.findByRole("button", { name: /อสม\. ปกติทั้งหมด/ }));
     expect(await screen.findByRole("button", { name: /เฉพาะ ACTIVE/ })).toHaveAttribute(
       "aria-pressed",
@@ -588,7 +643,7 @@ describe("Seam 2 — Volunteer Audit Workspace, Multi-Filter Search & Dashboard 
     );
     expect(receivedFilters.at(-1)).toMatchObject({ presenceStatus: "ACTIVE", page: 1 });
 
-    await user.click(screen.getByRole("button", { name: /แดชบอร์ดคุณภาพข้อมูล/ }));
+    await user.click(screen.getByRole("link", { name: /แดชบอร์ดคุณภาพข้อมูล/ }));
     await user.click(await screen.findByRole("button", { name: /ข้อมูลสมบูรณ์ 100%/ }));
     expect(await screen.findByLabelText("ระดับปัญหา")).toHaveValue("CLEAN");
     expect(receivedFilters.at(-1)).toMatchObject({
@@ -598,7 +653,7 @@ describe("Seam 2 — Volunteer Audit Workspace, Multi-Filter Search & Dashboard 
     });
     expect(await screen.findByText(/พบ 0 จาก 3 รายการ/)).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /แดชบอร์ดคุณภาพข้อมูล/ }));
+    await user.click(screen.getByRole("link", { name: /แดชบอร์ดคุณภาพข้อมูล/ }));
     await user.click(await screen.findByRole("button", { name: /มีข้อสังเกตข้ามแท็บ/ }));
     expect(await screen.findByLabelText("ระดับปัญหา")).toHaveValue("WARNING");
     expect(receivedFilters.at(-1)).toMatchObject({
@@ -610,8 +665,8 @@ describe("Seam 2 — Volunteer Audit Workspace, Multi-Filter Search & Dashboard 
     // 7. Clearing filters and navigating away & back via Top Nav must NOT resurrect the old drill-down
     await user.click(screen.getByRole("button", { name: /ล้างตัวกรอง/ }));
     expect(await screen.findByText(/พบ 3 จาก 3 รายการ/)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /แดชบอร์ดคุณภาพข้อมูล/ }));
-    await user.click(screen.getByRole("button", { name: /ตรวจสอบรายชื่อ อสม\./ }));
+    await user.click(screen.getByRole("link", { name: /แดชบอร์ดคุณภาพข้อมูล/ }));
+    await user.click(screen.getByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ }));
     expect(await screen.findByLabelText("ระดับปัญหา")).toHaveValue("");
     expect(screen.getByText(/พบ 3 จาก 3 รายการ/)).toBeInTheDocument();
   });

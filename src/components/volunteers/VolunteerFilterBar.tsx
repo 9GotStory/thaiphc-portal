@@ -63,7 +63,7 @@ export function VolunteerFilterBar({
   return (
     <section
       aria-label="ตัวกรองและค้นหารายชื่อ อสม."
-      className="space-y-3 rounded-xl border border-border bg-card p-3.5 shadow-[var(--shadow-card)] lg:sticky lg:top-14 lg:z-20"
+      className="space-y-3 rounded-xl border border-border bg-card p-3.5 shadow-[var(--shadow-card)] lg:sticky lg:top-[var(--header-height)] lg:z-20"
     >
       {/* Row 1: Search + Primary Selects */}
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-12">
