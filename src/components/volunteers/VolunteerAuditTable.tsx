@@ -7,7 +7,7 @@ import {
   ChevronsRight,
   Eye,
   OctagonAlert,
-  ShieldCheck,
+  LockKeyhole,
   StickyNote,
   UserMinus,
 } from "lucide-react";
@@ -20,6 +20,9 @@ import {
 import { formatNumber } from "../../lib/formatters.ts";
 
 const MAX_VISIBLE_DEFECT_CHIPS = 3;
+const DESKTOP_COLUMN_CLASS = "hidden px-3 xl:table-cell";
+const PAGER_BUTTON_CLASS =
+  "inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-md border border-input bg-card text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2";
 
 interface VolunteerAuditTableProps {
   items: readonly VolunteerAuditListItem[];
@@ -35,29 +38,41 @@ interface VolunteerAuditTableProps {
   ) => void;
 }
 
+const SEVERITY_PRESENTATION = {
+  CRITICAL: {
+    label: "ข้อบกพร่องสำคัญ",
+    Icon: OctagonAlert,
+    colors: "border-critical-border bg-critical-bg text-critical-fg",
+  },
+  WARNING: {
+    label: "มีข้อสังเกต",
+    Icon: AlertTriangle,
+    colors: "border-warning-border bg-warning-bg text-warning-fg",
+  },
+  CLEAN: {
+    label: "ข้อมูลสมบูรณ์",
+    Icon: CheckCircle2,
+    colors: "border-clean-border bg-clean-bg text-clean-fg",
+  },
+} satisfies Record<
+  VolunteerAuditListItem["severity"],
+  { label: string; Icon: typeof OctagonAlert; colors: string }
+>;
+
 function SeverityPill({ item }: { item: VolunteerAuditListItem }) {
-  if (item.severity === "CRITICAL") {
-    return (
-      <span className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-critical-border bg-critical-bg px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-critical-fg">
-        <OctagonAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        <span>CRITICAL</span>
-        <span>({item.openCriticalCount})</span>
-      </span>
-    );
-  }
-  if (item.severity === "WARNING") {
-    return (
-      <span className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-warning-border bg-warning-bg px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-warning-fg">
-        <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        <span>WARNING</span>
-        <span>({item.openWarningCount})</span>
-      </span>
-    );
-  }
+  const { label, Icon, colors } = SEVERITY_PRESENTATION[item.severity];
+  const count = item.severity === "CRITICAL" ? item.openCriticalCount : item.openWarningCount;
+
   return (
-    <span className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-clean-border bg-clean-bg px-2 py-0.5 font-mono text-xs font-semibold text-clean-fg">
-      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-      <span>CLEAN</span>
+    <span
+      className={`inline-flex flex-col rounded border px-1.5 py-0.5 text-xs font-medium ${colors}`}
+    >
+      <span className="inline-flex items-center gap-1 whitespace-nowrap font-mono text-[11px] font-semibold tabular-nums">
+        <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
+        {item.severity}
+        {item.severity !== "CLEAN" ? ` (${count})` : ""}
+      </span>
+      <span>{label}</span>
     </span>
   );
 }
@@ -89,32 +104,32 @@ export function VolunteerAuditTable({
       <div className="overflow-x-auto">
         <table
           aria-label="ตารางตรวจสอบรายชื่อ อสม."
-          className="w-full min-w-[1040px] border-collapse text-left"
+          className="w-full border-collapse text-left xl:min-w-[1040px]"
         >
           <thead>
             <tr className="border-b border-border bg-muted/70 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              <th scope="col" className="px-3 py-2.5">
+              <th scope="col" className="px-2 py-2.5 sm:px-3">
                 ชื่อ-นามสกุล / รหัส อสม.
               </th>
-              <th scope="col" className="px-3 py-2.5">
+              <th scope="col" className={`${DESKTOP_COLUMN_CLASS} py-2.5`}>
                 เลขบัตรประชาชน
               </th>
-              <th scope="col" className="px-3 py-2.5">
+              <th scope="col" className={`${DESKTOP_COLUMN_CLASS} py-2.5`}>
                 พื้นที่
               </th>
-              <th scope="col" className="px-3 py-2.5">
+              <th scope="col" className={`${DESKTOP_COLUMN_CLASS} py-2.5`}>
                 หน่วยบริการ
               </th>
-              <th scope="col" className="px-3 py-2.5">
+              <th scope="col" className="px-1 py-2.5 sm:px-3">
                 ระดับปัญหา
               </th>
-              <th scope="col" className="px-3 py-2.5">
+              <th scope="col" className={`${DESKTOP_COLUMN_CLASS} py-2.5`}>
                 รายการข้อมูลไม่สมบูรณ์
               </th>
-              <th scope="col" className="px-3 py-2.5">
+              <th scope="col" className={`${DESKTOP_COLUMN_CLASS} py-2.5`}>
                 บันทึกติดตาม
               </th>
-              <th scope="col" className="px-3 py-2.5 text-right">
+              <th scope="col" className="px-2 py-2.5 text-right sm:px-3">
                 จัดการ
               </th>
             </tr>
@@ -136,28 +151,45 @@ export function VolunteerAuditTable({
                   className="cursor-pointer transition-colors duration-150 hover:bg-muted/50 motion-reduce:transition-none"
                 >
                   {/* 1. Full Name / OSM Code / MISSING_IN_SOURCE */}
-                  <td className="px-3 py-2.5 align-top">
+                  <td className="px-2 py-2.5 align-top sm:px-3">
                     <div className="space-y-1">
-                      <p className="font-medium leading-snug text-foreground">{item.fullName}</p>
+                      <p className="font-medium leading-snug wrap-anywhere text-foreground">
+                        {item.fullName}
+                      </p>
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-mono text-xs tabular-nums text-muted-foreground">
+                        <span className="font-mono text-xs wrap-anywhere tabular-nums text-muted-foreground">
                           {item.osmCode ?? "—"}
                         </span>
                         {item.presenceStatus === "MISSING_IN_SOURCE" ? (
-                          <span className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-missing-border bg-missing-bg px-1.5 py-0.5 font-mono text-[11px] font-semibold text-missing-fg">
-                            <UserMinus className="h-3 w-3 shrink-0" aria-hidden="true" />
-                            <span>MISSING_IN_SOURCE</span>
+                          <span className="inline-flex min-w-0 items-start gap-1 rounded border border-missing-border bg-missing-bg px-1.5 py-0.5 text-xs font-semibold text-missing-fg">
+                            <UserMinus className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+                            <span className="min-w-0">
+                              <span className="block font-mono text-[11px] wrap-anywhere">
+                                MISSING_IN_SOURCE
+                              </span>
+                              ไม่พบในต้นทาง
+                            </span>
                           </span>
                         ) : null}
                       </div>
+                      {item.citizenIdMasked ? (
+                        <p className="flex items-center gap-1 font-mono text-xs tabular-nums text-muted-foreground xl:hidden">
+                          <LockKeyhole
+                            className="h-3 w-3 shrink-0 text-primary-hover"
+                            aria-hidden="true"
+                          />
+                          <span className="sr-only">เลขบัตรประชาชนแบบปิดบัง </span>
+                          <span className="min-w-0 wrap-anywhere">{item.citizenIdMasked}</span>
+                        </p>
+                      ) : null}
                     </div>
                   </td>
 
                   {/* 2. Masked Citizen ID */}
-                  <td className="px-3 py-2.5 align-top">
+                  <td className={`${DESKTOP_COLUMN_CLASS} py-2.5 align-top`}>
                     {item.citizenIdMasked ? (
                       <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded border border-primary/20 bg-primary-soft px-2 py-0.5 font-mono text-xs font-medium tabular-nums text-primary-hover">
-                        <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <LockKeyhole className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                         <span>{item.citizenIdMasked}</span>
                       </span>
                     ) : (
@@ -166,7 +198,7 @@ export function VolunteerAuditTable({
                   </td>
 
                   {/* 3. Location */}
-                  <td className="px-3 py-2.5 align-top">
+                  <td className={`${DESKTOP_COLUMN_CLASS} py-2.5 align-top`}>
                     <div className="space-y-0.5">
                       <p className="whitespace-nowrap text-sm leading-snug text-foreground">
                         {formatLocationPrimary(item)}
@@ -178,7 +210,7 @@ export function VolunteerAuditTable({
                   </td>
 
                   {/* 4. Health Service */}
-                  <td className="px-3 py-2.5 align-top">
+                  <td className={`${DESKTOP_COLUMN_CLASS} py-2.5 align-top`}>
                     {item.isHealthServiceUnassigned ? (
                       <span className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-critical-border bg-critical-bg px-2 py-0.5 text-xs font-semibold text-critical-fg">
                         <OctagonAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -195,12 +227,12 @@ export function VolunteerAuditTable({
                   </td>
 
                   {/* 5. Severity */}
-                  <td className="px-3 py-2.5 align-top">
+                  <td className="px-1 py-2.5 align-top sm:px-3">
                     <SeverityPill item={item} />
                   </td>
 
                   {/* 6. Missing / Malformed Field Chips */}
-                  <td className="max-w-[280px] px-3 py-2.5 align-top">
+                  <td className={`${DESKTOP_COLUMN_CLASS} max-w-[280px] py-2.5 align-top`}>
                     {visibleDefects.length === 0 ? (
                       <span className="text-xs text-muted-foreground">ครบถ้วน</span>
                     ) : (
@@ -234,7 +266,7 @@ export function VolunteerAuditTable({
                   </td>
 
                   {/* 7. Latest Tracking Note */}
-                  <td className="max-w-[200px] px-3 py-2.5 align-top">
+                  <td className={`${DESKTOP_COLUMN_CLASS} max-w-[200px] py-2.5 align-top`}>
                     {item.latestNote ? (
                       <div className="space-y-1">
                         <span className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-slate-300 bg-slate-50 px-2 py-0.5 text-xs font-medium text-slate-700">
@@ -254,7 +286,7 @@ export function VolunteerAuditTable({
                   </td>
 
                   {/* 8. Action */}
-                  <td className="px-3 py-2.5 text-right align-top">
+                  <td className="px-2 py-2.5 text-right align-top sm:px-3">
                     <button
                       type="button"
                       data-inspect-trigger="true"
@@ -262,11 +294,11 @@ export function VolunteerAuditTable({
                         e.stopPropagation();
                         onInspectVolunteer(item, e.currentTarget);
                       }}
-                      aria-label={`ตรวจสอบ 6 แท็บ ${item.fullName}`}
-                      className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-input bg-card px-2.5 py-1 text-xs font-medium text-foreground transition-colors duration-150 hover:bg-muted motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                      aria-label={`เปิดโปรไฟล์ ${item.fullName}`}
+                      className="inline-flex min-h-11 items-center gap-1 whitespace-nowrap rounded-lg border border-primary/25 bg-primary-soft px-2 py-1 text-xs font-medium text-primary-hover hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:px-2.5"
                     >
-                      <Eye className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
-                      <span>ตรวจสอบ 6 แท็บ</span>
+                      <Eye className="hidden h-3.5 w-3.5 shrink-0 sm:block" aria-hidden="true" />
+                      <span>เปิดโปรไฟล์</span>
                     </button>
                   </td>
                 </tr>
@@ -288,7 +320,7 @@ export function VolunteerAuditTable({
               aria-label="แสดงหน้าละ"
               value={String(pageSize)}
               onChange={(e) => onChangePageSize(Number(e.target.value) as VolunteerPageSize)}
-              className="rounded-md border border-input bg-card px-2 py-1 font-mono text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              className="min-h-11 rounded-md border border-input bg-card px-2 py-1 font-mono text-sm font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
               {ALLOWED_VOLUNTEER_PAGE_SIZES.map((size) => (
                 <option key={size} value={String(size)}>
@@ -310,7 +342,7 @@ export function VolunteerAuditTable({
             aria-label="หน้าแรก"
             disabled={!canGoPrev}
             onClick={() => onChangePage(1)}
-            className="inline-flex items-center rounded-md border border-input bg-card p-1.5 text-foreground transition-colors duration-150 hover:bg-muted disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            className={PAGER_BUTTON_CLASS}
           >
             <ChevronsLeft className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -319,10 +351,10 @@ export function VolunteerAuditTable({
             aria-label="หน้าก่อนหน้า"
             disabled={!canGoPrev}
             onClick={() => onChangePage(page - 1)}
-            className="inline-flex items-center gap-1 rounded-md border border-input bg-card px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors duration-150 hover:bg-muted disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            className={PAGER_BUTTON_CLASS}
           >
             <ChevronLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>ก่อนหน้า</span>
+            <span className="hidden pr-2 text-xs sm:inline">ก่อนหน้า</span>
           </button>
 
           <span className="px-2 font-mono text-xs font-semibold tabular-nums text-foreground">
@@ -335,9 +367,9 @@ export function VolunteerAuditTable({
             aria-label="หน้าถัดไป"
             disabled={!canGoNext}
             onClick={() => onChangePage(page + 1)}
-            className="inline-flex items-center gap-1 rounded-md border border-input bg-card px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors duration-150 hover:bg-muted disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            className={PAGER_BUTTON_CLASS}
           >
-            <span>ถัดไป</span>
+            <span className="hidden pl-2 text-xs sm:inline">ถัดไป</span>
             <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           </button>
           <button
@@ -345,7 +377,7 @@ export function VolunteerAuditTable({
             aria-label="หน้าสุดท้าย"
             disabled={!canGoNext}
             onClick={() => onChangePage(safeTotalPages)}
-            className="inline-flex items-center rounded-md border border-input bg-card p-1.5 text-foreground transition-colors duration-150 hover:bg-muted disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            className={PAGER_BUTTON_CLASS}
           >
             <ChevronsRight className="h-4 w-4" aria-hidden="true" />
           </button>

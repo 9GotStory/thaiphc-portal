@@ -170,7 +170,6 @@ Configure all tokens CSS-first using Tailwind CSS v4 `@import "tailwindcss";`, `
 @media (min-width: 1024px) {
   :root {
     --header-height: 64px;
-    --sticky-scroll-offset: calc(var(--header-height) + 160px);
   }
 }
 

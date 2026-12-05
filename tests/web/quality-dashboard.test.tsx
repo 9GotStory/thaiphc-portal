@@ -460,9 +460,9 @@ describe("Seam 2 — Quality Dashboard UI via PortalApiClient (MockPortalApi)", 
     await user.click(screen.getByRole("link", { name: /แดชบอร์ดคุณภาพข้อมูล/ }));
     const postalBarButton = await screen.findByRole("button", { name: /รหัสไปรษณีย์/ });
     await user.click(postalBarButton);
-    expect(await screen.findByLabelText("ฟิลด์ที่ขาด (Quality Rule)")).toHaveValue(
-      "CRITICAL_POSTAL_CODE",
-    );
+    expect(
+      await screen.findByRole("button", { name: "นำตัวกรอง เกณฑ์: รหัสไปรษณีย์ ออก" }),
+    ).toBeVisible();
 
     // 3. Return and click subdistrict row 540601 -> subdistrictCode=540601
     await user.click(screen.getByRole("link", { name: /แดชบอร์ดคุณภาพข้อมูล/ }));

@@ -377,7 +377,7 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
     await user.click(screen.getByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ }));
 
     const inspectButton = await screen.findByRole("button", {
-      name: /ตรวจสอบ 6 แท็บ นายสมชาย ใจดี/,
+      name: /เปิดโปรไฟล์ นายสมชาย ใจดี/,
     });
     await user.click(inspectButton);
 
@@ -502,7 +502,7 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
     renderApp(api);
     await screen.findByText("officer.song@moph.go.th");
     await user.click(screen.getByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ }));
-    await user.click(await screen.findByRole("button", { name: /ตรวจสอบ 6 แท็บ นายสมชาย ใจดี/ }));
+    await user.click(await screen.findByRole("button", { name: /เปิดโปรไฟล์ นายสมชาย ใจดี/ }));
 
     const dialog = await screen.findByRole("dialog", { name: /นายสมชาย ใจดี/ });
     const defectSummary = within(dialog).getByRole("region", {
@@ -543,7 +543,7 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
     await user.click(screen.getByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ }));
 
     const inspectButton = await screen.findByRole("button", {
-      name: /ตรวจสอบ 6 แท็บ นายสมชาย ใจดี/,
+      name: /เปิดโปรไฟล์ นายสมชาย ใจดี/,
     });
     await user.click(inspectButton);
 
@@ -634,7 +634,7 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
     await user.click(screen.getByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ }));
 
     // Open drawer for osm-drawer-01
-    await user.click(await screen.findByRole("button", { name: /ตรวจสอบ 6 แท็บ นายสมชาย ใจดี/ }));
+    await user.click(await screen.findByRole("button", { name: /เปิดโปรไฟล์ นายสมชาย ใจดี/ }));
     const dialog = await screen.findByRole("dialog", { name: /นายสมชาย ใจดี/ });
 
     // Internal-only ThaiPHC isolation notice must be clearly visible
@@ -668,7 +668,8 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /เฉพาะมีบันทึกติดตาม/ }));
+    await user.click(screen.getByText("ตัวกรองเพิ่มเติม"));
+    await user.click(screen.getByRole("checkbox", { name: "เฉพาะมีบันทึกติดตาม" }));
     const table = await screen.findByRole("table", { name: /ตารางตรวจสอบรายชื่อ อสม\./ });
     expect(table).toHaveTextContent("รอซิงก์ยืนยัน");
     expect(table).toHaveTextContent("รพ.สต. แก้ไขใน ThaiPHC แล้ว รอซิงก์ยืนยัน");

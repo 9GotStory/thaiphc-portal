@@ -97,9 +97,8 @@
 
 @media (min-width: 1024px) {
   :root {
-    /* Clear the single-row header and sticky VolunteerFilterBar on desktop. */
+    /* Clear the single-row desktop header. */
     --header-height: 64px;
-    --sticky-scroll-offset: calc(var(--header-height) + 160px);
   }
 }
 

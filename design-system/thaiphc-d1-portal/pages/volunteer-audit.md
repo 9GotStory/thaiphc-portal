@@ -7,27 +7,27 @@ Enable `District Operator` officers to filter, inspect, annotate, and export any
 
 ## Layout Hierarchy
 
-### 1. Sticky Filter & Action Bar (`bg-card border border-border rounded-lg p-3`)
-- **Row 1 (Search + Primary Filters):**
-  - Debounced search input (`ชื่อ-สกุล / เลขบัตร / รหัส อสม.`) with clear button
-  - Selects: `ตำบล`, `หมู่ที่` (scoped to selected subdistrict), `หน่วยบริการ`, `ระดับปัญหา` (`ทั้งหมด`, `CRITICAL`, `WARNING`, `CLEAN`), `ฟิลด์ที่ขาด (Quality Rule)`
-- **Row 2 (Secondary Toggles + Export CTA):**
-  - Quick filter chips: `เฉพาะ MISSING_IN_SOURCE`, `เฉพาะมีบันทึกติดตาม`, `สถานะค่าป่วยการ` (`ได้รับสิทธิ์` / `รอรับ` / `ไม่รับ`)
-  - Active filter summary count (`พบ 142 จาก 1,571 รายการ`) + `ล้างตัวกรอง` button
-  - Right-aligned CTA: `ส่งออก Excel (142 รายการ)` → opens the **Dual-Mode Export Modal**
+### 1. Search and filters
 
-### 2. Dense Volunteer Audit Table (`overflow-x-auto bg-card border border-border rounded-lg`)
-- Paginated server-side (`25` / `50` / `100` rows per page).
-- **Columns (8 focused columns, zero horizontal bloat):**
-  1. `ชื่อ-นามสกุล / รหัส อสม.` (Thai full name + `osm_code` monospace subtitle + `MISSING_IN_SOURCE` pill if applicable)
-  2. `เลขบัตรประชาชน` (**Always masked** `1-5406-xxxxx-xx-x` in `font-mono` with subtle shield icon)
+- Keep `ค้นหา อสม.`, `ตำบล`, `หน่วยบริการ`, and `ระดับปัญหา` visible. Search accepts name, citizen ID, or อสม. code. Wait 250 ms after typing before requesting results. The search field includes `ล้างคำค้นหา`.
+- Put village, Quality Rule, source presence, allowance eligibility, and Tracking Note presence in the collapsed `ตัวกรองเพิ่มเติม` disclosure. Enable village selection when a subdistrict is selected and clear the village when the subdistrict changes.
+- Show each active filter as a removable chip below the disclosure, including Quality Rule and source presence sent from the dashboard. `ล้างตัวกรอง` clears the entire scope, including the search. Keep search and filters in memory during portal navigation.
+- Start on page 1 when search or filters change. Show a live result count after loading and announce when results are updating. Distinguish an empty district, no matches, and an API error with retry.
+- Put `ส่งออก Excel` next to the count. It opens the Dual-Mode Export Modal with the list's active scope.
+
+### 2. Responsive volunteer results
+
+- Paginate on the server with 25, 50, or 100 rows per page. Keep page controls usable with keyboard and touch.
+- On desktop at 1280 CSS px and above, show eight comparison columns.
+  1. `ชื่อ-นามสกุล / รหัส อสม.` with a `MISSING_IN_SOURCE` badge labeled `ไม่พบในต้นทาง` when applicable
+  2. `เลขบัตรประชาชน` (**Always masked** `1-5406-xxxxx-xx-x` in `font-mono` with a lock icon)
   3. `พื้นที่` (`ต.xxx หมู่ x`)
   4. `หน่วยบริการ` (Resolved Thai health service name, or crimson `ยังไม่ระบุ` badge if missing)
   5. `ระดับปัญหา` (`CRITICAL` / `WARNING` / `CLEAN` pill with count)
   6. `รายการข้อมูลไม่สมบูรณ์` (`flex flex-wrap gap-1` showing up to 3 Thai field chips + `+N อื่นๆ` badge)
   7. `บันทึกติดตาม` (Latest `Tracking Note` status pill or muted `—`)
-  8. `จัดการ` (`ตรวจสอบ 6 แท็บ` button opening the Detail Drawer)
-- Hover state: `hover:bg-muted/50 transition-colors duration-150 cursor-pointer`.
+  8. `จัดการ` with an `เปิดโปรไฟล์` button opening the Volunteer Profile drawer
+- Below 1280 CSS px, show the name, อสม. code, masked citizen ID with a lock icon, and Missing in Source badge together. Keep severity and the `เปิดโปรไฟล์` action visible alongside them. Status badges show an icon, monospace code, and Thai label. The compact list fits the viewport without horizontal scrolling. The profile button has a 44 px minimum height.
 
 ### 3. Six-Section `Volunteer Profile` Detail Drawer (Slide-Over, `max-w-3xl w-full`)
 - Opens from right with translucent backdrop (`bg-slate-900/40`), `Escape` to close, focus trap, and focus restoration.
