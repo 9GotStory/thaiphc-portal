@@ -268,8 +268,16 @@ export function VolunteerDetailSections({
         </section>
 
         {/* 1.2 คู่สมรส */}
-        <section className="space-y-2.5">
-          <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+        <section
+          id="volunteer-field-spouse"
+          aria-labelledby="volunteer-spouse-heading"
+          tabIndex={-1}
+          className="space-y-2.5 rounded-lg focus:outline-2 focus:outline-ring"
+        >
+          <h3
+            id="volunteer-spouse-heading"
+            className="flex items-center gap-1.5 text-sm font-semibold text-foreground"
+          >
             <Users className="h-4 w-4 text-primary" aria-hidden="true" />
             <span>1.2 ข้อมูลคู่สมรส</span>
           </h3>
@@ -288,12 +296,25 @@ export function VolunteerDetailSections({
         </section>
 
         {/* 1.3 บุตร */}
-        <section className="space-y-2.5">
-          <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+        <section
+          id="volunteer-field-children"
+          aria-labelledby="volunteer-children-heading"
+          tabIndex={-1}
+          className="space-y-2.5 rounded-lg focus:outline-2 focus:outline-ring"
+        >
+          <h3
+            id="volunteer-children-heading"
+            className="flex items-center gap-1.5 text-sm font-semibold text-foreground"
+          >
             <Users className="h-4 w-4 text-primary" aria-hidden="true" />
             <span>1.3 ข้อมูลบุตร ({detail.children.length} รายการ)</span>
           </h3>
           <SectionDefectBanner fieldName="children" defects={defectsByField.get("children")} />
+          {defectsByField.has("children") ? (
+            <p className="text-xs text-muted-foreground">
+              จำนวนบุตรที่ระบุในข้อมูลทั่วไป {displayOrDash(g.numberOfChildren)} คน
+            </p>
+          ) : null}
           {detail.children.length > 0 ? (
             <div className="space-y-2.5">
               {detail.children.map((child) => (
@@ -432,8 +453,16 @@ export function VolunteerDetailSections({
   if (activeTab === "trainings_elearning") {
     return (
       <div className="space-y-5">
-        <section className="space-y-2.5">
-          <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+        <section
+          id="volunteer-field-trainings"
+          aria-labelledby="volunteer-trainings-heading"
+          tabIndex={-1}
+          className="space-y-2.5 rounded-lg focus:outline-2 focus:outline-ring"
+        >
+          <h3
+            id="volunteer-trainings-heading"
+            className="flex items-center gap-1.5 text-sm font-semibold text-foreground"
+          >
             <GraduationCap className="h-4 w-4 text-primary" aria-hidden="true" />
             <span>ประวัติการอบรม ({detail.trainings.length} รายการ)</span>
           </h3>
@@ -527,6 +556,9 @@ export function VolunteerDetailSections({
     ALLOWANCE_STATUS_OPTIONS.find((opt) => opt.code === sys.allowanceStatus)?.labelTh ??
     sys.allowanceStatus;
   const bank = formatLookupValue(sys.bankNameTh, sys.bankId);
+  const statusDefects = defectsByField
+    .get("volunteer_status")
+    ?.filter((defect) => defect.ruleCode === "WARNING_VOLUNTEER_STATUS_MISMATCH");
 
   return (
     <div className="space-y-5">
@@ -568,8 +600,24 @@ export function VolunteerDetailSections({
         </dl>
       </section>
 
-      <section className="space-y-2.5">
-        <h3 className="text-sm font-semibold text-foreground">ประวัติระบบและข้อมูลการซิงก์</h3>
+      <section
+        id="volunteer-field-system_status"
+        aria-labelledby="volunteer-system-heading"
+        tabIndex={-1}
+        className="space-y-2.5 rounded-lg focus:outline-2 focus:outline-ring"
+      >
+        <h3 id="volunteer-system-heading" className="text-sm font-semibold text-foreground">
+          ประวัติระบบและข้อมูลการซิงก์
+        </h3>
+        {statusDefects?.length ? (
+          <>
+            <SectionDefectBanner fieldName="system_status" defects={statusDefects} />
+            <p className="text-xs text-muted-foreground">
+              สถานะการเป็น อสม.{" "}
+              {formatMappedEnum(detail.general.volunteerStatus, VOLUNTEER_STATUS_LABELS_TH).primary}
+            </p>
+          </>
+        ) : null}
         <dl className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           <ProfileField
             fieldName="approval_status"

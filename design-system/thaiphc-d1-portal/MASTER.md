@@ -211,7 +211,7 @@ html {
 ## 6. Interaction, Motion & Accessibility Rules
 
 - **Keyboard Focus Visibility (WCAG 2.2 AA):** Every button, filter select, table row trigger, tab, and drawer/modal control MUST show `focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2`. Apply `scroll-padding-top` so sticky headers never obscure focused elements.
-- **Drawer & Modal Focus Management:** Opening the 6-section `Volunteer Profile` drawer or Export modal moves focus into the dialog, traps Tab focus, closes on `Escape`, and restores focus to the triggering volunteer row button on close.
+- Opening the six-section `Volunteer Profile` or Export modal moves focus into the dialog and keeps keyboard focus inside until closed. `Escape` closes the dialog. Returning from a `Volunteer Profile` restores focus to its list button or a nearby result. Activating a Quality Defect moves focus to the associated field or explanatory section.
 - **React Filter Performance:** Use `useDeferredValue` or 250ms debounce on free-text volunteer search (`q`) so typing never triggers redundant API calls or table jank; derive pure UI counts directly during render without `useEffect`.
 - **Subtle CSS-Only Motion (`3/10`):** Use `transition-colors duration-150` on rows/buttons and `transition-transform duration-200` on the slide-over drawer. Wrap all transitions with `motion-reduce:transition-none` (`prefers-reduced-motion: reduce`). Never bundle GSAP.
 - **Chart Accessibility:** Every bar chart (Top Missing Fields, Subdistrict Completion) displays direct numeric + percentage labels on each bar and pairs with keyboard-navigable drill-down buttons or sortable table rows — never rely on hover tooltips or bar color alone.

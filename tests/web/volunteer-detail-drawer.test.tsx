@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -396,6 +396,12 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
       expect.stringContaining("การอบรมและ e-Learning"),
       expect.stringContaining("สิทธิ์ค่าป่วยการและประวัติระบบ"),
     ]);
+    tabs[0]!.focus();
+    await user.keyboard("{End}");
+    expect(tabs[5]).toHaveFocus();
+    expect(tabs[5]).toHaveAttribute("aria-selected", "true");
+    await user.keyboard("{ArrowRight}");
+    expect(tabs[0]).toHaveFocus();
 
     // Tab 1: resolved lookups + inline defect highlight on phone field
     const tab1Panel = within(dialog).getByRole("tabpanel");
@@ -462,8 +468,70 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
 
     // Escape dismisses the drawer and restores focus to the triggering button
     await user.keyboard("{Escape}");
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(document.activeElement).toBe(inspectButton);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(inspectButton).toHaveFocus();
+  });
+
+  it("jumps from an open Quality Defect to the field in the matching section", async () => {
+    const user = userEvent.setup();
+    renderApp(
+      createMockPortalApi({
+        volunteers: MOCK_LIST_RESPONSE,
+        volunteerDetails: { "osm-drawer-01": makeMockDetail() },
+      }),
+    );
+    await user.click(await screen.findByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ }));
+    await user.click(await screen.findByRole("button", { name: /เปิดโปรไฟล์ นายสมชาย ใจดี/ }));
+
+    const summary = within(await screen.findByRole("region", { name: "สรุปรายการข้อมูลไม่สมบูรณ์" }));
+    const bankDefect = summary.getByRole("button", { name: /เลขบัญชีธนาคาร/ });
+    expect(bankDefect).toHaveTextContent(getQualityDefectReasonLabelTh("INVALID_DUMMY_VALUE"));
+    bankDefect.focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("tab", { name: /สิทธิ์ค่าป่วยการ/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    const bankField = within(screen.getByRole("tabpanel")).getByTestId(
+      "profile-field-bank_account_number",
+    );
+    expect(bankField).toHaveFocus();
+    expect(bankField).toHaveTextContent("xxx-x-xx432-1");
+
+    await user.click(summary.getByRole("button", { name: /เบอร์โทรศัพท์/ }));
+    expect(within(screen.getByRole("tabpanel")).getByTestId("profile-field-phone")).toHaveFocus();
+  });
+
+  it("jumps to the section explaining a Quality Rule that spans fields", async () => {
+    const user = userEvent.setup();
+    const detail = makeMockDetail();
+    detail.children = [];
+    detail.general.numberOfChildren = 1;
+    detail.defects.open.push({
+      ...detail.defects.open[0]!,
+      ruleCode: "WARNING_CHILDREN_MISMATCH",
+      severity: "WARNING",
+      section: "tab1_children",
+      fieldName: "children",
+      labelTh: "ข้อมูลบุตร",
+      defectReason: "CHILDREN_LIST_EMPTY",
+      defectReasonTh: getQualityDefectReasonLabelTh("CHILDREN_LIST_EMPTY"),
+    });
+    renderApp(
+      createMockPortalApi({
+        volunteers: MOCK_LIST_RESPONSE,
+        volunteerDetails: { [detail.osmId]: detail },
+      }),
+    );
+    await user.click(await screen.findByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ }));
+    await user.click(await screen.findByRole("button", { name: /เปิดโปรไฟล์ นายสมชาย ใจดี/ }));
+
+    const summary = within(await screen.findByRole("region", { name: "สรุปรายการข้อมูลไม่สมบูรณ์" }));
+    await user.click(summary.getByRole("button", { name: /ข้อมูลบุตร/ }));
+    const children = within(screen.getByRole("tabpanel")).getByRole("region", { name: /ข้อมูลบุตร/ });
+    expect(children).toHaveFocus();
+    expect(children).toHaveTextContent(getQualityDefectReasonLabelTh("CHILDREN_LIST_EMPTY"));
+    expect(children).toHaveTextContent("ไม่มีรายการข้อมูลบุตรในระบบ ThaiPHC");
   });
 
   it("renders WARNING-only profiles with amber warning summary banner styling instead of CRITICAL tokens", async () => {
@@ -572,11 +640,11 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
     await user.click(within(dialog).getByRole("tab", { name: /สิทธิ์ค่าป่วยการและประวัติระบบ/ }));
     expect(within(dialog).getByText(RAW_BANK)).toBeInTheDocument();
 
-    // Close drawer via Escape -> re-open same volunteer -> MUST automatically re-mask all PII
+    // Closing and revisiting via browser Forward starts a new masked drawer session.
     await user.keyboard("{Escape}");
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
-    await user.click(inspectButton);
+    window.history.forward();
     const reopenedDialog = await screen.findByRole("dialog", { name: /นายสมชาย ใจดี/ });
     expect(reopenedDialog).toHaveTextContent("1-5406-xxxxx-xx-x");
     expect(reopenedDialog).not.toHaveTextContent(RAW_CITIZEN);
@@ -584,6 +652,123 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
     expect(reopenedDialog).not.toHaveTextContent(RAW_CHILD_CITIZEN);
     expect(reopenedDialog).not.toHaveTextContent(RAW_BANK);
     expect(revealedCalls).toHaveLength(1);
+  });
+
+  it("returns from a Volunteer Profile with browser Back and reopens it with Forward", async () => {
+    const user = userEvent.setup();
+    renderApp(
+      createMockPortalApi({
+        volunteers: MOCK_LIST_RESPONSE,
+        volunteerDetails: { "osm-drawer-01": makeMockDetail() },
+      }),
+    );
+    await user.click(await screen.findByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ }));
+    const inspectButton = await screen.findByRole("button", { name: /เปิดโปรไฟล์ นายสมชาย ใจดี/ });
+    await user.click(inspectButton);
+    expect(await screen.findByRole("dialog")).toBeVisible();
+    expect(window.location.pathname).toBe("/volunteers");
+
+    window.history.back();
+    await waitFor(() => expect(inspectButton).toHaveFocus());
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(window.location.pathname).toBe("/volunteers");
+
+    await user.click(screen.getByRole("button", { name: /ส่งออก Excel/ }));
+    expect(await screen.findByRole("dialog", { name: /ส่งออก/ })).toBeVisible();
+    window.history.forward();
+    expect(await screen.findByRole("dialog", { name: /นายสมชาย ใจดี/ })).toBeVisible();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "ปิดหน้าต่างรายละเอียด อสม." })).toHaveFocus();
+  });
+
+  it.each([
+    { page: 1, delaySave: false, caseName: "the original row disappears" },
+    { page: 2, delaySave: false, caseName: "the last page disappears" },
+    { page: 1, delaySave: true, caseName: "the profile closes before the Tracking Note saves" },
+  ])("restores focus after a list refresh when $caseName", async ({ page, delaySave }) => {
+    const user = userEvent.setup();
+    const remainingVolunteers = Array.from({ length: 25 }, (_, index) => ({
+      ...MOCK_LIST_ITEM,
+      osmId: `synthetic-${index}`,
+      fullName: `อสม. ทดสอบ ${index + 1}`,
+    }));
+    let resolveRefresh!: (value: VolunteerListResponse) => void;
+    const refresh = new Promise<VolunteerListResponse>((resolve) => {
+      resolveRefresh = resolve;
+    });
+    let resolveSave!: () => void;
+    const save = new Promise<void>((resolve) => {
+      resolveSave = resolve;
+    });
+    let didSave = false;
+    const getVolunteers = vi.fn(async (filters?: VolunteerListFilters) => {
+      const resultPage = filters?.page ?? 1;
+      if (didSave && resultPage === page) {
+        return refresh;
+      }
+      const items =
+        resultPage === page
+          ? [MOCK_LIST_ITEM, ...remainingVolunteers].slice(0, page === 1 ? 25 : 1)
+          : remainingVolunteers;
+      const total = didSave || page === 1 ? 25 : 26;
+      return {
+        ...MOCK_LIST_RESPONSE,
+        items,
+        pagination: {
+          ...MOCK_LIST_RESPONSE.pagination,
+          page: resultPage,
+          total,
+          totalPages: Math.ceil(total / 25),
+          districtTotal: 26,
+        },
+      };
+    });
+    const api = createMockPortalApi({
+      volunteerDetails: { "osm-drawer-01": makeMockDetail() },
+      onCreateTrackingNote: () => {
+        didSave = true;
+      },
+    });
+    renderApp({
+      ...api,
+      getVolunteers,
+      createTrackingNote: async (osmId, note) => {
+        if (delaySave) {
+          await save;
+        }
+        return api.createTrackingNote(osmId, note);
+      },
+    });
+    await user.click(await screen.findByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ }));
+    if (page === 2) {
+      await user.click(await screen.findByRole("button", { name: "หน้าถัดไป" }));
+      await screen.findByText("หน้า 2 / 2");
+    }
+    await user.click(await screen.findByRole("button", { name: /เปิดโปรไฟล์ นายสมชาย ใจดี/ }));
+    const dialog = within(await screen.findByRole("dialog"));
+    await user.type(await dialog.findByLabelText("รายละเอียดบันทึกติดตาม"), "ติดตามข้อมูล");
+    await user.click(dialog.getByRole("button", { name: /บันทึกโน้ต/ }));
+    if (delaySave) {
+      expect(await dialog.findByRole("button", { name: /กำลังบันทึก/ })).toBeDisabled();
+    } else {
+      await waitFor(() => expect(getVolunteers).toHaveBeenCalledTimes(page + 1));
+    }
+    await user.click(dialog.getByRole("button", { name: "ปิดหน้าต่างรายละเอียด อสม." }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    resolveSave();
+    resolveRefresh({
+      ...MOCK_LIST_RESPONSE,
+      items: page === 1 ? remainingVolunteers : [],
+      pagination: { ...MOCK_LIST_RESPONSE.pagination, page, total: 25, districtTotal: 26 },
+    });
+    const expectedRow = page === 1 ? 1 : 25;
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: `เปิดโปรไฟล์ อสม. ทดสอบ ${expectedRow}` }),
+      ).toHaveFocus(),
+    );
+    expect(screen.getByText("หน้า 1 / 1")).toBeVisible();
   });
 
   it("creates and updates internal Tracking Notes inside the drawer with internal-only notice and immediately reflects saved notes in the Volunteer Audit table & hasNote filter", async () => {
@@ -666,7 +851,7 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
 
     // Close drawer -> table row & hasNote filter immediately show the saved note
     await user.keyboard("{Escape}");
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
     await user.click(screen.getByText("ตัวกรองเพิ่มเติม"));
     await user.click(screen.getByRole("checkbox", { name: "เฉพาะมีบันทึกติดตาม" }));

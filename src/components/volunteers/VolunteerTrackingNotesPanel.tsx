@@ -113,6 +113,7 @@ export function VolunteerTrackingNotesPanel({
   const [editError, setEditError] = useState<string | null>(null);
 
   const createMutation = useMutation({
+    mutationKey: ["volunteer-tracking-note", osmId],
     mutationFn: () =>
       apiClient.createTrackingNote(osmId, {
         followUpStatus,
@@ -132,6 +133,7 @@ export function VolunteerTrackingNotesPanel({
   });
 
   const updateMutation = useMutation({
+    mutationKey: ["volunteer-tracking-note", osmId],
     mutationFn: (payload: {
       noteId: number;
       followUpStatus: TrackingFollowUpStatus;

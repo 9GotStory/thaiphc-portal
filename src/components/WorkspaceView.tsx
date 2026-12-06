@@ -11,6 +11,7 @@ import { Gate0ProbePanel } from "./Gate0ProbePanel.tsx";
 import { ManualSyncConsole } from "./ManualSyncConsole.tsx";
 import { QualityDashboard } from "./QualityDashboard.tsx";
 import type { PortalTabId } from "../lib/portal-routes.ts";
+import { useVolunteerProfileVisit } from "../lib/use-volunteer-profile-visit.ts";
 import { VolunteerAuditWorkspace } from "./VolunteerAuditWorkspace.tsx";
 import {
   EMPTY_VOLUNTEER_FILTER_DRAFT,
@@ -42,6 +43,7 @@ export function WorkspaceView({
   const [debouncedSearch, setDebouncedSearch] = useState<string>("");
   const [auditPage, setAuditPage] = useState<number>(1);
   const [auditPageSize, setAuditPageSize] = useState<VolunteerPageSize>(25);
+  const { profile, openProfile, closeProfile } = useVolunteerProfileVisit();
 
   function handleDashboardDrillDown(filter: VolunteerAuditDrilldownFilter) {
     setAuditDraft({
@@ -112,6 +114,9 @@ export function WorkspaceView({
     return (
       <VolunteerAuditWorkspace
         apiClient={apiClient}
+        profile={profile}
+        onOpenProfile={openProfile}
+        onCloseProfile={closeProfile}
         draft={auditDraft}
         debouncedSearch={debouncedSearch}
         page={auditPage}

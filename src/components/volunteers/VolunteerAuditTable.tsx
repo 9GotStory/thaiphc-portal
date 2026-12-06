@@ -32,10 +32,7 @@ interface VolunteerAuditTableProps {
   totalPages: number;
   onChangePage: (page: number) => void;
   onChangePageSize: (pageSize: VolunteerPageSize) => void;
-  onInspectVolunteer: (
-    volunteer: VolunteerAuditListItem,
-    triggerElement: HTMLElement | null,
-  ) => void;
+  onInspectVolunteer: (volunteer: VolunteerAuditListItem) => void;
 }
 
 const SEVERITY_PRESENTATION = {
@@ -142,12 +139,7 @@ export function VolunteerAuditTable({
               return (
                 <tr
                   key={item.osmId}
-                  onClick={(e) => {
-                    const rowButton = e.currentTarget.querySelector<HTMLButtonElement>(
-                      'button[data-inspect-trigger="true"]',
-                    );
-                    onInspectVolunteer(item, rowButton);
-                  }}
+                  onClick={() => onInspectVolunteer(item)}
                   className="cursor-pointer transition-colors duration-150 hover:bg-muted/50 motion-reduce:transition-none"
                 >
                   {/* 1. Full Name / OSM Code / MISSING_IN_SOURCE */}
@@ -289,13 +281,13 @@ export function VolunteerAuditTable({
                   <td className="px-2 py-2.5 text-right align-top sm:px-3">
                     <button
                       type="button"
-                      data-inspect-trigger="true"
+                      data-inspect-trigger={item.osmId}
                       onClick={(e) => {
                         e.stopPropagation();
-                        onInspectVolunteer(item, e.currentTarget);
+                        onInspectVolunteer(item);
                       }}
                       aria-label={`เปิดโปรไฟล์ ${item.fullName}`}
-                      className="inline-flex min-h-11 items-center gap-1 whitespace-nowrap rounded-lg border border-primary/25 bg-primary-soft px-2 py-1 text-xs font-medium text-primary-hover hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:px-2.5"
+                      className="inline-flex min-h-11 scroll-mt-[var(--sticky-scroll-offset)] items-center gap-1 whitespace-nowrap rounded-lg border border-primary/25 bg-primary-soft px-2 py-1 text-xs font-medium text-primary-hover hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:px-2.5"
                     >
                       <Eye className="hidden h-3.5 w-3.5 shrink-0 sm:block" aria-hidden="true" />
                       <span>เปิดโปรไฟล์</span>

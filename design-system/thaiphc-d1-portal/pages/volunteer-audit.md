@@ -29,13 +29,14 @@ Enable `District Operator` officers to filter, inspect, annotate, and export any
   8. `จัดการ` with an `เปิดโปรไฟล์` button opening the Volunteer Profile drawer
 - Below 1280 CSS px, show the name, อสม. code, masked citizen ID with a lock icon, and Missing in Source badge together. Keep severity and the `เปิดโปรไฟล์` action visible alongside them. Status badges show an icon, monospace code, and Thai label. The compact list fits the viewport without horizontal scrolling. The profile button has a 44 px minimum height.
 
-### 3. Six-Section `Volunteer Profile` Detail Drawer (Slide-Over, `max-w-3xl w-full`)
-- Opens from right with translucent backdrop (`bg-slate-900/40`), `Escape` to close, focus trap, and focus restoration.
+### 3. Six-Section `Volunteer Profile`
+- Use a full-screen dialog below 768 CSS px and a drawer aligned to the right, up to 768 CSS px wide, on wider screens. Focus the close button when the dialog opens, keep Tab and Shift+Tab inside, and allow Escape, the close button, or browser Back to close it. The list stays in place while the profile body scrolls.
+- Keep the search, filters, page, and scroll position when returning to the list, then focus the original profile button. If its row has disappeared, focus the row at that position or the nearest available row. If the page disappeared, use the final row of the last available page. If there are no matches, focus the results region. Browser Forward reopens the current in-memory profile visit in its masked state.
 - **Sticky Drawer Header:**
   - Volunteer full name, `osm_code`, `subdistrict` / `village`, overall severity badge, and `MISSING_IN_SOURCE` banner if applicable.
-  - **Audited PII Reveal Control:** Masked `citizen_id` + button `เปิดดูเลขบัตร/เลขบัญชีเต็ม (บันทึก Audit Log)` → calls `POST /api/volunteers/:osmId/reveal`, switches the drawer header and Tab 1/Tab 6 fields to unmasked text inside a subtle `--critical-bg` sensitivity pill for the current drawer session only (re-masks automatically when drawer closes).
-- **Defect Summary Banner (Pinned below header when open defects > 0):**
-  - Lists every open `CRITICAL` and `WARNING` `Quality Defect` with Thai field name + exact reason (e.g., `เบอร์โทรศัพท์: รูปแบบไม่ถูกต้อง (0000000000)`).
+  - Mask citizen IDs and bank account numbers by default. The `แสดงข้อมูลเต็ม` button calls `POST /api/volunteers/:osmId/reveal` through the existing Audit Log flow. Keep the response in the open dialog's memory. `ซ่อนข้อมูล`, closing the profile, and switching volunteers restore the masked display.
+- **Open Quality Defects appear before the six sections.**
+  - Show every open `CRITICAL` and `WARNING` Quality Defect as a button with its Thai label and reason. Activating it selects the relevant tab, scrolls to the affected field or the section that explains the Quality Rule, and visibly focuses that destination. Family, training, and volunteer-status consistency rules lead to the supporting section.
   - Collapsible accordion for `รายการที่แก้ไขแล้ว (Resolved)` showing `resolved_at_utc`.
 - **6 Section Tabs (Exact parity with ThaiPHC `/Healths` modal):**
   1. `1. ข้อมูลทั่วไปและครอบครัว` (`1.1 ข้อมูล อสม.` + `1.2 คู่สมรส` + `1.3 บุตร`)
@@ -44,9 +45,9 @@ Enable `District Operator` officers to filter, inspect, annotate, and export any
   4. `4. ตำแหน่งชมรม`
   5. `5. การอบรมและ e-Learning`
   6. `6. สิทธิ์ค่าป่วยการและประวัติระบบ`
-  - Every field with an active `Quality Defect` renders with an inline `--critical-bg` or `--warning-bg` highlight border + defect reason caption directly beneath the value.
+  - Tab enters the selected section tab. Use the Left and Right arrow keys or Home and End to change tabs. Highlight active Quality Defects next to their field or section with the Critical or Warning colors and reason text.
   - All lookup UUIDs/codes render as resolved Thai labels (with raw code tooltip/subtitle where helpful).
-- **Internal `Tracking Note` Section (Pinned at Drawer Footer / dedicated side tab):**
+- **Internal `Tracking Note` section follows the profile sections.**
   - Quick follow-up status selector (`ยังไม่ติดตาม`, `แจ้ง รพ.สต. แล้ว`, `รพ.สต. กำลังแก้ไข`, `รอซิงก์ยืนยัน`) + textarea + `บันทึกโน้ต` button.
   - Displays chronological note history with `author_email` and timestamp, explicitly labeled *"บันทึกภายใน สสอ. — ไม่ส่งกลับไปยัง ThaiPHC"*.
 

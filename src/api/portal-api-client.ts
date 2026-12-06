@@ -182,6 +182,7 @@ export function createHttpPortalApiClient(): PortalApiClient {
         `/api/volunteers/${encodeURIComponent(osmId)}/reveal`,
         {
           method: "POST",
+          cache: "no-store",
         },
       ),
     createTrackingNote: (osmId: string, request: UpsertTrackingNoteRequest) =>

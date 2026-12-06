@@ -99,24 +99,16 @@ export function formatActor(actor: VolunteerActorInfo | null): string {
 export function DefectReasonList({
   defects,
   includeFieldLabel = false,
+  onInspectDefect,
 }: {
   defects: readonly VolunteerDetailDefectItem[];
   includeFieldLabel?: boolean;
+  onInspectDefect?: (defect: VolunteerDetailDefectItem) => void;
 }) {
   return (
     <ul className="space-y-1">
-      {defects.map((defect) => (
-        <li
-          key={defect.ruleCode}
-          className={`flex items-start gap-1.5 text-xs font-medium leading-snug ${
-            defect.severity === "CRITICAL" ? "text-critical-fg" : "text-warning-fg"
-          }`}
-        >
-          {defect.severity === "CRITICAL" ? (
-            <OctagonAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          ) : (
-            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          )}
+      {defects.map((defect) => {
+        const reason = (
           <span>
             <span className="font-mono font-semibold">{defect.severity}</span>
             {includeFieldLabel ? (
@@ -127,8 +119,33 @@ export function DefectReasonList({
             ) : null}
             : {defect.defectReasonTh}
           </span>
-        </li>
-      ))}
+        );
+        return (
+          <li
+            key={defect.ruleCode}
+            className={`flex items-start gap-1.5 text-xs font-medium leading-snug ${
+              defect.severity === "CRITICAL" ? "text-critical-fg" : "text-warning-fg"
+            }`}
+          >
+            {defect.severity === "CRITICAL" ? (
+              <OctagonAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            ) : (
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            )}
+            {onInspectDefect ? (
+              <button
+                type="button"
+                onClick={() => onInspectDefect(defect)}
+                className="inline-flex min-h-11 min-w-0 items-center gap-2 rounded-md px-1 text-left underline underline-offset-2 transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                {reason}
+              </button>
+            ) : (
+              reason
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -164,9 +181,11 @@ export function ProfileField({
 
   return (
     <div
+      id={`volunteer-field-${fieldName}`}
+      tabIndex={-1}
       data-testid={`profile-field-${fieldName}`}
       data-defect-severity={severityAttr}
-      className={`rounded-lg border px-3 py-2 ${containerClass} ${fullWidth ? "sm:col-span-2" : ""}`}
+      className={`rounded-lg border px-3 py-2 focus:outline-2 focus:-outline-offset-2 focus:outline-ring ${containerClass} ${fullWidth ? "sm:col-span-2" : ""}`}
     >
       <dt className="text-[11px] font-semibold text-muted-foreground">{label}</dt>
       <dd
