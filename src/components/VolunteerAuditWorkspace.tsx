@@ -8,7 +8,10 @@ import type {
   VolunteerPageSize,
 } from "../../shared/contracts.ts";
 import type { PortalApiClient } from "../api/portal-api-client.ts";
-import type { VolunteerProfileVisit } from "../lib/use-volunteer-profile-visit.ts";
+import type {
+  useVolunteerProfileVisit,
+  VolunteerProfileVisit,
+} from "../lib/use-volunteer-profile-visit.ts";
 import { DualModeExportModal } from "./export/DualModeExportModal.tsx";
 import { describeExportFilterScope } from "./export/export-scope.ts";
 import { VolunteerAuditTable } from "./volunteers/VolunteerAuditTable.tsx";
@@ -20,9 +23,7 @@ const SEARCH_DEBOUNCE_MS = 250;
 
 interface VolunteerAuditWorkspaceProps {
   apiClient: PortalApiClient;
-  profile: VolunteerProfileVisit | null;
-  onOpenProfile: (profile: VolunteerProfileVisit) => void;
-  onCloseProfile: () => void;
+  profileVisit: ReturnType<typeof useVolunteerProfileVisit>;
   draft: VolunteerFilterDraft;
   debouncedSearch: string;
   page: number;
@@ -39,9 +40,7 @@ interface VolunteerAuditWorkspaceProps {
 
 export function VolunteerAuditWorkspace({
   apiClient,
-  profile,
-  onOpenProfile,
-  onCloseProfile,
+  profileVisit,
   draft,
   debouncedSearch,
   page,
@@ -55,6 +54,14 @@ export function VolunteerAuditWorkspace({
   onChangePageSize,
   onNavigateSync,
 }: VolunteerAuditWorkspaceProps) {
+  const {
+    profile,
+    openProfile,
+    closeProfile,
+    discardAndCloseProfile,
+    resumeProfile,
+    setCloseGuard,
+  } = profileVisit;
   const [exportTriggerEl, setExportTriggerEl] = useState<HTMLElement | null>(null);
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const resultsRef = useRef<HTMLDivElement>(null);
@@ -98,7 +105,7 @@ export function VolunteerAuditWorkspace({
       ruleCode: draft.ruleCode || null,
       presenceStatus: draft.presenceStatus || null,
       allowanceStatus: draft.allowanceStatus || null,
-      hasNote: draft.hasNoteOnly ? true : null,
+      hasNote: draft.hasNote,
       q: debouncedSearch || null,
     }),
     [
@@ -109,7 +116,7 @@ export function VolunteerAuditWorkspace({
       draft.ruleCode,
       draft.presenceStatus,
       draft.allowanceStatus,
-      draft.hasNoteOnly,
+      draft.hasNote,
       debouncedSearch,
     ],
   );
@@ -123,7 +130,7 @@ export function VolunteerAuditWorkspace({
   });
 
   function handleInspectVolunteer(volunteer: VolunteerAuditListItem) {
-    onOpenProfile({
+    openProfile({
       osmId: volunteer.osmId,
       fullName: volunteer.fullName,
       page,
@@ -316,7 +323,10 @@ export function VolunteerAuditWorkspace({
           osmId={profile.osmId}
           fallbackName={profile.fullName}
           apiClient={apiClient}
-          onClose={onCloseProfile}
+          onClose={closeProfile}
+          onDiscard={discardAndCloseProfile}
+          onResume={resumeProfile}
+          setCloseGuard={setCloseGuard}
         />
       ) : null}
 

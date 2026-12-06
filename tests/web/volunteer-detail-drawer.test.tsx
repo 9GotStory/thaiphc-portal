@@ -681,11 +681,175 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
     expect(screen.getByRole("button", { name: "ปิดหน้าต่างรายละเอียด อสม." })).toHaveFocus();
   });
 
+  it("keeps a Tracking Note draft on browser Back until the operator discards it", async () => {
+    const user = userEvent.setup();
+    const api = createMockPortalApi({
+      volunteers: MOCK_LIST_RESPONSE,
+      volunteerDetails: { "osm-drawer-01": makeMockDetail() },
+    });
+    const createTrackingNote = vi.spyOn(api, "createTrackingNote");
+    renderApp(api);
+    await user.click(await screen.findByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ }));
+    const inspectButton = await screen.findByRole("button", { name: /เปิดโปรไฟล์ นายสมชาย ใจดี/ });
+    await user.click(inspectButton);
+    const editor = await screen.findByLabelText("รายละเอียดบันทึกติดตาม");
+    const status = screen.getByLabelText("สถานะติดตามงาน");
+    const draft = "ร่างติดตามข้อมูลสังเคราะห์";
+    await user.selectOptions(status, "NOTIFIED_FACILITY");
+    await user.type(editor, draft);
+
+    window.history.back();
+    const confirmation = within(await screen.findByRole("alertdialog"));
+    const keepWriting = confirmation.getByRole("button", { name: "เขียนต่อ" });
+    expect(keepWriting).toHaveFocus();
+    await user.click(keepWriting);
+    await waitFor(() => expect(editor).toHaveFocus());
+    expect(editor).toHaveValue(draft);
+    expect(status).toHaveValue("NOTIFIED_FACILITY");
+    expect(window.location.href).toMatch(/\/volunteers$/);
+    expect(JSON.stringify(window.history.state)).not.toContain(draft);
+    expect(window.localStorage.length).toBe(0);
+    expect(window.sessionStorage.length).toBe(0);
+
+    await user.click(screen.getByRole("button", { name: "ปิดหน้าต่างรายละเอียด อสม." }));
+    await user.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "ทิ้งการแก้ไข",
+      }),
+    );
+    await waitFor(() => expect(inspectButton).toHaveFocus());
+    expect(createTrackingNote).not.toHaveBeenCalled();
+
+    window.history.forward();
+    expect(await screen.findByLabelText("รายละเอียดบันทึกติดตาม")).toHaveValue("");
+  });
+
+  it("keeps a failed edit in the drawer and leaves the saved Tracking Note intact on discard", async () => {
+    const user = userEvent.setup();
+    const savedNote: TrackingNoteItem = {
+      id: 1,
+      osmId: MOCK_LIST_ITEM.osmId,
+      followUpStatus: "NOTIFIED_FACILITY",
+      noteText: "บันทึกเดิมที่บันทึกแล้ว",
+      authorEmail: "qa@example.test",
+      createdAtUtc: "2026-11-26T09:00:00.000Z",
+      updatedAtUtc: "2026-11-26T09:00:00.000Z",
+    };
+    let rejectSave!: (error: Error) => void;
+    const save = new Promise<never>((_resolve, reject) => {
+      rejectSave = reject;
+    });
+    const updateTrackingNote = vi.fn(() => save);
+    renderApp({
+      ...createMockPortalApi({
+        volunteers: MOCK_LIST_RESPONSE,
+        volunteerDetails: {
+          [MOCK_LIST_ITEM.osmId]: { ...makeMockDetail(), trackingNotes: [savedNote] },
+        },
+      }),
+      updateTrackingNote,
+    });
+    await user.click(await screen.findByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ }));
+    const inspect = await screen.findByRole("button", { name: /เปิดโปรไฟล์ นายสมชาย ใจดี/ });
+    await user.click(inspect);
+    await user.click(await screen.findByRole("button", { name: /แก้ไขบันทึกติดตาม/ }));
+    const editor = screen.getByLabelText("แก้ไขรายละเอียดบันทึกติดตาม");
+    await user.clear(editor);
+    await user.type(editor, "ร่างแก้ไขบันทึก");
+    await user.click(screen.getByRole("button", { name: "บันทึกการแก้ไข" }));
+    await user.keyboard("{Escape}");
+    const confirmation = within(await screen.findByRole("alertdialog"));
+    const discard = confirmation.getByRole("button", { name: "ทิ้งการแก้ไข" });
+    expect(discard).toBeDisabled();
+    await user.click(confirmation.getByRole("button", { name: "เขียนต่อ" }));
+    rejectSave(new Error("บันทึกไม่ได้ กรุณาลองอีกครั้ง"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("บันทึกไม่ได้ กรุณาลองอีกครั้ง");
+    expect(editor).toHaveValue("ร่างแก้ไขบันทึก");
+
+    await user.keyboard("{Escape}");
+    await user.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "ทิ้งการแก้ไข",
+      }),
+    );
+    await waitFor(() => expect(inspect).toHaveFocus());
+    await user.click(inspect);
+    expect(await screen.findByText(savedNote.noteText)).toBeVisible();
+    expect(updateTrackingNote).toHaveBeenCalledTimes(1);
+  });
+
+  it("protects a draft when browser Back skips the volunteer list entry", async () => {
+    const user = userEvent.setup();
+    renderApp(
+      createMockPortalApi({
+        volunteers: MOCK_LIST_RESPONSE,
+        volunteerDetails: { "osm-drawer-01": makeMockDetail() },
+      }),
+    );
+    await user.click(await screen.findByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ }));
+    await user.click(await screen.findByRole("button", { name: /เปิดโปรไฟล์ นายสมชาย ใจดี/ }));
+    const editor = await screen.findByLabelText("รายละเอียดบันทึกติดตาม");
+    await user.type(editor, "ร่างที่ยังเขียนต่อได้");
+
+    window.history.go(-2);
+    const dialog = within(await screen.findByRole("alertdialog"));
+    await user.click(dialog.getByRole("button", { name: "เขียนต่อ" }));
+    await waitFor(() => expect(editor).toHaveFocus());
+    expect(window.location.pathname).toBe("/volunteers");
+    expect(editor).toHaveValue("ร่างที่ยังเขียนต่อได้");
+
+    window.history.go(-2);
+    await user.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: "ทิ้งการแก้ไข",
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("link", { name: /แดชบอร์ด/ })).toHaveAttribute("aria-current", "page"),
+    );
+    expect(window.location.pathname).toBe("/");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("preserves another draft when a saved Tracking Note is followed by a failed detail refresh", async () => {
+    const user = userEvent.setup();
+    const savedNote: TrackingNoteItem = {
+      id: 7,
+      osmId: MOCK_LIST_ITEM.osmId,
+      followUpStatus: "NOTIFIED_FACILITY",
+      noteText: "บันทึกสำหรับแก้ไข",
+      authorEmail: "qa@example.test",
+      createdAtUtc: "2026-11-26T09:00:00.000Z",
+      updatedAtUtc: "2026-11-26T09:00:00.000Z",
+    };
+    const api = createMockPortalApi({
+      volunteers: MOCK_LIST_RESPONSE,
+      volunteerDetails: {
+        [MOCK_LIST_ITEM.osmId]: { ...makeMockDetail(), trackingNotes: [savedNote] },
+      },
+    });
+    const getVolunteerDetail = api.getVolunteerDetail;
+    vi.spyOn(api, "getVolunteerDetail")
+      .mockImplementationOnce(getVolunteerDetail)
+      .mockRejectedValueOnce(new Error("โหลดข้อมูลล่าสุดไม่สำเร็จ"));
+    renderApp(api);
+    await user.click(await screen.findByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ }));
+    await user.click(await screen.findByRole("button", { name: /เปิดโปรไฟล์ นายสมชาย ใจดี/ }));
+    const draft = await screen.findByLabelText("รายละเอียดบันทึกติดตาม");
+    await user.type(draft, "ร่างบันทึกใหม่ที่ยังเขียนอยู่");
+    await user.click(screen.getByRole("button", { name: /แก้ไขบันทึกติดตาม/ }));
+    await user.selectOptions(screen.getByLabelText("แก้ไขสถานะติดตามงาน"), "AWAITING_SYNC_VERIFY");
+    await user.click(screen.getByRole("button", { name: "บันทึกการแก้ไข" }));
+
+    expect(await screen.findByText("โหลดข้อมูลล่าสุดไม่สำเร็จ")).toBeVisible();
+    expect(screen.getByText("บันทึกการแก้ไขสำเร็จ")).toBeVisible();
+    expect(screen.getByLabelText("รายละเอียดบันทึกติดตาม")).toHaveValue("ร่างบันทึกใหม่ที่ยังเขียนอยู่");
+  });
+
   it.each([
-    { page: 1, delaySave: false, caseName: "the original row disappears" },
-    { page: 2, delaySave: false, caseName: "the last page disappears" },
-    { page: 1, delaySave: true, caseName: "the profile closes before the Tracking Note saves" },
-  ])("restores focus after a list refresh when $caseName", async ({ page, delaySave }) => {
+    { page: 1, caseName: "the original row disappears" },
+    { page: 2, caseName: "the last page disappears" },
+  ])("restores focus after a list refresh when $caseName", async ({ page }) => {
     const user = userEvent.setup();
     const remainingVolunteers = Array.from({ length: 25 }, (_, index) => ({
       ...MOCK_LIST_ITEM,
@@ -696,21 +860,17 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
     const refresh = new Promise<VolunteerListResponse>((resolve) => {
       resolveRefresh = resolve;
     });
-    let resolveSave!: () => void;
-    const save = new Promise<void>((resolve) => {
-      resolveSave = resolve;
-    });
     let didSave = false;
     const getVolunteers = vi.fn(async (filters?: VolunteerListFilters) => {
       const resultPage = filters?.page ?? 1;
-      if (didSave && resultPage === page) {
+      if (didSave && resultPage === page && filters?.hasNote === false) {
         return refresh;
       }
       const items =
         resultPage === page
           ? [MOCK_LIST_ITEM, ...remainingVolunteers].slice(0, page === 1 ? 25 : 1)
           : remainingVolunteers;
-      const total = didSave || page === 1 ? 25 : 26;
+      const total = didSave ? 25 : 26;
       return {
         ...MOCK_LIST_RESPONSE,
         items,
@@ -729,17 +889,10 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
         didSave = true;
       },
     });
-    renderApp({
-      ...api,
-      getVolunteers,
-      createTrackingNote: async (osmId, note) => {
-        if (delaySave) {
-          await save;
-        }
-        return api.createTrackingNote(osmId, note);
-      },
-    });
+    renderApp({ ...api, getVolunteers });
     await user.click(await screen.findByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ }));
+    await user.click(await screen.findByText("ตัวกรองเพิ่มเติม"));
+    await user.selectOptions(screen.getByLabelText("การมีบันทึกติดตาม"), "false");
     if (page === 2) {
       await user.click(await screen.findByRole("button", { name: "หน้าถัดไป" }));
       await screen.findByText("หน้า 2 / 2");
@@ -748,15 +901,10 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
     const dialog = within(await screen.findByRole("dialog"));
     await user.type(await dialog.findByLabelText("รายละเอียดบันทึกติดตาม"), "ติดตามข้อมูล");
     await user.click(dialog.getByRole("button", { name: /บันทึกโน้ต/ }));
-    if (delaySave) {
-      expect(await dialog.findByRole("button", { name: /กำลังบันทึก/ })).toBeDisabled();
-    } else {
-      await waitFor(() => expect(getVolunteers).toHaveBeenCalledTimes(page + 1));
-    }
+    expect(await dialog.findByText("บันทึกติดตามสำเร็จ")).toBeVisible();
     await user.click(dialog.getByRole("button", { name: "ปิดหน้าต่างรายละเอียด อสม." }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
-    resolveSave();
     resolveRefresh({
       ...MOCK_LIST_RESPONSE,
       items: page === 1 ? remainingVolunteers : [],
@@ -769,6 +917,7 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
       ).toHaveFocus(),
     );
     expect(screen.getByText("หน้า 1 / 1")).toBeVisible();
+    expect(screen.getByLabelText("การมีบันทึกติดตาม")).toHaveValue("false");
   });
 
   it("creates and updates internal Tracking Notes inside the drawer with internal-only notice and immediately reflects saved notes in the Volunteer Audit table & hasNote filter", async () => {
@@ -821,6 +970,8 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
     // Open drawer for osm-drawer-01
     await user.click(await screen.findByRole("button", { name: /เปิดโปรไฟล์ นายสมชาย ใจดี/ }));
     const dialog = await screen.findByRole("dialog", { name: /นายสมชาย ใจดี/ });
+    await user.click(within(dialog).getByRole("button", { name: "ไปยังบันทึกติดตามงาน" }));
+    expect(within(dialog).getByRole("heading", { name: "บันทึกติดตามงาน (0)" })).toHaveFocus();
 
     // Internal-only ThaiPHC isolation notice must be clearly visible
     expect(dialog).toHaveTextContent("บันทึกภายใน สสอ. — ไม่ส่งกลับไปยัง ThaiPHC");
@@ -834,6 +985,7 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
     await user.click(within(dialog).getByRole("button", { name: /บันทึกโน้ต/ }));
 
     expect(await within(dialog).findByText("แจ้ง รพ.สต.บ้านหนุน แก้ไขเบอร์โทรแล้ว")).toBeInTheDocument();
+    expect(within(dialog).getByText("บันทึกติดตามสำเร็จ")).toHaveRole("status");
     expect(within(dialog).getByText("officer.song@moph.go.th")).toBeInTheDocument();
 
     // Edit the existing Tracking Note inline
@@ -848,13 +1000,14 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
     expect(
       await within(dialog).findByText("รพ.สต. แก้ไขใน ThaiPHC แล้ว รอซิงก์ยืนยัน"),
     ).toBeInTheDocument();
+    expect(within(dialog).getByText("บันทึกการแก้ไขสำเร็จ")).toHaveRole("status");
 
     // Close drawer -> table row & hasNote filter immediately show the saved note
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
     await user.click(screen.getByText("ตัวกรองเพิ่มเติม"));
-    await user.click(screen.getByRole("checkbox", { name: "เฉพาะมีบันทึกติดตาม" }));
+    await user.selectOptions(screen.getByLabelText("การมีบันทึกติดตาม"), "true");
     const table = await screen.findByRole("table", { name: /ตารางตรวจสอบรายชื่อ อสม\./ });
     expect(table).toHaveTextContent("รอซิงก์ยืนยัน");
     expect(table).toHaveTextContent("รพ.สต. แก้ไขใน ThaiPHC แล้ว รอซิงก์ยืนยัน");

@@ -111,9 +111,9 @@ export function VolunteerFilterBar({
       remove: () => onPatchDraft({ allowanceStatus: "" }),
     },
     {
-      value: draft.hasNoteOnly,
-      label: "เฉพาะมีบันทึกติดตาม",
-      remove: () => onPatchDraft({ hasNoteOnly: false }),
+      value: draft.hasNote !== null,
+      label: draft.hasNote ? "เฉพาะมีบันทึกติดตาม" : "เฉพาะยังไม่มีบันทึกติดตาม",
+      remove: () => onPatchDraft({ hasNote: null }),
     },
   ].filter(({ value }) => value);
   const hasSearch = draft.searchText.trim().length > 0;
@@ -303,15 +303,22 @@ export function VolunteerFilterBar({
             </select>
           </div>
 
-          <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium">
-            <input
-              type="checkbox"
-              checked={draft.hasNoteOnly}
-              onChange={(event) => onPatchDraft({ hasNoteOnly: event.target.checked })}
-              className={`size-4 rounded accent-primary ${FOCUS_CLASS}`}
-            />
-            เฉพาะมีบันทึกติดตาม
-          </label>
+          <div className={LABEL_CLASS}>
+            <label htmlFor="volunteer-note-filter">การมีบันทึกติดตาม</label>
+            <select
+              id="volunteer-note-filter"
+              value={draft.hasNote === null ? "" : String(draft.hasNote)}
+              onChange={(event) => {
+                const value = event.target.value;
+                onPatchDraft({ hasNote: value === "" ? null : value === "true" });
+              }}
+              className={SELECT_CLASS}
+            >
+              <option value="">ทั้งหมด</option>
+              <option value="true">เฉพาะมีบันทึกติดตาม</option>
+              <option value="false">เฉพาะยังไม่มีบันทึกติดตาม</option>
+            </select>
+          </div>
         </div>
       </details>
 

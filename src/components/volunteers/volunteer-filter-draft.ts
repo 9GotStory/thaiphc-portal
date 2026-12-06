@@ -13,7 +13,7 @@ export interface VolunteerFilterDraft {
   ruleCode: QualityRuleCode | "";
   presenceStatus: PresenceStatus | "";
   allowanceStatus: AllowanceStatusCode | "";
-  hasNoteOnly: boolean;
+  hasNote: boolean | null;
   searchText: string;
 }
 
@@ -25,6 +25,6 @@ export const EMPTY_VOLUNTEER_FILTER_DRAFT: VolunteerFilterDraft = {
   ruleCode: "",
   presenceStatus: "",
   allowanceStatus: "",
-  hasNoteOnly: false,
+  hasNote: null,
   searchText: "",
 };

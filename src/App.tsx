@@ -1,11 +1,18 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DashboardLastSyncInfo } from "../shared/contracts.ts";
 import { createHttpPortalApiClient, type PortalApiClient } from "./api/portal-api-client.ts";
 import { SessionStatus } from "./components/SessionStatus.tsx";
 import { TopNavShell } from "./components/TopNavShell.tsx";
 import { WorkspaceView } from "./components/WorkspaceView.tsx";
-import { PORTAL_PATHS, readPortalTab, type PortalTabId } from "./lib/portal-routes.ts";
+import {
+  PORTAL_PATHS,
+  pushPortalHistory,
+  readPortalTab,
+  type PortalHistoryState,
+  type PortalTabId,
+} from "./lib/portal-routes.ts";
+import { useVolunteerProfileVisit } from "./lib/use-volunteer-profile-visit.ts";
 
 export interface AppProps {
   apiClient?: PortalApiClient;
@@ -19,18 +26,13 @@ export function App({ apiClient }: AppProps) {
   const previousTab = useRef(activeTab);
   const mainRef = useRef<HTMLElement>(null);
 
-  useEffect(() => {
-    function handlePopState(event: PopStateEvent) {
-      const visit = (event.state as { dashboardSyncVisit?: string } | null)?.dashboardSyncVisit;
-      setDashboardSyncRun(
-        visit === undefined ? null : (dashboardSyncVisits.current.get(visit) ?? null),
-      );
-      setActiveTab(readPortalTab());
-    }
-
-    window.addEventListener("popstate", handlePopState);
-    return () => window.removeEventListener("popstate", handlePopState);
+  const acceptHistory = useCallback(({ dashboardSyncVisit }: PortalHistoryState) => {
+    setDashboardSyncRun(
+      dashboardSyncVisit ? (dashboardSyncVisits.current.get(dashboardSyncVisit) ?? null) : null,
+    );
+    setActiveTab(readPortalTab());
   }, []);
+  const profileVisit = useVolunteerProfileVisit(acceptHistory);
 
   useEffect(() => {
     if (previousTab.current !== activeTab) {
@@ -46,9 +48,9 @@ export function App({ apiClient }: AppProps) {
       if (syncRun) {
         const visit = crypto.randomUUID();
         dashboardSyncVisits.current.set(visit, syncRun);
-        window.history.pushState({ dashboardSyncVisit: visit }, "", path);
+        pushPortalHistory({ dashboardSyncVisit: visit }, path);
       } else {
-        window.history.pushState(null, "", path);
+        pushPortalHistory({}, path);
       }
       setDashboardSyncRun(syncRun ?? null);
     }
@@ -95,6 +97,7 @@ export function App({ apiClient }: AppProps) {
           dashboardSyncRun={dashboardSyncRun}
           session={sessionQuery.data}
           apiClient={client}
+          profileVisit={profileVisit}
           onNavigate={navigate}
         />
       </main>

@@ -10,10 +10,11 @@ import {
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
+  StickyNote,
   UserMinus,
   X,
 } from "lucide-react";
-import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type {
   QualityRuleSection,
   VolunteerDetailDefectItem,
@@ -28,7 +29,10 @@ import {
   VolunteerDetailSections,
   type VolunteerDetailTabId,
 } from "./VolunteerDetailSections.tsx";
-import { VolunteerTrackingNotesPanel } from "./VolunteerTrackingNotesPanel.tsx";
+import {
+  TRACKING_NOTES_HEADING_ID,
+  VolunteerTrackingNotesPanel,
+} from "./VolunteerTrackingNotesPanel.tsx";
 
 const SECTION_TO_TAB: Readonly<Record<QualityRuleSection, VolunteerDetailTabId>> = {
   tab1_general: "general_family",
@@ -50,6 +54,72 @@ interface VolunteerDetailDrawerProps {
   fallbackName?: string;
   apiClient: PortalApiClient;
   onClose: () => void;
+  onDiscard: () => void;
+  onResume: (onResume: () => void) => void;
+  setCloseGuard: (guard: (() => boolean) | null) => void;
+}
+
+interface DiscardNoteDialogProps {
+  returnFocusTo: HTMLElement;
+  isSaving: boolean;
+  onContinue: () => void;
+  onDiscard: () => void;
+}
+
+function DiscardNoteDialog({
+  returnFocusTo,
+  isSaving,
+  onContinue,
+  onDiscard,
+}: DiscardNoteDialogProps) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const continueRef = useRef<HTMLButtonElement>(null);
+  useDialogFocusTrap({
+    containerRef: dialogRef,
+    initialFocusRef: continueRef,
+    returnFocusTo,
+    onEscape: onContinue,
+  });
+
+  return (
+    <div className="absolute inset-0 z-20 grid place-items-center overflow-y-auto bg-slate-900/40 p-4">
+      <div
+        ref={dialogRef}
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="discard-note-title"
+        aria-describedby="discard-note-description"
+        className="w-full max-w-sm space-y-4 rounded-xl border border-border bg-card p-5 shadow-[var(--shadow-drawer)]"
+      >
+        <h2 id="discard-note-title" className="text-lg font-semibold text-foreground">
+          มีการแก้ไขที่ยังไม่ได้บันทึก
+        </h2>
+        <p id="discard-note-description" className="text-sm text-muted-foreground">
+          {isSaving
+            ? "กำลังบันทึกติดตามงาน กรุณารอผลการบันทึก"
+            : "เขียนต่อในระเบียนนี้ หรือทิ้งการแก้ไขแล้วกลับไปยังหน้าก่อนหน้า"}
+        </p>
+        <div className="flex flex-wrap justify-end gap-2">
+          <button
+            type="button"
+            onClick={onDiscard}
+            disabled={isSaving}
+            className="min-h-11 rounded-lg border border-critical-border bg-critical-bg px-3 text-sm font-medium text-critical-fg transition-colors duration-150 hover:bg-critical-bg/80 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60"
+          >
+            ทิ้งการแก้ไข
+          </button>
+          <button
+            ref={continueRef}
+            type="button"
+            onClick={onContinue}
+            className="min-h-11 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground transition-colors duration-150 hover:bg-primary-hover motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          >
+            เขียนต่อ
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export function VolunteerDetailDrawer({
@@ -57,6 +127,9 @@ export function VolunteerDetailDrawer({
   fallbackName,
   apiClient,
   onClose,
+  onDiscard,
+  onResume,
+  setCloseGuard,
 }: VolunteerDetailDrawerProps) {
   const drawerRef = useRef<HTMLDivElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -66,6 +139,42 @@ export function VolunteerDetailDrawer({
   const [revealedPii, setRevealedPii] = useState<VolunteerPiiRevealResponse | null>(null);
   const [isRevealing, setIsRevealing] = useState(false);
   const [revealError, setRevealError] = useState<string | null>(null);
+  const [hasUnsavedNote, setHasUnsavedNote] = useState(false);
+  const [isSavingNote, setIsSavingNote] = useState(false);
+  const [returnFocusTo, setReturnFocusTo] = useState<HTMLElement | null>(null);
+
+  const handleContinueWriting = useCallback(() => {
+    onResume(() => setReturnFocusTo(null));
+  }, [onResume]);
+
+  const handleNoteDraftChange = useCallback(
+    (isDirty: boolean, isSaving: boolean) => {
+      setHasUnsavedNote(isDirty);
+      setIsSavingNote(isSaving);
+      if (!isDirty) {
+        handleContinueWriting();
+      }
+    },
+    [handleContinueWriting],
+  );
+
+  useLayoutEffect(() => {
+    setCloseGuard(() => {
+      if (!hasUnsavedNote) {
+        return true;
+      }
+      const active = document.activeElement;
+      const target =
+        active instanceof HTMLElement && drawerRef.current?.contains(active)
+          ? active
+          : closeButtonRef.current;
+      setReturnFocusTo((previous) => previous ?? target);
+      return false;
+    });
+    return () => {
+      setCloseGuard(null);
+    };
+  }, [setCloseGuard, hasUnsavedNote]);
 
   const detailQuery = useQuery({
     queryKey: ["volunteer-detail", osmId],
@@ -97,6 +206,7 @@ export function VolunteerDetailDrawer({
     initialFocusRef: closeButtonRef,
     returnFocusTo: null,
     onEscape: onClose,
+    enabled: returnFocusTo === null,
   });
 
   const detail = detailQuery.data ?? null;
@@ -177,7 +287,7 @@ export function VolunteerDetailDrawer({
     <div
       className="fixed inset-0 z-50 flex justify-end bg-slate-900/40"
       onClick={(e) => {
-        if (e.target === e.currentTarget) {
+        if (e.target === e.currentTarget && !returnFocusTo) {
           onClose();
         }
       }}
@@ -187,6 +297,8 @@ export function VolunteerDetailDrawer({
         role="dialog"
         aria-modal="true"
         aria-labelledby="volunteer-drawer-title"
+        aria-hidden={returnFocusTo !== null || undefined}
+        inert={returnFocusTo !== null}
         className="flex h-full w-full flex-col bg-card shadow-[var(--shadow-drawer)] transition-transform duration-200 motion-reduce:transition-none md:max-w-3xl"
       >
         {/* Sticky Drawer Header */}
@@ -252,8 +364,19 @@ export function VolunteerDetailDrawer({
                     ) : null}
                   </div>
 
-                  {/* Audited Per-Volunteer PII Reveal Control */}
                   <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const heading = document.getElementById(TRACKING_NOTES_HEADING_ID);
+                        heading?.focus({ preventScroll: true });
+                        heading?.scrollIntoView?.({ block: "start" });
+                      }}
+                      className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-primary/25 bg-primary-soft px-2.5 py-1 text-sm font-medium text-primary-hover transition-colors duration-150 hover:bg-muted motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                    >
+                      <StickyNote className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      ไปยังบันทึกติดตามงาน
+                    </button>
                     <button
                       type="button"
                       aria-disabled={isRevealing}
@@ -328,12 +451,15 @@ export function VolunteerDetailDrawer({
               />
               <span>กำลังโหลดข้อมูลระเบียน อสม. ทั้ง 6 แท็บ...</span>
             </div>
-          ) : detailQuery.isError ? (
+          ) : null}
+          {detailQuery.isError ? (
             <div className="flex flex-wrap items-start justify-between gap-3 rounded-lg border border-critical-border bg-critical-bg px-4 py-4 text-critical-fg">
               <div className="flex items-start gap-2">
                 <OctagonAlert className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
                 <div role="alert">
-                  <p className="text-sm font-semibold">ไม่สามารถโหลดระเบียน อสม. ได้</p>
+                  <p className="text-sm font-semibold">
+                    {detail ? "ไม่สามารถอัปเดตข้อมูลระเบียน อสม." : "ไม่สามารถโหลดระเบียน อสม. ได้"}
+                  </p>
                   <p className="mt-0.5 text-xs">{detailQuery.error.message}</p>
                 </div>
               </div>
@@ -345,7 +471,8 @@ export function VolunteerDetailDrawer({
                 ลองใหม่
               </button>
             </div>
-          ) : detail ? (
+          ) : null}
+          {detail ? (
             <>
               {/* Open Defects Summary Banner (CRITICAL uses crimson; WARNING-only uses amber) */}
               {detail.defects.open.length > 0 ? (
@@ -501,11 +628,20 @@ export function VolunteerDetailDrawer({
                 osmId={detail.osmId}
                 notes={detail.trackingNotes}
                 apiClient={apiClient}
+                onDraftChange={handleNoteDraftChange}
               />
             </>
           ) : null}
         </div>
       </div>
+      {returnFocusTo ? (
+        <DiscardNoteDialog
+          returnFocusTo={returnFocusTo}
+          isSaving={isSavingNote}
+          onContinue={handleContinueWriting}
+          onDiscard={onDiscard}
+        />
+      ) : null}
     </div>
   );
 }

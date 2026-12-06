@@ -9,6 +9,7 @@ export interface UseDialogFocusTrapOptions {
   returnFocusTo: HTMLElement | null;
   onEscape: () => void;
   escapeDisabled?: boolean;
+  enabled?: boolean;
 }
 
 /**
@@ -22,6 +23,7 @@ export function useDialogFocusTrap({
   returnFocusTo,
   onEscape,
   escapeDisabled = false,
+  enabled = true,
 }: UseDialogFocusTrapOptions): void {
   useEffect(() => {
     initialFocusRef.current?.focus();
@@ -34,6 +36,9 @@ export function useDialogFocusTrap({
   }, [initialFocusRef, returnFocusTo]);
 
   useEffect(() => {
+    if (!enabled) {
+      return;
+    }
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
@@ -68,5 +73,5 @@ export function useDialogFocusTrap({
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [containerRef, onEscape, escapeDisabled]);
+  }, [containerRef, onEscape, escapeDisabled, enabled]);
 }

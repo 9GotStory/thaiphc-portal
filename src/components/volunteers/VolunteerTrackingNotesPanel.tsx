@@ -1,11 +1,13 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, OctagonAlert, Pencil, Save, StickyNote, X } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useLayoutEffect, useState, type FormEvent } from "react";
 import {
   getTrackingFollowUpLabel,
   TRACKING_FOLLOW_UP_STATUS_LABELS,
   type TrackingFollowUpStatus,
   type TrackingNoteItem,
+  type UpsertTrackingNoteRequest,
+  type VolunteerProfileDetailResponse,
 } from "../../../shared/contracts.ts";
 import type { PortalApiClient } from "../../api/portal-api-client.ts";
 import { formatBangkokTimestamp } from "../../lib/formatters.ts";
@@ -13,6 +15,8 @@ import { formatBangkokTimestamp } from "../../lib/formatters.ts";
 const FOLLOW_UP_STATUS_KEYS = Object.keys(
   TRACKING_FOLLOW_UP_STATUS_LABELS,
 ) as TrackingFollowUpStatus[];
+
+export const TRACKING_NOTES_HEADING_ID = "volunteer-tracking-notes-title";
 
 interface NoteEditorFieldsProps {
   statusInputId: string;
@@ -23,6 +27,7 @@ interface NoteEditorFieldsProps {
   followUpStatus: TrackingFollowUpStatus;
   noteText: string;
   error: string | null;
+  disabled: boolean;
   onChangeStatus: (status: TrackingFollowUpStatus) => void;
   onChangeText: (text: string) => void;
 }
@@ -36,6 +41,7 @@ function NoteEditorFields({
   followUpStatus,
   noteText,
   error,
+  disabled,
   onChangeStatus,
   onChangeText,
 }: NoteEditorFieldsProps) {
@@ -43,17 +49,15 @@ function NoteEditorFields({
     <>
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
         <div className="sm:col-span-1">
-          <label
-            htmlFor={statusInputId}
-            className="mb-1 block text-[11px] font-semibold text-muted-foreground"
-          >
+          <label htmlFor={statusInputId} className="mb-1 block text-sm font-medium text-foreground">
             {statusLabel}
           </label>
           <select
             id={statusInputId}
+            disabled={disabled}
             value={followUpStatus}
             onChange={(e) => onChangeStatus(e.target.value as TrackingFollowUpStatus)}
-            className="w-full rounded-md border border-input bg-card px-2.5 py-1.5 text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            className="min-h-11 w-full rounded-md border border-input bg-card px-2.5 py-1.5 text-base text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-70 sm:text-sm"
           >
             {FOLLOW_UP_STATUS_KEYS.map((statusKey) => (
               <option key={statusKey} value={statusKey}>
@@ -64,25 +68,23 @@ function NoteEditorFields({
         </div>
 
         <div className="sm:col-span-2">
-          <label
-            htmlFor={textInputId}
-            className="mb-1 block text-[11px] font-semibold text-muted-foreground"
-          >
+          <label htmlFor={textInputId} className="mb-1 block text-sm font-medium text-foreground">
             {textLabel}
           </label>
           <textarea
             id={textInputId}
-            rows={2}
+            rows={3}
+            disabled={disabled}
             value={noteText}
             onChange={(e) => onChangeText(e.target.value)}
             placeholder={placeholder}
-            className="w-full rounded-md border border-input bg-card px-2.5 py-1.5 text-xs leading-relaxed text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            className="w-full rounded-md border border-input bg-card px-2.5 py-1.5 text-base leading-relaxed text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-70 sm:text-sm"
           />
         </div>
       </div>
 
       {error ? (
-        <p role="alert" className="flex items-center gap-1.5 text-xs font-medium text-critical-fg">
+        <p role="alert" className="flex items-center gap-1.5 text-sm font-medium text-critical-fg">
           <OctagonAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>{error}</span>
         </p>
@@ -95,45 +97,70 @@ interface VolunteerTrackingNotesPanelProps {
   osmId: string;
   notes: readonly TrackingNoteItem[];
   apiClient: PortalApiClient;
+  onDraftChange: (isDirty: boolean, isSaving: boolean) => void;
 }
 
 export function VolunteerTrackingNotesPanel({
   osmId,
   notes,
   apiClient,
+  onDraftChange,
 }: VolunteerTrackingNotesPanelProps) {
   const queryClient = useQueryClient();
   const [followUpStatus, setFollowUpStatus] = useState<TrackingFollowUpStatus>("NOT_STARTED");
+  const [createStatusBaseline, setCreateStatusBaseline] =
+    useState<TrackingFollowUpStatus>("NOT_STARTED");
   const [noteText, setNoteText] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
 
-  const [editingNoteId, setEditingNoteId] = useState<number | null>(null);
+  const [editingNote, setEditingNote] = useState<TrackingNoteItem | null>(null);
   const [editStatus, setEditStatus] = useState<TrackingFollowUpStatus>("NOT_STARTED");
   const [editText, setEditText] = useState("");
   const [editError, setEditError] = useState<string | null>(null);
+  const [savedEditor, setSavedEditor] = useState<"create" | number | null>(null);
+  const [isWriting, setIsWriting] = useState(false);
+
+  async function refreshSavedNote(note: TrackingNoteItem) {
+    queryClient.setQueryData<VolunteerProfileDetailResponse>(
+      ["volunteer-detail", osmId],
+      (detail) => {
+        if (!detail) {
+          return detail;
+        }
+        const trackingNotes = [note, ...detail.trackingNotes.filter(({ id }) => id !== note.id)];
+        trackingNotes.sort((a, b) => b.updatedAtUtc.localeCompare(a.updatedAtUtc) || b.id - a.id);
+        return { ...detail, trackingNotes };
+      },
+    );
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["volunteer-detail", osmId] }),
+      queryClient.invalidateQueries({ queryKey: ["volunteers-audit"] }),
+    ]);
+  }
 
   const createMutation = useMutation({
     mutationKey: ["volunteer-tracking-note", osmId],
-    mutationFn: () =>
-      apiClient.createTrackingNote(osmId, {
-        followUpStatus,
-        noteText: noteText.trim(),
-      }),
-    onSuccess: async () => {
+    gcTime: 0,
+    networkMode: "always",
+    mutationFn: (payload: UpsertTrackingNoteRequest) =>
+      apiClient.createTrackingNote(osmId, payload),
+    onSuccess: ({ note }) => {
+      setIsWriting(false);
       setNoteText("");
-      setFormError(null);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["volunteer-detail", osmId] }),
-        queryClient.invalidateQueries({ queryKey: ["volunteers-audit"] }),
-      ]);
+      setCreateStatusBaseline(note.followUpStatus);
+      setSavedEditor("create");
+      return refreshSavedNote(note);
     },
     onError: (error) => {
+      setIsWriting(false);
       setFormError(error instanceof Error ? error.message : "ไม่สามารถบันทึกโน้ตติดตามได้");
     },
   });
 
   const updateMutation = useMutation({
     mutationKey: ["volunteer-tracking-note", osmId],
+    gcTime: 0,
+    networkMode: "always",
     mutationFn: (payload: {
       noteId: number;
       followUpStatus: TrackingFollowUpStatus;
@@ -143,32 +170,47 @@ export function VolunteerTrackingNotesPanel({
         followUpStatus: payload.followUpStatus,
         noteText: payload.noteText,
       }),
-    onSuccess: async () => {
-      setEditingNoteId(null);
-      setEditError(null);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["volunteer-detail", osmId] }),
-        queryClient.invalidateQueries({ queryKey: ["volunteers-audit"] }),
-      ]);
+    onSuccess: ({ note }) => {
+      setIsWriting(false);
+      setEditingNote(null);
+      setEditText("");
+      setSavedEditor(note.id);
+      return refreshSavedNote(note);
     },
     onError: (error) => {
+      setIsWriting(false);
       setEditError(error instanceof Error ? error.message : "ไม่สามารถแก้ไขโน้ตติดตามได้");
     },
   });
 
+  const isPending = createMutation.isPending || updateMutation.isPending;
+  const hasUnsavedNote =
+    noteText !== "" ||
+    followUpStatus !== createStatusBaseline ||
+    (editingNote !== null &&
+      (editStatus !== editingNote.followUpStatus || editText !== editingNote.noteText));
+  useLayoutEffect(() => {
+    onDraftChange(hasUnsavedNote, isWriting);
+  }, [hasUnsavedNote, isWriting, onDraftChange]);
+
   function handleCreateSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isPending) {
+      return;
+    }
+    setSavedEditor(null);
     const trimmed = noteText.trim();
     if (trimmed.length === 0) {
       setFormError("กรุณากรอกรายละเอียดบันทึกติดตามก่อนบันทึก");
       return;
     }
     setFormError(null);
-    createMutation.mutate();
+    setIsWriting(true);
+    createMutation.mutate({ followUpStatus, noteText: trimmed });
   }
 
   function startEdit(note: TrackingNoteItem) {
-    setEditingNoteId(note.id);
+    setEditingNote(note);
     setEditStatus(note.followUpStatus);
     setEditText(note.noteText);
     setEditError(null);
@@ -176,12 +218,17 @@ export function VolunteerTrackingNotesPanel({
 
   function handleUpdateSubmit(event: FormEvent<HTMLFormElement>, noteId: number) {
     event.preventDefault();
+    if (isPending) {
+      return;
+    }
+    setSavedEditor(null);
     const trimmed = editText.trim();
     if (trimmed.length === 0) {
       setEditError("กรุณากรอกรายละเอียดบันทึกติดตาม");
       return;
     }
     setEditError(null);
+    setIsWriting(true);
     updateMutation.mutate({
       noteId,
       followUpStatus: editStatus,
@@ -195,7 +242,11 @@ export function VolunteerTrackingNotesPanel({
       className="space-y-3 rounded-xl border border-border bg-muted/35 p-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+        <h3
+          id={TRACKING_NOTES_HEADING_ID}
+          tabIndex={-1}
+          className="flex scroll-mt-3 items-center gap-1.5 rounded text-base font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+        >
           <StickyNote className="h-4 w-4 text-primary" aria-hidden="true" />
           <span>บันทึกติดตามงาน ({notes.length})</span>
         </h3>
@@ -207,6 +258,7 @@ export function VolunteerTrackingNotesPanel({
       {/* Create Tracking Note Form */}
       <form
         onSubmit={handleCreateSubmit}
+        autoComplete="off"
         className="space-y-2.5 rounded-lg border border-border bg-card p-3"
       >
         <NoteEditorFields
@@ -214,22 +266,26 @@ export function VolunteerTrackingNotesPanel({
           textInputId="tracking-note-text-input"
           statusLabel="สถานะติดตามงาน"
           textLabel="รายละเอียดบันทึกติดตาม"
-          placeholder="เช่น แจ้ง รพ.สต.บ้านหนุน ตรวจสอบเบอร์โทรและเลขบัญชีแล้ว..."
+          placeholder="เช่น แจ้ง รพ.สต. ให้ตรวจสอบข้อมูลแล้ว"
           followUpStatus={followUpStatus}
           noteText={noteText}
           error={formError}
+          disabled={isPending}
           onChangeStatus={setFollowUpStatus}
           onChangeText={setNoteText}
         />
 
-        <div className="flex justify-end">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p role="status" className="text-sm font-medium text-clean-fg">
+            {savedEditor === "create" ? "บันทึกติดตามสำเร็จ" : null}
+          </p>
           <button
             type="submit"
-            disabled={createMutation.isPending}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-1.5 text-xs font-medium text-primary-foreground transition-colors duration-150 hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            disabled={isPending}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-sm font-medium text-primary-foreground transition-colors duration-150 hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           >
             <Save className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>{createMutation.isPending ? "กำลังบันทึก..." : "บันทึกโน้ต"}</span>
+            <span>{createMutation.isPending && isWriting ? "กำลังบันทึก..." : "บันทึกโน้ต"}</span>
           </button>
         </div>
       </form>
@@ -242,11 +298,15 @@ export function VolunteerTrackingNotesPanel({
       ) : (
         <ul className="space-y-2">
           {notes.map((note) => {
-            const isEditing = editingNoteId === note.id;
+            const isEditing = editingNote?.id === note.id;
             return (
               <li key={note.id} className="rounded-lg border border-border bg-card p-3">
                 {isEditing ? (
-                  <form onSubmit={(e) => handleUpdateSubmit(e, note.id)} className="space-y-2.5">
+                  <form
+                    onSubmit={(e) => handleUpdateSubmit(e, note.id)}
+                    autoComplete="off"
+                    className="space-y-2.5"
+                  >
                     <NoteEditorFields
                       statusInputId={`edit-note-status-${note.id}`}
                       textInputId={`edit-note-text-${note.id}`}
@@ -255,6 +315,7 @@ export function VolunteerTrackingNotesPanel({
                       followUpStatus={editStatus}
                       noteText={editText}
                       error={editError}
+                      disabled={isPending}
                       onChangeStatus={setEditStatus}
                       onChangeText={setEditText}
                     />
@@ -262,19 +323,21 @@ export function VolunteerTrackingNotesPanel({
                     <div className="flex justify-end gap-2">
                       <button
                         type="button"
+                        disabled={isPending}
                         onClick={() => {
-                          setEditingNoteId(null);
+                          setEditingNote(null);
+                          setEditText("");
                           setEditError(null);
                         }}
-                        className="inline-flex items-center gap-1 rounded-md border border-input bg-card px-2.5 py-1 text-xs font-medium text-foreground transition-colors duration-150 hover:bg-muted motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                        className="inline-flex min-h-11 items-center gap-1 rounded-md border border-input bg-card px-2.5 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-muted motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60"
                       >
                         <X className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                         <span>ยกเลิก</span>
                       </button>
                       <button
                         type="submit"
-                        disabled={updateMutation.isPending}
-                        className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-1 text-xs font-medium text-primary-foreground transition-colors duration-150 hover:bg-primary-hover disabled:opacity-60 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                        disabled={isPending}
+                        className="inline-flex min-h-11 items-center gap-1 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground transition-colors duration-150 hover:bg-primary-hover disabled:opacity-60 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                       >
                         <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                         <span>{updateMutation.isPending ? "กำลังบันทึก..." : "บันทึกการแก้ไข"}</span>
@@ -291,15 +354,16 @@ export function VolunteerTrackingNotesPanel({
                       <button
                         type="button"
                         aria-label={`แก้ไขบันทึกติดตาม #${note.id}`}
+                        disabled={isPending || editingNote !== null}
                         onClick={() => startEdit(note)}
-                        className="inline-flex items-center gap-1 rounded border border-input bg-card px-2 py-0.5 text-[11px] font-medium text-foreground transition-colors duration-150 hover:bg-muted motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                        className="inline-flex min-h-11 items-center gap-1 rounded border border-input bg-card px-2 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-muted motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60"
                       >
                         <Pencil className="h-3 w-3 shrink-0" aria-hidden="true" />
                         <span>แก้ไข</span>
                       </button>
                     </div>
 
-                    <p className="whitespace-pre-wrap text-xs leading-relaxed text-foreground">
+                    <p className="whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-foreground">
                       {note.noteText}
                     </p>
 
@@ -309,6 +373,9 @@ export function VolunteerTrackingNotesPanel({
                     </div>
                   </div>
                 )}
+                <p role="status" className="text-sm font-medium text-clean-fg">
+                  {savedEditor === note.id ? "บันทึกการแก้ไขสำเร็จ" : null}
+                </p>
               </li>
             );
           })}

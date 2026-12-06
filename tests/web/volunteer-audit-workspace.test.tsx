@@ -426,7 +426,7 @@ describe("Seam 2 — Volunteer Audit Workspace, Multi-Filter Search & Dashboard 
     ]);
 
     await user.selectOptions(villageSelect, "1");
-    await user.click(screen.getByRole("checkbox", { name: "เฉพาะมีบันทึกติดตาม" }));
+    await user.selectOptions(screen.getByLabelText("การมีบันทึกติดตาม"), "true");
     await user.selectOptions(screen.getByLabelText("สิทธิ์ค่าป่วยการ"), "1");
 
     expect(await screen.findByText(/พบ 1 จาก 3 รายการ/)).toBeInTheDocument();

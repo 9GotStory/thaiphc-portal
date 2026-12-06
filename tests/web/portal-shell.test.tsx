@@ -53,7 +53,7 @@ describe("Seam 2 — React Portal Shell via PortalApiClient (MockPortalApi)", ()
     expect(sync).toHaveAttribute("aria-current", "page");
     expect(window.location.pathname).toBe("/sync");
     expect(window.location.search).toBe("");
-    expect(window.history.state).toBeNull();
+    expect(window.history.state).toEqual({ portalIndex: expect.any(Number) });
   });
 
   it("renders the sticky top navigation shell with Geographic Scope (54 / 5406), 3 primary tabs, and authenticated District Operator email", async () => {

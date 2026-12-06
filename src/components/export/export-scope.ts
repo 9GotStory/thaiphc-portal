@@ -54,6 +54,8 @@ export function describeExportFilterScope(
   }
   if (filters.hasNote === true) {
     labels.push("เฉพาะมีบันทึกติดตาม");
+  } else if (filters.hasNote === false) {
+    labels.push("เฉพาะยังไม่มีบันทึกติดตาม");
   }
   if (filters.q && filters.q.trim().length > 0) {
     labels.push(`คำค้นหา: "${filters.q.trim()}"`);
