@@ -937,19 +937,28 @@ describe("Seam 2 — Dual-Mode Export Modal UI (Volunteer Audit Workspace & Qual
     expect(fullRadio).toBeChecked();
     expect(dialog).toHaveTextContent("Audit Log");
     expect(dialog).toHaveTextContent("EXPORT_FULL");
-    expect(within(dialog).getByRole("radio", { name: /6 แท็บแบบหลายชีต/ })).toBeChecked();
+    expect(within(dialog).getByRole("radio", { name: /ครบทั้ง 6 ส่วน/ })).toBeChecked();
+    expect(exportCalls).toHaveLength(1);
+    expect(capturedBlobs).toHaveLength(1);
 
     // Trigger Full Audit Export (multi_sheet) -> generates real 8-sheet .xlsx Blob
     await user.click(within(dialog).getByRole("button", { name: /ยืนยันดาวน์โหลด Full Audit/ }));
     await waitFor(() => {
       expect(exportCalls).toHaveLength(2);
     });
-    expect(exportCalls[1]?.mode).toBe("full");
+    expect(exportCalls[1]).toEqual({ mode: "full", filters: exportCalls[0]?.filters });
     await waitFor(() => {
       expect(capturedBlobs).toHaveLength(2);
     });
     const fullWb = await parseWorkbookFromBlob(capturedBlobs[1]!);
     expect(fullWb.worksheets.map((ws) => ws.name)).toEqual([...FULL_AUDIT_MULTI_SHEET_NAMES]);
+    expect(collectAllWorkbookText(fullWb)).toContain(RAW_CHILD_CITIZEN_ID);
+    expect(collectAllWorkbookText(fullWb)).toContain(RAW_BANK_ACCOUNT);
+    assertNoFormulasInWorkbook(fullWb);
+
+    await user.click(within(dialog).getByRole("radio", { name: /ตารางตรวจสอบฉบับเต็ม/ }));
+    expect(within(dialog).queryByText(/ดาวน์โหลดไฟล์สำเร็จ/)).not.toBeInTheDocument();
+    expect(exportCalls).toHaveLength(2);
 
     // Escape closes modal and restores focus to trigger button
     await user.keyboard("{Escape}");
@@ -1086,5 +1095,79 @@ describe("Seam 2 — Dual-Mode Export Modal UI (Volunteer Audit Workspace & Qual
     expect(await within(dialog).findByText("2 คน")).toBeVisible();
     await user.keyboard("{Escape}");
     expect(screen.getByRole("button", { name: /^ส่งออก Excel/ })).toHaveFocus();
+  });
+
+  it("confirms the filtered Full Audit worksheet from the Dashboard with the recipient, scope and Audit Log in context", async () => {
+    const user = userEvent.setup();
+    const api = createMockPortalApi();
+    const filters = { subdistrictCode: "540601", healthServiceCode: "GA0006419" };
+    vi.spyOn(api, "getDashboardSummary").mockResolvedValue({
+      ...DASHBOARD_FOR_EXPORT,
+      filters,
+      kpis: { ...DASHBOARD_FOR_EXPORT.kpis, activeTotal: 1 },
+    });
+    let rejectExport!: (error: Error) => void;
+    const pendingExport = new Promise<FullAuditExportResponse>((_, reject) => {
+      rejectExport = reject;
+    });
+    const exportRequest = vi
+      .spyOn(api, "exportVolunteers")
+      .mockReturnValueOnce(pendingExport)
+      .mockResolvedValueOnce({
+        ...SAMPLE_FULL_PAYLOAD,
+        appliedFilters: { ...SAMPLE_FULL_PAYLOAD.appliedFilters, ...filters },
+      });
+    const capturedBlobs: Blob[] = [];
+    URL.createObjectURL = vi.fn((blob) => {
+      if (blob instanceof Blob) capturedBlobs.push(blob);
+      return "blob:synthetic-full-audit";
+    });
+    URL.revokeObjectURL = vi.fn();
+
+    renderApp(api);
+    await user.selectOptions(await screen.findByLabelText(/กรองตามตำบล/), filters.subdistrictCode);
+    await user.selectOptions(screen.getByLabelText(/กรองตามหน่วยบริการ/), filters.healthServiceCode);
+    const trigger = screen.getByRole("button", { name: /^ส่งออก Excel/ });
+    await user.click(trigger);
+    const dialog = screen.getByRole("dialog", { name: /ส่งออกไฟล์ Excel/ });
+    expect(within(dialog).getByRole("radio", { name: /Safe Handoff Export/ })).toBeChecked();
+    expect(within(dialog).queryByRole("button", { name: /ยืนยันดาวน์โหลด Full Audit/ })).toBeNull();
+
+    const fullMode = within(dialog).getByRole("radio", { name: /Full Audit Export/ });
+    await user.click(fullMode);
+    expect(fullMode).toHaveFocus();
+    await user.click(within(dialog).getByRole("radio", { name: /ตารางตรวจสอบฉบับเต็ม/ }));
+    const confirm = within(dialog).getByRole("button", { name: /ยืนยันดาวน์โหลด Full Audit/ });
+    expect(confirm).toHaveAccessibleDescription(
+      /ผู้รับ District Operator \(สสอ\.\).*ข้อมูลส่วนบุคคลอ่อนไหว.*EXPORT_FULL.*1 คน.*540601 บ้านหนุน.*GA0006419 รพ\.สต\.บ้านหนุน/,
+    );
+    expect(exportRequest).not.toHaveBeenCalled();
+    expect(capturedBlobs).toHaveLength(0);
+
+    await user.click(confirm);
+    expect(exportRequest).toHaveBeenCalledExactlyOnceWith("full", filters);
+    expect(dialog).toHaveFocus();
+    expect(within(dialog).getByText(/กำลังดึงข้อมูลตามตัวกรอง/)).toBeVisible();
+    expect(confirm).toBeDisabled();
+    rejectExport(new Error("Export unavailable"));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Export unavailable");
+    expect(capturedBlobs).toHaveLength(0);
+    await user.keyboard("{Shift>}{Tab}{/Shift}");
+    expect(confirm).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(await within(dialog).findByText("ดาวน์โหลดไฟล์สำเร็จ (1 รายการ)")).toBeVisible();
+    expect(exportRequest).toHaveBeenCalledTimes(2);
+    expect(capturedBlobs).toHaveLength(1);
+    const workbook = await parseWorkbookFromBlob(capturedBlobs[0]!);
+    expect(workbook.worksheets.map((sheet) => sheet.name)).toEqual([FULL_AUDIT_SINGLE_SHEET_NAME]);
+    expect(collectAllWorkbookText(workbook)).toContain(RAW_CITIZEN_ID);
+    expect(collectAllWorkbookText(workbook)).toContain(RAW_BANK_ACCOUNT);
+    expect(collectAllWorkbookText(workbook)).not.toContain(RAW_CHILD_CITIZEN_ID);
+    assertNoFormulasInWorkbook(workbook);
+
+    await user.keyboard("{Escape}");
+    expect(trigger).toHaveFocus();
+    await user.click(trigger);
+    expect(screen.getByRole("radio", { name: /Safe Handoff Export/ })).toBeChecked();
   });
 });

@@ -128,6 +128,54 @@ export function DualModeExportModal({
     }
   }
 
+  const scopeSummary = (
+    <section
+      aria-label="ขอบเขตข้อมูลที่จะส่งออก"
+      className={`rounded-lg border border-border bg-muted/50 px-3.5 py-2.5 ${
+        mode === "full" ? "max-h-[24dvh] overflow-y-auto overscroll-contain" : ""
+      }`}
+      tabIndex={mode === "full" ? 0 : undefined}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-foreground">ขอบเขตข้อมูลตามตัวกรองปัจจุบัน</span>
+        <span
+          id="dual-mode-export-count"
+          role="status"
+          className="rounded border border-primary/25 bg-primary-soft px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-primary-hover"
+        >
+          {isCountRefreshing
+            ? "กำลังอัปเดตจำนวน…"
+            : estimatedCount === null
+              ? "ไม่สามารถโหลดจำนวน อสม. ได้"
+              : `${formatNumber(estimatedCount)} คน`}
+        </span>
+      </div>
+      <div id="dual-mode-export-filters" className="mt-2 flex flex-wrap gap-1.5">
+        {scopeLabels.map((label) => (
+          <span
+            key={label}
+            className="min-w-0 rounded border border-border bg-card px-2 py-0.5 text-xs wrap-anywhere text-foreground"
+          >
+            {label}
+          </span>
+        ))}
+      </div>
+      <p className="mt-2 text-xs text-muted-foreground">รวมผลลัพธ์ทุกหน้าที่ตรงกับตัวกรอง</p>
+      {estimatedCount === null && !isCountRefreshing ? (
+        <button
+          type="button"
+          onClick={() => {
+            closeButtonRef.current?.focus();
+            onRetryCount();
+          }}
+          className="mt-2 min-h-11 rounded-lg border border-input bg-card px-3 text-xs font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+        >
+          ลองโหลดจำนวนอีกครั้ง
+        </button>
+      ) : null}
+    </section>
+  );
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4"
@@ -175,50 +223,7 @@ export function DualModeExportModal({
 
         {/* Scrollable Body */}
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
-          {/* Active Filter Scope Summary */}
-          <section
-            aria-label="ขอบเขตข้อมูลที่จะส่งออก"
-            className="rounded-lg border border-border bg-muted/50 px-3.5 py-2.5"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-foreground">
-                ขอบเขตข้อมูลตามตัวกรองปัจจุบัน
-              </span>
-              <span
-                role="status"
-                className="rounded border border-primary/25 bg-primary-soft px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-primary-hover"
-              >
-                {isCountRefreshing
-                  ? "กำลังอัปเดตจำนวน…"
-                  : estimatedCount === null
-                    ? "ไม่สามารถโหลดจำนวน อสม. ได้"
-                    : `${formatNumber(estimatedCount)} คน`}
-              </span>
-            </div>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {scopeLabels.map((label) => (
-                <span
-                  key={label}
-                  className="min-w-0 rounded border border-border bg-card px-2 py-0.5 text-xs wrap-anywhere text-foreground"
-                >
-                  {label}
-                </span>
-              ))}
-            </div>
-            <p className="mt-2 text-xs text-muted-foreground">รวมผลลัพธ์ทุกหน้าที่ตรงกับตัวกรอง</p>
-            {estimatedCount === null && !isCountRefreshing ? (
-              <button
-                type="button"
-                onClick={() => {
-                  closeButtonRef.current?.focus();
-                  onRetryCount();
-                }}
-                className="mt-2 min-h-11 rounded-lg border border-input bg-card px-3 text-xs font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-              >
-                ลองโหลดจำนวนอีกครั้ง
-              </button>
-            ) : null}
-          </section>
+          {mode === "safe" ? scopeSummary : null}
 
           {/* Two Unmistakable Export Mode Cards */}
           <fieldset disabled={isBusy} className="space-y-3">
@@ -299,36 +304,32 @@ export function DualModeExportModal({
                       FULL_EXPORT
                     </span>
                     <span className="text-sm font-semibold text-foreground">
-                      Full Audit Export — ส่งออกฉบับเต็ม สสอ. (ไม่ซ่อนข้อมูล — อ่อนไหวสูง)
+                      Full Audit Export — ฉบับเต็มสำหรับ สสอ.
                     </span>
                   </div>
                   <p className="text-xs leading-relaxed text-muted-foreground">
                     มีเลขบัตรประชาชนเต็ม, เบอร์โทร, เลขบัญชีธนาคาร, ข้อมูลคู่สมรสและบุตร
                     รวมถึงประวัติตำแหน่งและความชำนาญทั้งหมด สำหรับใช้ตรวจสอบภายใน สสอ. เท่านั้น
                   </p>
-                  <div className="flex items-start gap-1.5 rounded-md border border-critical-border bg-critical-bg px-2.5 py-1.5 text-xs font-medium text-critical-fg">
-                    <OctagonAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span className="leading-relaxed">
-                      ข้อมูลส่วนบุคคลอ่อนไหวสูง — ห้ามส่งต่อภายนอกโดยไม่จำเป็น ระบบจะบันทึกประวัติการส่งออกลง{" "}
-                      <span className="font-mono font-semibold">Audit Log (EXPORT_FULL)</span>
-                    </span>
-                  </div>
                 </div>
               </label>
 
               {/* Sub-options for Full Audit Export layout */}
               {mode === "full" ? (
-                <div className="mt-3 ml-7 space-y-2 border-t border-critical-border/60 pt-3">
-                  <p className="text-[11px] font-semibold text-critical-fg">
-                    รูปแบบชีตสำหรับ Full Audit Export:
-                  </p>
+                <fieldset className="mt-3 space-y-2">
+                  <legend className="mb-2 text-xs font-semibold text-critical-fg">
+                    รูปแบบไฟล์ฉบับเต็ม
+                  </legend>
                   <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-critical-border/70 bg-card px-3 py-2 text-xs">
                     <input
                       type="radio"
                       name="full-audit-layout"
                       value="multi_sheet"
                       checked={fullLayout === "multi_sheet"}
-                      onChange={() => setFullLayout("multi_sheet")}
+                      onChange={() => {
+                        setFullLayout("multi_sheet");
+                        setPhase({ status: "idle" });
+                      }}
                       className="mt-0.5 h-3.5 w-3.5 accent-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                     />
                     <span className="flex-1 leading-relaxed text-foreground">
@@ -337,11 +338,10 @@ export function DualModeExportModal({
                           className="h-3.5 w-3.5 shrink-0 text-critical-fg"
                           aria-hidden="true"
                         />
-                        ข้อมูลครบทั้ง 6 แท็บแบบหลายชีต (8 ชีต)
+                        Volunteer Profile ครบทั้ง 6 ส่วน (8 ชีต)
                       </span>
                       <span className="mt-0.5 block text-[11px] leading-relaxed text-muted-foreground">
-                        1. ข้อมูลหลัก อสม., 2. คู่สมรส, 3. บุตร, 4. ตำแหน่งทางการ, 5. ความชำนาญพิเศษ, 6.
-                        ตำแหน่งชมรม, 7. การอบรมและ e-Learning, 8. ข้อบกพร่องเปิดอยู่
+                        แยกข้อมูลแต่ละส่วนและรายการ Quality Defect เป็นชีต
                       </span>
                     </span>
                   </label>
@@ -351,7 +351,10 @@ export function DualModeExportModal({
                       name="full-audit-layout"
                       value="audit_sheet"
                       checked={fullLayout === "audit_sheet"}
-                      onChange={() => setFullLayout("audit_sheet")}
+                      onChange={() => {
+                        setFullLayout("audit_sheet");
+                        setPhase({ status: "idle" });
+                      }}
                       className="mt-0.5 h-3.5 w-3.5 accent-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                     />
                     <span className="flex-1 leading-relaxed text-foreground">
@@ -360,20 +363,36 @@ export function DualModeExportModal({
                           className="h-3.5 w-3.5 shrink-0 text-critical-fg"
                           aria-hidden="true"
                         />
-                        ตารางตรวจสอบฉบับเต็ม (1 ชีต — ไม่ซ่อนข้อมูล)
+                        ตารางตรวจสอบฉบับเต็ม (1 ชีต)
                       </span>
                       <span className="mt-0.5 block text-[11px] leading-relaxed text-muted-foreground">
                         รวมข้อมูลหลัก เลขบัตรเต็ม เลขบัญชีธนาคาร สรุปฟิลด์ที่ขาด และบันทึกติดตามไว้ในชีตเดียว
                       </span>
                     </span>
                   </label>
-                </div>
+                </fieldset>
               ) : null}
             </div>
           </fieldset>
         </div>
 
         <footer className="space-y-2 border-t border-border bg-muted/30 px-4 py-3 sm:px-5">
+          {mode === "full" ? scopeSummary : null}
+          {mode === "full" ? (
+            <div
+              id="full-audit-confirmation"
+              className="flex items-start gap-2 rounded-lg border border-critical-border bg-critical-bg px-3 py-2 text-xs leading-relaxed text-critical-fg"
+            >
+              <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <div>
+                <p className="font-semibold">ผู้รับ District Operator (สสอ.)</p>
+                <p>
+                  ข้อมูลส่วนบุคคลอ่อนไหว ใช้ตรวจสอบภายใน สสอ. ระบบบันทึกลง{" "}
+                  <span className="font-semibold">Audit Log (EXPORT_FULL)</span>
+                </p>
+              </div>
+            </div>
+          ) : null}
           {phase.status === "fetching" || phase.status === "building" ? (
             <div
               role="status"
@@ -424,6 +443,11 @@ export function DualModeExportModal({
             <button
               type="button"
               disabled={!canExport}
+              aria-describedby={
+                mode === "full"
+                  ? "full-audit-confirmation dual-mode-export-count dual-mode-export-filters"
+                  : undefined
+              }
               onClick={() => void handleExport()}
               className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
                 mode === "safe"
@@ -435,7 +459,7 @@ export function DualModeExportModal({
               <span>
                 {mode === "safe"
                   ? "ดาวน์โหลด Safe Handoff (.xlsx)"
-                  : "ยืนยันดาวน์โหลด Full Audit (.xlsx)"}
+                  : "ยืนยันดาวน์โหลด Full Audit Export (.xlsx)"}
               </span>
             </button>
           </div>
