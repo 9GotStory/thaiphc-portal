@@ -302,7 +302,7 @@ describe("Seam 2 — Quality Dashboard UI via PortalApiClient (MockPortalApi)", 
       };
       const api = createMockPortalApi({
         dashboardSummary: { ...summary, lastSync },
-        syncRuns: historyState === "available" ? [newerFailed, completed] : [newerFailed],
+        syncRuns: [newerFailed, completed],
         syncFailuresByRun: {
           [lastSync.runId]: [
             {
@@ -320,8 +320,11 @@ describe("Seam 2 — Quality Dashboard UI via PortalApiClient (MockPortalApi)", 
       });
       if (historyState === "history unavailable") {
         vi.spyOn(api, "getSyncRuns").mockRejectedValue(new Error("History unavailable"));
+      } else if (historyState !== "available") {
+        vi.spyOn(api, "getSyncRuns").mockResolvedValue({ runs: [newerFailed] });
       }
       const getFailures = vi.spyOn(api, "getSyncRunFailures");
+      const retryFailed = vi.spyOn(api, "retryFailedSync");
       renderApp(api);
 
       const completedSync = await screen.findByRole("button", { name: /รอบซิงก์ที่จบล่าสุด/ });
@@ -334,7 +337,9 @@ describe("Seam 2 — Quality Dashboard UI via PortalApiClient (MockPortalApi)", 
       if (historyState === "available") {
         const run = await screen.findByRole("button", { name: new RegExp(lastSync.runId) });
         expect(run).toHaveAttribute("aria-expanded", "true");
-        expect(screen.getByText(/ตำบลเป้าหมาย/)).toHaveTextContent("บ้านหนุน");
+        expect(
+          within(run.closest("li")!).getByText("540601 บ้านหนุน", { selector: "dd" }),
+        ).toBeInTheDocument();
       } else {
         expect(await screen.findByText(/รายละเอียดขอบเขตของรอบนี้/)).toBeInTheDocument();
         if (historyState === "history unavailable") {
@@ -354,6 +359,12 @@ describe("Seam 2 — Quality Dashboard UI via PortalApiClient (MockPortalApi)", 
           await screen.findByRole("button", { name: new RegExp(lastSync.runId) }),
         ).toHaveAttribute("aria-expanded", "true");
         expect(await screen.findByText("HTTP_502")).toBeInTheDocument();
+      } else {
+        await user.click(
+          within(failures).getByRole("button", { name: /ลองใหม่เฉพาะรายการที่ล้มเหลว/ }),
+        );
+        expect(await within(failures).findByText(/ไม่พบรายการที่ค้างสถานะล้มเหลว/)).toBeInTheDocument();
+        expect(retryFailed).toHaveBeenCalledExactlyOnceWith(lastSync.runId);
       }
     },
   );

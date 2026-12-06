@@ -97,6 +97,7 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
     };
 
     let stepCallIndex = 0;
+    let currentFailures: SyncQueueFailureItem[] = [];
     const baseApi = createMockPortalApi();
     const api: PortalApiClient = {
       ...baseApi,
@@ -105,6 +106,9 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
       },
       async getActiveSync(): Promise<ActiveSyncResponse> {
         return { activeRun: null, isStale: false };
+      },
+      async getSyncRunFailures(runId) {
+        return { runId, failures: runId === plannedRun.runId ? currentFailures : [] };
       },
       async planSync(request): Promise<PlanSyncResponse> {
         expect(request).toEqual({ mode: "INCREMENTAL" });
@@ -131,7 +135,7 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
 
     await user.click(screen.getByRole("link", { name: /ซิงก์ข้อมูล ThaiPHC/ }));
 
-    // History table shows prior run (including runId, unchanged count, and expandable unexpected_fields)
+    // History shows the prior run, unchanged count and expandable unexpected_fields.
     expect(await screen.findByText("prev.officer@moph.go.th")).toBeInTheDocument();
     expect(screen.getByText("sync_prev_001")).toBeInTheDocument();
     expect(screen.getByText("1,560")).toBeInTheDocument();
@@ -151,6 +155,13 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
     // Wait until plan completes and chunk 1 is in flight (runId shown in both progress card & history)
     expect((await screen.findAllByText(/sync_live_002/)).length).toBeGreaterThan(0);
     expect(startButton).toBeDisabled();
+    await user.click(
+      within(status).getByRole("button", { name: /รายละเอียดและรายการล้มเหลวของรอบนี้/ }),
+    );
+    const currentInspector = within(status).getByRole("region", { name: /รายการที่ดึงข้อมูลล้มเหลว/ });
+    expect(
+      await within(currentInspector).findByText(/ไม่พบรายการที่ค้างสถานะล้มเหลว/),
+    ).toBeInTheDocument();
 
     // Complete chunk 1 (20 processed: 19 succeeded, 1 failed, 5 remaining)
     const runAfterStep1: SyncRunSummary = {
@@ -162,6 +173,18 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
       heartbeatAtUtc: "2026-11-26T10:00:12.000Z",
     };
     history[0] = runAfterStep1;
+    currentFailures = [
+      {
+        runId: plannedRun.runId,
+        osmId: "synthetic-failed-in-active-batch",
+        volunteerName: null,
+        osmCode: null,
+        subdistrictCode: null,
+        attempts: 1,
+        lastErrorCode: "HTTP_502",
+        processedAtUtc: runAfterStep1.heartbeatAtUtc,
+      },
+    ];
     resolveStep1({
       run: runAfterStep1,
       batchProcessed: 20,
@@ -175,6 +198,7 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
     // Live progress shows 20 / 25 (80%) and counters
     expect(await screen.findByText(/20 \/ 25/)).toBeInTheDocument();
     expect(screen.getByText("80%")).toBeInTheDocument();
+    expect(await within(currentInspector).findByText("HTTP_502")).toBeInTheDocument();
 
     // Complete chunk 2 (remaining 5 succeeded -> COMPLETED)
     const completedRun: SyncRunSummary = {
@@ -495,7 +519,8 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
     const pauseButton = await screen.findByRole("button", { name: /พักชั่วคราว \(Pause\)/i });
     await user.click(pauseButton);
     expect(pauseCalledWith).toBeNull();
-    expect(screen.getByRole("status")).toHaveTextContent("กำลังพักรอบซิงก์หลังจบชุดปัจจุบัน");
+    const syncStatus = screen.getByRole("region", { name: "สถานะ Manual Sync" });
+    expect(within(syncStatus).getByRole("status")).toHaveTextContent("กำลังพักรอบซิงก์หลังจบชุดปัจจุบัน");
 
     // Resolve chunk 1 as RUNNING (20 / 40 remaining) -> cooperative pause calls pauseSync cleanly after chunk commits
     const runningAfterStep1: SyncRunSummary = {
@@ -525,7 +550,6 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
 
     // Resume from PAUSED state -> runs chunk 2 and reaches COMPLETED (40 / 40)
     const resumeButton = await screen.findByRole("button", { name: /ทำต่อ \(Resume\)/i });
-    const syncStatus = screen.getByRole("region", { name: "สถานะ Manual Sync" });
     expect(syncStatus).toHaveTextContent(/PAUSED.*20 \/ 40/);
     expect(within(syncStatus).getByRole("status")).toHaveTextContent("กำลังตรวจสอบรอบซิงก์");
     rejectActiveStatus(new PortalApiError(503, "STATUS_UNAVAILABLE", ""));
@@ -564,7 +588,7 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
-  it("renders Failed Queue Items Inspector with safe diagnostic codes and resolves failures via Retry Failed", async () => {
+  it("inspects the selected history run and keeps its results selected after retry", async () => {
     const user = userEvent.setup();
     const runWithFailures: SyncRunSummary = {
       runId: "sync_partial_502",
@@ -610,35 +634,151 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
       },
     ];
 
+    const otherRun = { ...runWithFailures, runId: "sync_other_503", failedCount: 1 };
     const api = createMockPortalApi({
-      syncRuns: [runWithFailures],
+      syncRuns: [otherRun, runWithFailures],
       syncFailuresByRun: {
+        sync_other_503: [{ ...failures[0]!, runId: otherRun.runId, lastErrorCode: "HTTP_503" }],
         sync_partial_502: failures,
       },
+    });
+    const getFailures = vi.spyOn(api, "getSyncRunFailures");
+    const retryFailed = vi
+      .spyOn(api, "retryFailedSync")
+      .mockRejectedValueOnce(new PortalApiError(503, "RETRY_UNAVAILABLE", "ลองใหม่ได้หลังรีเฟรชสถานะ"));
+    const originalStep = api.stepSync;
+    let completeStep!: () => void;
+    const stepSync = vi.spyOn(api, "stepSync").mockImplementationOnce(async (runId) => {
+      await new Promise<void>((resolve) => {
+        completeStep = resolve;
+      });
+      return originalStep(runId);
     });
 
     renderApp(api);
     await screen.findByText("officer.song@moph.go.th");
     await user.click(screen.getByRole("link", { name: /ซิงก์ข้อมูล ThaiPHC/ }));
 
-    // Inspector renders failed queue items with volunteer name, osm_id, attempts, and safe diagnostic codes
-    expect(await screen.findByText("osm-5406-011")).toBeInTheDocument();
-    expect(screen.getByText("นางสมศรี บ้านหนุน")).toBeInTheDocument();
-    expect(screen.getByText("HTTP_502")).toBeInTheDocument();
-    expect(screen.getByText("osm-5406-019")).toBeInTheDocument();
-    expect(screen.getByText("TIMEOUT")).toBeInTheDocument();
+    const other = await screen.findByRole("button", { name: /sync_other_503/ });
+    expect(getFailures).not.toHaveBeenCalled();
+    await user.click(other);
+    expect(await screen.findByText("HTTP_503")).toBeInTheDocument();
+    const selected = screen.getByRole("button", { name: /sync_partial_502/ });
+    await user.click(selected);
+    expect(other).toHaveAttribute("aria-expanded", "false");
 
-    // Click Retry Failed -> re-queues only failed items and resolves them cleanly
-    const retryButtons = screen.getAllByRole("button", {
-      name: /ลองใหม่เฉพาะรายการที่ล้มเหลว \(Retry Failed\)/i,
-    });
-    await user.click(retryButtons[0]!);
+    const inspector = screen.getByRole("region", { name: /รายการที่ดึงข้อมูลล้มเหลว/ });
+    expect(await within(inspector).findByText("HTTP_502")).toBeInTheDocument();
+    expect(within(inspector).getByText(/osm-5406-011/)).toBeInTheDocument();
+    expect(within(inspector).getByText("TIMEOUT")).toBeInTheDocument();
+    expect(within(inspector).queryByText("HTTP_503")).not.toBeInTheDocument();
+    const retry = within(inspector).getByRole("button", { name: /ลองใหม่เฉพาะรายการที่ล้มเหลว/ });
+    const status = screen.getByRole("region", { name: "สถานะ Manual Sync" });
+    await user.click(retry);
+    expect(await within(status).findByRole("alert")).toHaveTextContent("RETRY_UNAVAILABLE");
+    expect(selected).toHaveAttribute("aria-expanded", "true");
+    expect(stepSync).not.toHaveBeenCalled();
 
-    await waitFor(() => {
-      expect(screen.queryByText("HTTP_502")).not.toBeInTheDocument();
-      expect(screen.queryByText("TIMEOUT")).not.toBeInTheDocument();
-    });
-    expect(await screen.findByText(/20 \/ 20/)).toBeInTheDocument();
+    await waitFor(() => expect(retry).toBeEnabled());
+    await user.click(retry);
+    const progress = await within(status).findByRole("progressbar", { value: { now: 90 } });
+    expect(progress).toBeInTheDocument();
+    expect(retry.isConnected && retry.matches(":enabled")).toBe(false);
+    completeStep();
+
+    expect(await within(inspector).findByText(/ไม่พบรายการที่ค้างสถานะล้มเหลว/)).toBeInTheDocument();
+    expect(selected).toHaveAttribute("aria-expanded", "true");
+    expect(retryFailed.mock.calls).toEqual([[runWithFailures.runId], [runWithFailures.runId]]);
+    expect(stepSync).toHaveBeenCalledExactlyOnceWith(runWithFailures.runId);
+    await waitFor(() =>
+      expect(within(status).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100"),
+    );
+
+    vi.spyOn(api, "getSyncRuns").mockRejectedValueOnce(
+      new PortalApiError(503, "HISTORY_UNAVAILABLE", "ประวัติยังไม่พร้อม"),
+    );
+    await user.click(within(status).getByRole("button", { name: "รีเฟรชสถานะ" }));
+    const history = screen.getByRole("region", { name: /ประวัติการซิงก์ข้อมูล/ });
+    expect(await within(history).findByRole("alert")).toHaveTextContent("ประวัติยังไม่พร้อม");
+    expect(within(history).getByRole("button", { name: /sync_partial_502/ })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    expect(within(history).getByText(/ไม่พบรายการที่ค้างสถานะล้มเหลว/)).toBeInTheDocument();
     expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it("loads failures from the current run, recovers from a read error and respects the active lock", async () => {
+    const user = userEvent.setup();
+    const active: SyncRunSummary = {
+      runId: "active-outside-history",
+      syncMode: "INCREMENTAL",
+      targetSubdistrictCode: null,
+      status: "RUNNING",
+      startedByEmail: "other@example.test",
+      totalInSource: 2,
+      unchangedCount: 0,
+      totalQueued: 2,
+      processedCount: 1,
+      succeededCount: 0,
+      failedCount: 1,
+      missingInSourceCount: 0,
+      remainingPending: 1,
+      unexpectedFields: [],
+      startedAtUtc: "2026-11-26T09:00:00.000Z",
+      heartbeatAtUtc: "2026-11-26T09:00:15.000Z",
+      finishedAtUtc: null,
+      errorSummary: null,
+    };
+    const api = createMockPortalApi({
+      activeSync: { activeRun: active, isStale: false },
+      syncFailuresByRun: {
+        [active.runId]: [
+          {
+            runId: active.runId,
+            osmId: "synthetic-active-profile",
+            volunteerName: null,
+            osmCode: null,
+            subdistrictCode: null,
+            attempts: 1,
+            lastErrorCode: "TIMEOUT",
+            processedAtUtc: null,
+          },
+        ],
+      },
+    });
+    let rejectFailures!: (reason: Error) => void;
+    const getFailures = vi.spyOn(api, "getSyncRunFailures").mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          rejectFailures = reject;
+        }),
+    );
+    const retryFailed = vi.spyOn(api, "retryFailedSync");
+
+    renderApp(api);
+    await screen.findByText("officer.song@moph.go.th");
+    await user.click(screen.getByRole("link", { name: /ซิงก์ข้อมูล ThaiPHC/ }));
+    const status = screen.getByRole("region", { name: "สถานะ Manual Sync" });
+    await user.click(
+      await within(status).findByRole("button", { name: /รายละเอียดและรายการล้มเหลวของรอบนี้/ }),
+    );
+
+    const inspector = within(status).getByRole("region", { name: /รายการที่ดึงข้อมูลล้มเหลว/ });
+    expect(within(inspector).getByRole("status")).toHaveTextContent("กำลังโหลดรายการที่ล้มเหลว");
+    rejectFailures(new PortalApiError(503, "UNAVAILABLE", "รายการยังไม่พร้อม"));
+    expect(await within(inspector).findByRole("alert")).toHaveTextContent("รายการยังไม่พร้อม");
+    expect(
+      within(inspector).queryByRole("button", { name: /ลองใหม่เฉพาะรายการที่ล้มเหลว/ }),
+    ).not.toBeInTheDocument();
+    await user.click(within(inspector).getByRole("button", { name: "โหลดรายการที่ล้มเหลวอีกครั้ง" }));
+
+    expect(await within(inspector).findByText("TIMEOUT")).toBeInTheDocument();
+    expect(getFailures.mock.calls).toEqual([[active.runId], [active.runId]]);
+    expect(within(status).getByText("SYNC_ALREADY_RUNNING")).toBeInTheDocument();
+    const retry = within(inspector).getByRole("button", { name: /ลองใหม่เฉพาะรายการที่ล้มเหลว/ });
+    expect(retry).toBeDisabled();
+    await user.click(retry);
+    expect(retryFailed).not.toHaveBeenCalled();
   });
 });

@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { Activity, CheckCircle2, OctagonAlert, RefreshCw, ShieldCheck } from "lucide-react";
+import { Activity, CheckCircle2, OctagonAlert, RefreshCw } from "lucide-react";
 import type { Gate0ProbeReport } from "../../shared/contracts.ts";
 import { PortalApiError, type PortalApiClient } from "../api/portal-api-client.ts";
 
@@ -25,7 +25,7 @@ function StepStatusBadge({ ok, code }: { ok: boolean; code: string | null }) {
   return (
     <span className="inline-flex items-center gap-1 rounded border border-critical-border bg-critical-bg px-2 py-0.5 text-xs font-medium text-critical-fg">
       <OctagonAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-      <span className="font-mono">{code ?? "FAIL"}</span>
+      <span className="font-mono wrap-anywhere">{code ?? "FAIL"}</span>
       <span>ไม่ผ่าน</span>
     </span>
   );
@@ -43,14 +43,14 @@ function DiagnosticStepCard({
   rows: DiagnosticMetricRow[];
 }) {
   return (
-    <div className="rounded-md border border-border bg-card p-3">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-foreground">{title}</span>
+    <div className="min-w-0 rounded-lg border border-border bg-card p-3">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <h4 className="text-sm font-semibold text-foreground">{title}</h4>
         <StepStatusBadge ok={ok} code={errorCode} />
       </div>
-      <dl className="mt-2 space-y-1 text-xs text-muted-foreground">
+      <dl className="mt-2 space-y-1 text-xs wrap-anywhere text-muted-foreground">
         {rows.map((row) => (
-          <div key={row.label} className="flex justify-between gap-2">
+          <div key={row.label} className="flex flex-wrap justify-between gap-x-2 gap-y-0.5">
             <dt>{row.label}</dt>
             <dd className="font-mono text-foreground tabular-nums">{row.value}</dd>
           </div>
@@ -65,8 +65,9 @@ function ProbeReportView({ report }: { report: Gate0ProbeReport }) {
   const schema = report.steps.singleProfile.schemaChecks;
 
   return (
-    <div className="mt-4 space-y-4 rounded-lg border border-border bg-background p-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="mt-4 space-y-3 rounded-lg border border-border bg-background p-3 sm:p-4">
+      <h3 className="text-sm font-semibold text-foreground">ผลตรวจ Gate 0</h3>
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <span
             className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-mono text-xs font-semibold ${
@@ -90,12 +91,17 @@ function ProbeReportView({ report }: { report: Gate0ProbeReport }) {
             subrequests
           </span>
         </div>
-        <span className="font-mono text-xs text-muted-foreground">{report.executedAtUtc}</span>
+        <time
+          dateTime={report.executedAtUtc}
+          className="font-mono text-xs wrap-anywhere text-muted-foreground"
+        >
+          {report.executedAtUtc}
+        </time>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-2 lg:grid-cols-3">
         <DiagnosticStepCard
-          title="1. Auth Login JSON"
+          title="เข้าสู่ระบบ ThaiPHC"
           ok={report.steps.login.ok}
           errorCode={report.steps.login.errorCode}
           rows={[
@@ -112,7 +118,7 @@ function ProbeReportView({ report }: { report: Gate0ProbeReport }) {
         />
 
         <DiagnosticStepCard
-          title="2. Assignments (pageSize=1000)"
+          title="ดึงรายชื่อ อสม."
           ok={report.steps.assignments.ok}
           errorCode={report.steps.assignments.errorCode}
           rows={[
@@ -136,7 +142,7 @@ function ProbeReportView({ report }: { report: Gate0ProbeReport }) {
         />
 
         <DiagnosticStepCard
-          title="3. Single Volunteer Profile"
+          title="เปิด Volunteer Profile ตัวอย่าง"
           ok={report.steps.singleProfile.ok}
           errorCode={report.steps.singleProfile.errorCode}
           rows={[
@@ -168,28 +174,21 @@ export function Gate0ProbePanel({ apiClient }: Gate0ProbePanelProps) {
     probeMutation.error instanceof PortalApiError ? probeMutation.error.code : "PROBE_ERROR";
 
   return (
-    <section className="rounded-xl border border-primary/20 bg-primary-soft p-5 shadow-[var(--shadow-card)]">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1 rounded border border-warning-border bg-warning-bg px-2 py-0.5 font-mono text-xs font-semibold text-warning-fg">
-              <Activity className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              GATE 0 · STAGING ONLY
-            </span>
-            <span className="inline-flex items-center gap-1 rounded border border-primary/25 bg-primary-soft px-2 py-0.5 font-mono text-xs font-medium text-primary-hover">
-              <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              READ-ONLY · ZERO PII
-            </span>
-          </div>
-          <h2 className="text-base font-semibold text-foreground">
-            ทดสอบการเชื่อมต่อ ThaiPHC จาก Cloudflare Workers (Gate 0 Egress Probe)
+    <section
+      aria-labelledby="gate0-heading"
+      className="min-w-0 rounded-xl border border-border bg-card p-4 shadow-[var(--shadow-card)] sm:p-5"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 space-y-1">
+          <h2
+            id="gate0-heading"
+            className="flex items-center gap-2 text-base font-semibold text-foreground"
+          >
+            <Activity className="size-4 shrink-0 text-primary" aria-hidden="true" />
+            ทดสอบการเชื่อมต่อ ThaiPHC (Gate 0)
           </h2>
           <p className="text-sm leading-relaxed text-muted-foreground">
-            ตรวจสอบแบบอ่านอย่างเดียวไปยัง{" "}
-            <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">
-              https://api-thaiphc.hss.moph.go.th
-            </code>{" "}
-            (ปิด redirect และไม่ส่งข้อมูลส่วนบุคคลหรือรหัสผ่านกลับมายังเบราว์เซอร์)
+            ตรวจสอบจาก Cloudflare Workers แบบอ่านอย่างเดียว โดยผลตรวจมีเฉพาะข้อมูลวินิจฉัย
           </p>
         </div>
 
@@ -203,10 +202,17 @@ export function Gate0ProbePanel({ apiClient }: Gate0ProbePanelProps) {
             className={`h-4 w-4 shrink-0 ${probeMutation.isPending ? "animate-spin motion-reduce:animate-none" : ""}`}
             aria-hidden="true"
           />
-          <span>
-            {probeMutation.isPending ? "กำลังตรวจสอบ ThaiPHC..." : "รัน Gate 0 Egress Probe"}
-          </span>
+          <span>รัน Gate 0 Egress Probe</span>
         </button>
+      </div>
+
+      <div role="status">
+        {probeMutation.isPending ? (
+          <p className="mt-3 text-sm text-muted-foreground">กำลังตรวจสอบการเชื่อมต่อ ThaiPHC...</p>
+        ) : null}
+        {probeMutation.data ? (
+          <span className="sr-only">ผลตรวจ Gate 0 {probeMutation.data.goNoGoRecommendation}</span>
+        ) : null}
       </div>
 
       {probeMutation.isError ? (
@@ -215,7 +221,7 @@ export function Gate0ProbePanel({ apiClient }: Gate0ProbePanelProps) {
           className="mt-4 flex items-start gap-2.5 rounded-lg border border-critical-border bg-critical-bg p-3 text-sm text-critical-fg"
         >
           <OctagonAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <div>
+          <div className="min-w-0 wrap-anywhere">
             <p className="font-semibold">
               ไม่สามารถรัน Gate 0 Probe ได้ (<span className="font-mono">{errorCode}</span>)
             </p>

@@ -1,5 +1,5 @@
 import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SONG_GEOGRAPHIC_SCOPE } from "../../shared/contracts.ts";
@@ -87,6 +87,14 @@ describe("Seam 2 — React Portal Shell via PortalApiClient (MockPortalApi)", ()
   it("switches cleanly between the 3 workspace tabs and lets a staging operator run the read-only Gate 0 probe", async () => {
     const user = userEvent.setup();
     const api = createMockPortalApi();
+    const originalProbe = api.runGate0Probe;
+    let completeProbe!: () => void;
+    vi.spyOn(api, "runGate0Probe").mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => {
+        completeProbe = resolve;
+      });
+      return originalProbe();
+    });
 
     renderApp(api);
     await screen.findByText("officer.song@moph.go.th");
@@ -95,41 +103,55 @@ describe("Seam 2 — React Portal Shell via PortalApiClient (MockPortalApi)", ()
     await user.click(syncTab);
     expect(syncTab).toHaveAttribute("aria-current", "page");
 
-    const runProbeButton = await screen.findByRole("button", {
+    const gate0 = await screen.findByRole("region", { name: /Gate 0/ });
+    const announcement = within(gate0).getByRole("status");
+    const runProbeButton = within(gate0).getByRole("button", {
       name: /รัน Gate 0 Egress Probe/i,
     });
     await user.click(runProbeButton);
+    expect(announcement).toHaveTextContent("กำลังตรวจสอบการเชื่อมต่อ ThaiPHC");
+    expect(runProbeButton).toBeDisabled();
+    completeProbe();
 
     expect(await screen.findByText("GO_CANDIDATE")).toBeInTheDocument();
+    expect(announcement).toHaveTextContent("ผลตรวจ Gate 0 GO_CANDIDATE");
     expect(screen.getByText(/1,571/)).toBeInTheDocument();
     expect(screen.getByText(/642 ms/)).toBeInTheDocument();
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
-  it("hides the staging Gate 0 probe panel in production mode", async () => {
-    const user = userEvent.setup();
-    const api = createMockPortalApi({
-      session: {
-        operator: {
-          email: "prod.officer@moph.go.th",
-          authMode: "cloudflare_access",
+  it.each([
+    ["production", false],
+    ["production", true],
+    ["staging", false],
+    ["local", false],
+  ] as const)(
+    "hides Gate 0 for %s with gate0ProbeEnabled=%s",
+    async (appEnv, gate0ProbeEnabled) => {
+      const user = userEvent.setup();
+      const api = createMockPortalApi({
+        session: {
+          operator: {
+            email: "prod.officer@moph.go.th",
+            authMode: "cloudflare_access",
+          },
+          environment: {
+            appEnv,
+            geographicScope: SONG_GEOGRAPHIC_SCOPE,
+            gate0ProbeEnabled,
+          },
         },
-        environment: {
-          appEnv: "production",
-          geographicScope: SONG_GEOGRAPHIC_SCOPE,
-          gate0ProbeEnabled: false,
-        },
-      },
-    });
+      });
 
-    renderApp(api);
-    await screen.findByText("prod.officer@moph.go.th");
+      renderApp(api);
+      await screen.findByText("prod.officer@moph.go.th");
 
-    await user.click(screen.getByRole("link", { name: /ซิงก์ข้อมูล ThaiPHC/ }));
-    expect(
-      screen.queryByRole("button", { name: /รัน Gate 0 Egress Probe/i }),
-    ).not.toBeInTheDocument();
-  });
+      await user.click(screen.getByRole("link", { name: /ซิงก์ข้อมูล ThaiPHC/ }));
+      expect(
+        screen.queryByRole("button", { name: /รัน Gate 0 Egress Probe/i }),
+      ).not.toBeInTheDocument();
+    },
+  );
 
   it.each([
     [401, "MISSING_ACCESS_JWT"],

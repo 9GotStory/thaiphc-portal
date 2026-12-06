@@ -106,7 +106,9 @@ export function WorkspaceView({
           apiClient={apiClient}
           dashboardRun={dashboardSyncRun}
         />
-        {session.environment.gate0ProbeEnabled ? <Gate0ProbePanel apiClient={apiClient} /> : null}
+        {session.environment.appEnv !== "production" && session.environment.gate0ProbeEnabled ? (
+          <Gate0ProbePanel apiClient={apiClient} />
+        ) : null}
       </div>
     );
   }
