@@ -52,7 +52,8 @@ Enable `District Operator` officers to filter, inspect, annotate, and export any
   - Displays chronological note history with `author_email` and timestamp, explicitly labeled *"บันทึกภายใน สสอ. — ไม่ส่งกลับไปยัง ThaiPHC"*.
 
 ### 4. Dual-Mode Excel Export Modal
-- Displays active filter scope (`142 รายการ — ต.บ้านกลาง, เฉพาะ CRITICAL`) and two clearly separated selectable mode cards:
+- Shows the current filter scope and matching count in people (`142 คน — ต.บ้านกลาง, เฉพาะ CRITICAL`). The count covers every matching page. Confirmation stays disabled until the count for the current scope is ready, including during the search debounce.
+- Offers two selectable modes:
   1. **`Safe Handoff Export` (แนะนำสำหรับส่งต่อ รพ.สต.)** — Teal border (`--primary-soft`), `ShieldCheck` icon. Lists exact included columns (ชื่อ-สกุล, เลขบัตรแบบ Mask, พื้นที่, หน่วยบริการ, สรุปฟิลด์ที่ขาด, โน้ตติดตามล่าสุด) and explicitly states *"ไม่รวมเลขบัตรเต็ม เลขบัญชีธนาคาร คู่สมรส และบุตร"*.
   2. **`Full Audit Export` (เฉพาะใช้งานภายใน สสอ.)** — Crimson accent (`--critical-bg`), `ShieldAlert` icon. Offers choice of *Filtered Audit Sheet (Unmasked)* or *Full 6-Section Multi-Sheet Workbook (8 ชีต)* with explicit notice *"ระบบจะบันทึกประวัติการส่งออกลง Audit Log"*.
-- Shows live client-side `.xlsx` generation progress and triggers browser download.
+- Shows file preparation, download errors, and the number of rows downloaded alongside the actions. On narrow screens the scope and mode cards scroll while the footer stays visible. Opening moves focus into the dialog and closing returns it to the export action.

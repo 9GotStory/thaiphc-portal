@@ -155,7 +155,8 @@ export function VolunteerAuditWorkspace({
 
   const liveSearchTrimmed = draft.searchText.trim();
   const isSearchPending = liveSearchTrimmed !== debouncedSearch;
-  const isExportCountRefreshing = volunteersQuery.isFetching || isSearchPending;
+  const isExportCountRefreshing =
+    volunteersQuery.isFetching || volunteersQuery.isPlaceholderData || isSearchPending;
   const exportFilters = { ...scopeFilters, q: liveSearchTrimmed || null };
 
   // Keep filter options during a new query, but only show rows from the current scope.
@@ -334,8 +335,9 @@ export function VolunteerAuditWorkspace({
         <DualModeExportModal
           apiClient={apiClient}
           filters={exportFilters}
-          estimatedCount={total}
+          estimatedCount={volunteersQuery.isSuccess ? total : null}
           isCountRefreshing={isExportCountRefreshing}
+          onRetryCount={() => void volunteersQuery.refetch()}
           scopeLabels={describeExportFilterScope(exportFilters, {
             healthServices: data?.filterOptions.healthServices,
           })}

@@ -11,7 +11,7 @@ import {
   UserMinus,
   Users,
 } from "lucide-react";
-import { useCallback, useState } from "react";
+import { type ReactNode, useCallback, useRef, useState } from "react";
 import {
   SONG_SUBDISTRICTS,
   type DashboardLastSyncInfo,
@@ -94,12 +94,15 @@ export function QualityDashboard({
   onDrillDown,
 }: QualityDashboardProps) {
   const [exportModalOpen, setExportModalOpen] = useState(false);
-  const [exportTriggerEl, setExportTriggerEl] = useState<HTMLElement | null>(null);
+  const exportReturnFocusRef = useRef<HTMLButtonElement>(null);
+  const dashboardStatusRef = useRef<HTMLElement>(null);
 
   const { subdistrictCode: activeSubdistrict, healthServiceCode: activeHealthService } = filters;
 
   const handleCloseExportModal = useCallback(() => {
     setExportModalOpen(false);
+    const target = exportReturnFocusRef.current ?? dashboardStatusRef.current;
+    target?.focus();
   }, []);
 
   const summaryQuery = useQuery({
@@ -112,9 +115,41 @@ export function QualityDashboard({
     placeholderData: keepPreviousData,
   });
 
-  if (summaryQuery.isPending) {
+  const exportKpis = summaryQuery.isSuccess ? summaryQuery.data.kpis : null;
+
+  function withExportDialog(content: ReactNode) {
     return (
-      <section className="rounded-xl border border-border bg-card p-6 shadow-[var(--shadow-card)]">
+      <>
+        {content}
+        {exportModalOpen ? (
+          <DualModeExportModal
+            apiClient={apiClient}
+            filters={filters}
+            estimatedCount={
+              exportKpis ? exportKpis.activeTotal + exportKpis.missingInSourceCount : null
+            }
+            isCountRefreshing={
+              summaryQuery.fetchStatus !== "idle" || summaryQuery.isPlaceholderData
+            }
+            onRetryCount={() => void summaryQuery.refetch()}
+            scopeLabels={describeExportFilterScope(filters, {
+              healthServices: summaryQuery.data?.filterOptions.healthServices,
+            })}
+            returnFocusTo={null}
+            onClose={handleCloseExportModal}
+          />
+        ) : null}
+      </>
+    );
+  }
+
+  if (summaryQuery.isPending) {
+    return withExportDialog(
+      <section
+        ref={dashboardStatusRef}
+        tabIndex={-1}
+        className="rounded-xl border border-border bg-card p-6 shadow-[var(--shadow-card)]"
+      >
         <div role="status" className="flex items-center gap-2.5 text-sm text-muted-foreground">
           <RefreshCw
             className="h-4 w-4 animate-spin text-primary motion-reduce:animate-none"
@@ -122,12 +157,12 @@ export function QualityDashboard({
           />
           <span>กำลังโหลดภาพรวมคุณภาพข้อมูล อสม. จาก D1...</span>
         </div>
-      </section>
+      </section>,
     );
   }
 
   if (summaryQuery.isError) {
-    return (
+    return withExportDialog(
       <section className="rounded-xl border border-critical-border bg-critical-bg p-6 shadow-[var(--shadow-card)]">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div role="alert" className="flex items-start gap-2.5 text-critical-fg">
@@ -138,6 +173,7 @@ export function QualityDashboard({
             </div>
           </div>
           <button
+            ref={exportReturnFocusRef}
             type="button"
             onClick={() => void summaryQuery.refetch()}
             className="inline-flex items-center gap-1.5 rounded-lg border border-critical-border bg-card px-3.5 py-2 text-sm font-medium text-critical-fg transition-colors duration-150 hover:bg-critical-bg motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
@@ -146,7 +182,7 @@ export function QualityDashboard({
             <span>ลองใหม่อีกครั้ง</span>
           </button>
         </div>
-      </section>
+      </section>,
     );
   }
 
@@ -154,8 +190,12 @@ export function QualityDashboard({
 
   // Empty & First-Run State (0 synced volunteers in D1 before initial backfill)
   if (!summary.hasData) {
-    return (
-      <section className="rounded-xl border border-border bg-card p-6 shadow-[var(--shadow-card)] sm:p-8">
+    return withExportDialog(
+      <section
+        ref={dashboardStatusRef}
+        tabIndex={-1}
+        className="rounded-xl border border-border bg-card p-6 shadow-[var(--shadow-card)] sm:p-8"
+      >
         <div className="max-w-2xl space-y-3">
           <h1 className="text-xl font-semibold tracking-tight text-foreground">
             ภาพรวมคุณภาพข้อมูล อสม. — อ.สอง (5406)
@@ -169,7 +209,7 @@ export function QualityDashboard({
             showStartSyncAction
           />
         </div>
-      </section>
+      </section>,
     );
   }
 
@@ -205,7 +245,7 @@ export function QualityDashboard({
 
   const hasActiveFilter = activeSubdistrict !== null || activeHealthService !== null;
 
-  return (
+  return withExportDialog(
     <div className="space-y-5">
       {/* 1. Context Strip & Quick Actions */}
       <section className="rounded-xl border border-border bg-card p-4 shadow-[var(--shadow-card)] sm:px-5">
@@ -271,11 +311,9 @@ export function QualityDashboard({
 
           <div className="flex flex-wrap items-center gap-2.5">
             <button
+              ref={exportReturnFocusRef}
               type="button"
-              onClick={(e) => {
-                setExportTriggerEl(e.currentTarget);
-                setExportModalOpen(true);
-              }}
+              onClick={() => setExportModalOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-sm font-medium text-primary-foreground transition-colors duration-150 hover:bg-primary-hover motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
               <FileSpreadsheet className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -468,20 +506,6 @@ export function QualityDashboard({
         isScopeUpdating={isScopeUpdating}
         onSelectHealthService={handleSelectHealthServiceRow}
       />
-
-      {exportModalOpen ? (
-        <DualModeExportModal
-          apiClient={apiClient}
-          filters={filters}
-          estimatedCount={kpis.activeTotal + kpis.missingInSourceCount}
-          isCountRefreshing={summaryQuery.isFetching}
-          scopeLabels={describeExportFilterScope(filters, {
-            healthServices: summary.filterOptions.healthServices,
-          })}
-          returnFocusTo={exportTriggerEl}
-          onClose={handleCloseExportModal}
-        />
-      ) : null}
-    </div>
+    </div>,
   );
 }

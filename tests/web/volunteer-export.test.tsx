@@ -738,6 +738,133 @@ describe("Seam 2 — Dual-Mode Export Modal UI (Volunteer Audit Workspace & Qual
     vi.restoreAllMocks();
   });
 
+  it("waits for the current search and exports every matching page with the Safe Handoff workbook fields", async () => {
+    const user = userEvent.setup();
+    const items = Array.from({ length: 26 }, (_, index) => ({
+      ...SAMPLE_SAFE_PAYLOAD.items[0]!,
+      osmId: `synthetic-${index + 1}`,
+      osmCode: `005406${String(index + 1).padStart(4, "0")}`,
+    }));
+    let finishSearch!: () => void;
+    const searchGate = new Promise<void>((resolve) => {
+      finishSearch = resolve;
+    });
+    const searchStarted = vi.fn();
+    const api = createMockPortalApi({ dashboardSummary: DASHBOARD_FOR_EXPORT });
+    vi.spyOn(api, "getVolunteers").mockImplementation(async (filters) => {
+      if (filters?.q !== "005406" || filters.subdistrictCode !== "540601") {
+        return LIST_FOR_EXPORT;
+      }
+      searchStarted();
+      await searchGate;
+      const page = filters.page ?? 1;
+      return {
+        ...LIST_FOR_EXPORT,
+        items: items.slice((page - 1) * 25, page * 25).map((item) => ({
+          ...LIST_FOR_EXPORT.items[0]!,
+          osmId: item.osmId,
+          osmCode: item.osmCode,
+        })),
+        pagination: { page, pageSize: 25, total: 26, totalPages: 2, districtTotal: 27 },
+        appliedFilters: { ...LIST_FOR_EXPORT.appliedFilters, hasSearchQuery: true },
+      };
+    });
+    const exportRequest = vi
+      .spyOn(api, "exportVolunteers")
+      .mockImplementation(async (mode, filters) => ({
+        ...SAMPLE_SAFE_PAYLOAD,
+        items:
+          mode === "safe" && filters?.q === "005406" && filters.subdistrictCode === "540601"
+            ? items
+            : [],
+        total: 26,
+        appliedFilters: { ...SAMPLE_SAFE_PAYLOAD.appliedFilters, hasSearchQuery: true },
+      }));
+    const capturedBlobs: Blob[] = [];
+    URL.createObjectURL = vi.fn((blob) => {
+      if (blob instanceof Blob) capturedBlobs.push(blob);
+      return "blob:synthetic-filtered-export";
+    });
+    URL.revokeObjectURL = vi.fn();
+
+    renderApp(api);
+    await user.click(await screen.findByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ }));
+    await screen.findByRole("table", { name: /ตารางตรวจสอบรายชื่อ อสม\./ });
+    await user.selectOptions(screen.getByLabelText("ตำบล"), "540601");
+    await user.type(screen.getByRole("textbox", { name: "ค้นหา อสม." }), "005406");
+    await user.click(screen.getByRole("button", { name: /^ส่งออก Excel/ }));
+
+    const dialog = screen.getByRole("dialog", { name: /ส่งออกไฟล์ Excel/ });
+    const confirm = within(dialog).getByRole("button", { name: /ดาวน์โหลด Safe Handoff/ });
+    expect(dialog).toHaveTextContent('คำค้นหา: "005406"');
+    expect(dialog).toHaveTextContent("กำลังอัปเดตจำนวน");
+    expect(confirm).toBeDisabled();
+    await waitFor(() => expect(searchStarted).toHaveBeenCalled());
+    expect(confirm).toBeDisabled();
+    expect(exportRequest).not.toHaveBeenCalled();
+
+    finishSearch();
+    expect(await within(dialog).findByText(/26 คน/)).toBeVisible();
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "หน้าถัดไป" }));
+    await screen.findAllByText("0054060026");
+    await user.click(screen.getByRole("button", { name: /^ส่งออก Excel/ }));
+    const pageTwoDialog = screen.getByRole("dialog", { name: /ส่งออกไฟล์ Excel/ });
+    expect(await within(pageTwoDialog).findByText(/26 คน/)).toBeVisible();
+    await user.click(within(pageTwoDialog).getByRole("button", { name: /ดาวน์โหลด Safe Handoff/ }));
+
+    await waitFor(() => expect(capturedBlobs).toHaveLength(1));
+    const workbook = await parseWorkbookFromBlob(capturedBlobs[0]!);
+    expect(exportRequest).toHaveBeenCalledExactlyOnceWith("safe", {
+      subdistrictCode: "540601",
+      villageNo: null,
+      healthServiceCode: null,
+      severity: null,
+      ruleCode: null,
+      presenceStatus: null,
+      allowanceStatus: null,
+      hasNote: null,
+      q: "005406",
+    });
+    expect(workbook.worksheets.map((sheet) => sheet.name)).toEqual([SAFE_HANDOFF_SHEET_NAME]);
+    const sheet = workbook.worksheets[0]!;
+    const headers = getHeaderIndexMap(sheet);
+    expect([...headers.keys()].join(" ")).not.toMatch(/ธนาคาร|บัญชี|คู่สมรส|บุตร/);
+    expect(sheet.rowCount).toBe(27);
+    expect(sheet.getRow(2).getCell(headers.get("รหัส อสม.")!).value).toBe("0054060001");
+    const lastCode = sheet.getRow(27).getCell(headers.get("รหัส อสม.")!);
+    expect(lastCode.value).toBe("0054060026");
+    expect(lastCode.numFmt).toBe("@");
+    expect(collectAllWorkbookText(workbook)).toContain("1-5406-xxxxx-xx-x");
+    expect(collectAllWorkbookText(workbook)).not.toContain(RAW_CITIZEN_ID);
+    expect(sheet.getRow(2).getCell(headers.get("ชื่อ-นามสกุล")!).value).toMatch(/^'=/);
+    assertNoFormulasInWorkbook(workbook);
+    expect(await within(pageTwoDialog).findByText(/ดาวน์โหลดไฟล์สำเร็จ \(26 รายการ\)/)).toBeVisible();
+  });
+
+  it("lets the operator retry a failed count before downloading from the volunteer list", async () => {
+    const user = userEvent.setup();
+    const api = createMockPortalApi({ dashboardSummary: DASHBOARD_FOR_EXPORT });
+    vi.spyOn(api, "getVolunteers")
+      .mockRejectedValueOnce(new Error("Count unavailable"))
+      .mockResolvedValue(LIST_FOR_EXPORT);
+    const exportRequest = vi.spyOn(api, "exportVolunteers");
+
+    renderApp(api);
+    await user.click(await screen.findByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ }));
+    await screen.findByText("Count unavailable");
+    await user.click(screen.getByRole("button", { name: /^ส่งออก Excel/ }));
+    const dialog = screen.getByRole("dialog", { name: /ส่งออกไฟล์ Excel/ });
+    const confirm = within(dialog).getByRole("button", { name: /ดาวน์โหลด Safe Handoff/ });
+    expect(confirm).toBeDisabled();
+    expect(dialog).toHaveTextContent("ไม่สามารถโหลดจำนวน อสม. ได้");
+
+    await user.click(within(dialog).getByRole("button", { name: "ลองโหลดจำนวนอีกครั้ง" }));
+    expect(await within(dialog).findByText("1 คน")).toBeVisible();
+    expect(confirm).toBeEnabled();
+    expect(exportRequest).not.toHaveBeenCalled();
+  });
+
   it("opens from Volunteer Audit Workspace with active filter scope, defaults to Safe Handoff Export, contrasts Full Audit Export with crimson Audit Log callout, generates real .xlsx Blobs, and restores focus on Escape", async () => {
     const user = userEvent.setup();
     const capturedBlobs: Blob[] = [];
@@ -774,7 +901,7 @@ describe("Seam 2 — Dual-Mode Export Modal UI (Volunteer Audit Workspace & Qual
 
     const dialog = await screen.findByRole("dialog", { name: /ส่งออกไฟล์ Excel/ });
     // Shows active filter scope & row count
-    expect(dialog).toHaveTextContent("1 รายการ");
+    expect(dialog).toHaveTextContent("1 คน");
     expect(dialog).toHaveTextContent("540601 บ้านหนุน");
     expect(dialog).toHaveTextContent("CRITICAL");
 
@@ -833,7 +960,7 @@ describe("Seam 2 — Dual-Mode Export Modal UI (Volunteer Audit Workspace & Qual
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
-  it("opens Dual-Mode Export Modal directly from Quality Dashboard scoped to the active Dashboard subdistrict/health-service filter", async () => {
+  it("waits for the Dashboard scope, then shows preparation, errors and the actual downloaded count", async () => {
     const user = userEvent.setup();
     const capturedBlobs: Blob[] = [];
     URL.createObjectURL = vi.fn((obj: Blob | MediaSource) => {
@@ -844,20 +971,54 @@ describe("Seam 2 — Dual-Mode Export Modal UI (Volunteer Audit Workspace & Qual
     });
     URL.revokeObjectURL = vi.fn();
 
-    const exportCalls: Array<{ mode: VolunteerExportMode; filters?: VolunteerExportFilters }> = [];
-    const api = createMockPortalApi({
-      dashboardSummary: DASHBOARD_FOR_EXPORT,
-      exportVolunteers: (mode, filters) => {
-        exportCalls.push({ mode, filters });
-        return mode === "safe" ? SAMPLE_SAFE_PAYLOAD : SAMPLE_FULL_PAYLOAD;
-      },
+    let resolveScopedSummary!: (summary: DashboardSummaryResponse) => void;
+    const scopedSummary = new Promise<DashboardSummaryResponse>((resolve) => {
+      resolveScopedSummary = resolve;
     });
+    let rejectDownload!: (error: Error) => void;
+    const firstDownload = new Promise<SafeHandoffExportResponse>((_, reject) => {
+      rejectDownload = reject;
+    });
+    const api = createMockPortalApi({ dashboardSummary: DASHBOARD_FOR_EXPORT });
+    const scope = { subdistrictCode: "540601", healthServiceCode: "GA0006419" };
+    vi.spyOn(api, "getDashboardSummary").mockImplementation(async (filters) =>
+      filters?.healthServiceCode
+        ? scopedSummary
+        : { ...DASHBOARD_FOR_EXPORT, filters: { ...DASHBOARD_FOR_EXPORT.filters, ...filters } },
+    );
+    const scopedRows = [
+      ...SAMPLE_SAFE_PAYLOAD.items,
+      {
+        ...SAMPLE_SAFE_PAYLOAD.items[0]!,
+        osmId: "synthetic-missing",
+        osmCode: "0054060110",
+        presenceStatus: "MISSING_IN_SOURCE" as const,
+      },
+    ].map((item) => ({
+      ...item,
+      healthServiceCode: scope.healthServiceCode,
+      healthServiceNameTh: "รพ.สต.บ้านหนุน",
+    }));
+    const exportRequest = vi
+      .spyOn(api, "exportVolunteers")
+      .mockReturnValueOnce(firstDownload)
+      .mockResolvedValueOnce({
+        ...SAMPLE_SAFE_PAYLOAD,
+        total: 3,
+        items: scopedRows,
+        appliedFilters: {
+          ...SAMPLE_SAFE_PAYLOAD.appliedFilters,
+          ...scope,
+          severity: null,
+          presenceStatus: null,
+        },
+      });
 
     renderApp(api);
     await screen.findByText("officer.song@moph.go.th");
 
-    // Apply subdistrict filter on Quality Dashboard
     await user.selectOptions(await screen.findByLabelText(/กรองตามตำบล/), "540601");
+    await user.selectOptions(screen.getByLabelText(/กรองตามหน่วยบริการ/), "GA0006419");
 
     // Click primary export CTA on Dashboard -> opens Dual-Mode Export Modal directly
     const dashboardExportCta = screen.getByRole("button", {
@@ -866,22 +1027,64 @@ describe("Seam 2 — Dual-Mode Export Modal UI (Volunteer Audit Workspace & Qual
     await user.click(dashboardExportCta);
 
     const dialog = await screen.findByRole("dialog", { name: /ส่งออกไฟล์ Excel/ });
-    expect(dialog).toHaveTextContent("2 รายการ");
+    const confirm = within(dialog).getByRole("button", { name: /ดาวน์โหลด Safe Handoff/ });
+    expect(within(dialog).getByRole("radio", { name: /Safe Handoff Export/ })).toBeChecked();
+    expect(dialog).toHaveTextContent("ผู้รับ รพ.สต.");
     expect(dialog).toHaveTextContent("540601 บ้านหนุน");
+    expect(dialog).toHaveTextContent("GA0006419 รพ.สต.บ้านหนุน");
+    expect(dialog).toHaveTextContent("กำลังอัปเดตจำนวน");
+    expect(confirm).toBeDisabled();
 
-    await user.click(within(dialog).getByRole("button", { name: /ดาวน์โหลด Safe Handoff/ }));
-    await waitFor(() => {
-      expect(exportCalls).toHaveLength(1);
+    resolveScopedSummary({
+      ...DASHBOARD_FOR_EXPORT,
+      filters: scope,
+      kpis: { ...DASHBOARD_FOR_EXPORT.kpis, missingInSourceCount: 1 },
     });
-    expect(exportCalls[0]).toEqual({
-      mode: "safe",
-      filters: {
-        subdistrictCode: "540601",
-        healthServiceCode: null,
-      },
+    expect(await within(dialog).findByText("3 คน")).toBeVisible();
+
+    await user.click(confirm);
+    expect(dialog).toHaveTextContent("กำลังดึงข้อมูลตามตัวกรอง");
+    expect(confirm).toBeDisabled();
+    expect(within(dialog).getByRole("radio", { name: /Full Audit Export/ })).toBeDisabled();
+    expect(exportRequest).toHaveBeenCalledExactlyOnceWith("safe", scope);
+    rejectDownload(new Error("Export unavailable"));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Export unavailable");
+    expect(capturedBlobs).toHaveLength(0);
+    await user.keyboard("{Shift>}{Tab}{/Shift}");
+    expect(confirm).toHaveFocus();
+
+    await user.click(confirm);
+    expect(await within(dialog).findByText("ดาวน์โหลดไฟล์สำเร็จ (3 รายการ)")).toBeVisible();
+    expect(capturedBlobs).toHaveLength(1);
+    const workbook = await parseWorkbookFromBlob(capturedBlobs[0]!);
+    expect(workbook.worksheets[0]!.rowCount).toBe(4);
+    expect(collectAllWorkbookText(workbook)).toContain("0054060110");
+    await user.click(within(dialog).getByRole("button", { name: "ปิด" }));
+    expect(dashboardExportCta).toHaveFocus();
+  });
+
+  it("keeps the Dashboard export open after a count error and returns focus after retry", async () => {
+    const user = userEvent.setup();
+    const scopedFilters = { subdistrictCode: "540601", healthServiceCode: null };
+    let rejectCount!: (error: Error) => void;
+    const failingScope = new Promise<DashboardSummaryResponse>((_, reject) => {
+      rejectCount = reject;
     });
-    await waitFor(() => {
-      expect(capturedBlobs).toHaveLength(1);
-    });
+    const api = createMockPortalApi();
+    vi.spyOn(api, "getDashboardSummary")
+      .mockResolvedValueOnce(DASHBOARD_FOR_EXPORT)
+      .mockReturnValueOnce(failingScope)
+      .mockResolvedValueOnce({ ...DASHBOARD_FOR_EXPORT, filters: scopedFilters });
+
+    renderApp(api);
+    await user.selectOptions(await screen.findByLabelText(/กรองตามตำบล/), "540601");
+    await user.click(screen.getByRole("button", { name: /^ส่งออก Excel/ }));
+    const dialog = screen.getByRole("dialog", { name: /ส่งออกไฟล์ Excel/ });
+    rejectCount(new Error("Dashboard count unavailable"));
+    const retry = await within(dialog).findByRole("button", { name: "ลองโหลดจำนวนอีกครั้ง" });
+    await user.click(retry);
+    expect(await within(dialog).findByText("2 คน")).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: /^ส่งออก Excel/ })).toHaveFocus();
   });
 });

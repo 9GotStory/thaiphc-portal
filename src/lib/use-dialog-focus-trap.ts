@@ -51,20 +51,23 @@ export function useDialogFocusTrap({
       if (event.key === "Tab" && containerRef.current) {
         const focusables = Array.from(
           containerRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
-        );
+        ).filter((element) => !element.matches(":disabled"));
         if (focusables.length === 0) {
+          event.preventDefault();
           return;
         }
         const first = focusables[0]!;
         const last = focusables[focusables.length - 1]!;
         const active = document.activeElement as HTMLElement | null;
+        const isOnDialogControl =
+          active !== containerRef.current && containerRef.current.contains(active);
 
         if (event.shiftKey) {
-          if (!active || active === first || !containerRef.current.contains(active)) {
+          if (!isOnDialogControl || active === first) {
             event.preventDefault();
             last.focus();
           }
-        } else if (!active || active === last || !containerRef.current.contains(active)) {
+        } else if (!isOnDialogControl || active === last) {
           event.preventDefault();
           first.focus();
         }

@@ -675,10 +675,16 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
 
     await user.click(screen.getByRole("button", { name: /ส่งออก Excel/ }));
     expect(await screen.findByRole("dialog", { name: /ส่งออก/ })).toBeVisible();
+    expect(document.documentElement).toHaveStyle({ overflow: "hidden" });
     window.history.forward();
     expect(await screen.findByRole("dialog", { name: /นายสมชาย ใจดี/ })).toBeVisible();
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
     expect(screen.getByRole("button", { name: "ปิดหน้าต่างรายละเอียด อสม." })).toHaveFocus();
+    expect(document.documentElement).toHaveStyle({ overflow: "hidden" });
+
+    window.history.back();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(document.documentElement).not.toHaveStyle({ overflow: "hidden" });
   });
 
   it("keeps a Tracking Note draft on browser Back until the operator discards it", async () => {

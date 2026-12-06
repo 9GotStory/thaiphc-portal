@@ -10,7 +10,7 @@ import {
   Table2,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type {
   FullAuditExportLayout,
   VolunteerExportFilters,
@@ -23,8 +23,9 @@ import { useDialogFocusTrap } from "../../lib/use-dialog-focus-trap.ts";
 export interface DualModeExportModalProps {
   apiClient: PortalApiClient;
   filters: VolunteerExportFilters;
-  estimatedCount: number;
+  estimatedCount: number | null;
   isCountRefreshing?: boolean;
+  onRetryCount: () => void;
   scopeLabels: readonly string[];
   returnFocusTo: HTMLElement | null;
   onClose: () => void;
@@ -42,6 +43,7 @@ export function DualModeExportModal({
   filters,
   estimatedCount,
   isCountRefreshing = false,
+  onRetryCount,
   scopeLabels,
   returnFocusTo,
   onClose,
@@ -55,11 +57,16 @@ export function DualModeExportModal({
   const [phase, setPhase] = useState<ExportPhase>({ status: "idle" });
 
   const isBusy = phase.status === "fetching" || phase.status === "building";
+  const canExport = !isBusy && !isCountRefreshing && estimatedCount !== null && estimatedCount > 0;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     mountedRef.current = true;
+    const root = document.documentElement;
+    const previousOverflow = root.style.overflow;
+    root.style.overflow = "hidden";
     return () => {
       mountedRef.current = false;
+      root.style.overflow = previousOverflow;
     };
   }, []);
 
@@ -72,9 +79,10 @@ export function DualModeExportModal({
   });
 
   async function handleExport() {
-    if (isBusy) {
+    if (!canExport) {
       return;
     }
+    dialogRef.current?.focus();
     setPhase({ status: "fetching" });
     try {
       const payload = await apiClient.exportVolunteers(mode, filters);
@@ -134,7 +142,8 @@ export function DualModeExportModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="dual-mode-export-title"
-        className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-border bg-card shadow-xl"
+        tabIndex={-1}
+        className="flex max-h-[calc(100dvh-2rem)] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-border bg-card shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
       >
         {/* Modal Header */}
         <header className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
@@ -145,12 +154,11 @@ export function DualModeExportModal({
                 id="dual-mode-export-title"
                 className="text-base font-semibold tracking-tight text-foreground"
               >
-                ส่งออกไฟล์ Excel (.xlsx) — เลือกโหมดความเป็นส่วนตัว
+                ส่งออกไฟล์ Excel (.xlsx)
               </h2>
             </div>
             <p className="text-xs leading-relaxed text-muted-foreground">
-              ไฟล์ .xlsx ถูกสร้างในเบราว์เซอร์โดยตรงตามขอบเขตตัวกรองปัจจุบัน พร้อมบันทึกประวัติการส่งออกลง Audit
-              Log
+              ระบบบันทึกประวัติการส่งออกใน Audit Log
             </p>
           </div>
           <button
@@ -159,14 +167,14 @@ export function DualModeExportModal({
             disabled={isBusy}
             aria-label="ปิดหน้าต่างส่งออก Excel"
             onClick={onClose}
-            className="rounded-lg border border-input bg-card p-1.5 text-foreground transition-colors duration-150 hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg border border-input bg-card text-foreground transition-colors duration-150 hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </header>
 
         {/* Scrollable Body */}
-        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
           {/* Active Filter Scope Summary */}
           <section
             aria-label="ขอบเขตข้อมูลที่จะส่งออก"
@@ -176,24 +184,44 @@ export function DualModeExportModal({
               <span className="text-xs font-semibold text-foreground">
                 ขอบเขตข้อมูลตามตัวกรองปัจจุบัน
               </span>
-              <span className="rounded border border-primary/25 bg-primary-soft px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-primary-hover">
-                {isCountRefreshing ? "กำลังอัปเดตจำนวน..." : `${formatNumber(estimatedCount)} รายการ`}
+              <span
+                role="status"
+                className="rounded border border-primary/25 bg-primary-soft px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-primary-hover"
+              >
+                {isCountRefreshing
+                  ? "กำลังอัปเดตจำนวน…"
+                  : estimatedCount === null
+                    ? "ไม่สามารถโหลดจำนวน อสม. ได้"
+                    : `${formatNumber(estimatedCount)} คน`}
               </span>
             </div>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {scopeLabels.map((label) => (
                 <span
                   key={label}
-                  className="inline-flex items-center rounded border border-border bg-card px-2 py-0.5 text-xs text-foreground"
+                  className="min-w-0 rounded border border-border bg-card px-2 py-0.5 text-xs wrap-anywhere text-foreground"
                 >
                   {label}
                 </span>
               ))}
             </div>
+            <p className="mt-2 text-xs text-muted-foreground">รวมผลลัพธ์ทุกหน้าที่ตรงกับตัวกรอง</p>
+            {estimatedCount === null && !isCountRefreshing ? (
+              <button
+                type="button"
+                onClick={() => {
+                  closeButtonRef.current?.focus();
+                  onRetryCount();
+                }}
+                className="mt-2 min-h-11 rounded-lg border border-input bg-card px-3 text-xs font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                ลองโหลดจำนวนอีกครั้ง
+              </button>
+            ) : null}
           </section>
 
           {/* Two Unmistakable Export Mode Cards */}
-          <fieldset className="space-y-3">
+          <fieldset disabled={isBusy} className="space-y-3">
             <legend className="text-xs font-semibold text-foreground">
               เลือกโหมดส่งออก (Export Privacy Mode)
             </legend>
@@ -225,12 +253,13 @@ export function DualModeExportModal({
                       SAFE_EXPORT
                     </span>
                     <span className="text-sm font-semibold text-foreground">
-                      Safe Handoff Export — ส่งออกสำหรับ รพ.สต. (ซ่อนข้อมูลอ่อนไหว)
+                      Safe Handoff Export
                     </span>
                     <span className="rounded bg-primary px-1.5 py-0.5 text-[11px] font-medium text-primary-foreground">
                       แนะนำ
                     </span>
                   </div>
+                  <p className="text-xs font-medium text-primary-hover">ผู้รับ รพ.สต.</p>
                   <p className="text-xs leading-relaxed text-muted-foreground">
                     ประกอบด้วย: ชื่อ-สกุล, รหัส อสม., เลขบัตรประชาชนแบบ Mask, ตำบล/หมู่ที่/ชื่อหมู่บ้าน, หน่วยบริการ,
                     จำนวน Critical/Warning, สรุปรายการฟิลด์ที่ขาด/ไม่ถูกต้องเป็นภาษาไทย และบันทึกติดตามล่าสุด
@@ -342,16 +371,9 @@ export function DualModeExportModal({
               ) : null}
             </div>
           </fieldset>
+        </div>
 
-          {/* Spreadsheet Safety Guarantee Note */}
-          <p className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
-            ความปลอดภัยไฟล์สเปรดชีต: คอลัมน์รหัสทั้งหมด (เลขบัตร, เบอร์โทร, รหัสไปรษณีย์, เลขบัญชี, รหัส อสม., หมู่ที่,
-            รหัสหมู่บ้าน) ถูกกำหนดเป็นข้อความล้วน (<span className="font-mono">@</span>)
-            เพื่อไม่ให้เลขศูนย์นำหน้าหาย และป้องกันสูตรอันตราย (<span className="font-mono">= + - @</span>)
-            ทุกเซลล์ข้อความ
-          </p>
-
-          {/* Live Status / Error Feedback */}
+        <footer className="space-y-2 border-t border-border bg-muted/30 px-4 py-3 sm:px-5">
           {phase.status === "fetching" || phase.status === "building" ? (
             <div
               role="status"
@@ -373,11 +395,11 @@ export function DualModeExportModal({
               className="flex items-start gap-2 rounded-lg border border-clean-border bg-clean-bg px-3.5 py-2.5 text-xs text-clean-fg"
             >
               <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <div>
+              <div className="min-w-0">
                 <p className="font-semibold">
                   ดาวน์โหลดไฟล์สำเร็จ ({formatNumber(phase.rowCount)} รายการ)
                 </p>
-                <p className="mt-0.5 font-mono text-[11px]">{phase.filename}</p>
+                <p className="mt-0.5 font-mono text-[11px] wrap-anywhere">{phase.filename}</p>
               </div>
             </div>
           ) : phase.status === "error" ? (
@@ -386,39 +408,37 @@ export function DualModeExportModal({
               className="flex items-start gap-2 rounded-lg border border-critical-border bg-critical-bg px-3.5 py-2.5 text-xs text-critical-fg"
             >
               <OctagonAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <p className="leading-relaxed">{phase.message}</p>
+              <p className="min-w-0 leading-relaxed wrap-anywhere">{phase.message}</p>
             </div>
           ) : null}
-        </div>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={onClose}
+              className="min-h-11 rounded-lg border border-input bg-card px-4 py-2 text-xs font-medium text-foreground transition-colors duration-150 hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            >
+              ปิด
+            </button>
 
-        {/* Modal Footer */}
-        <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-border bg-muted/30 px-5 py-3.5">
-          <button
-            type="button"
-            disabled={isBusy}
-            onClick={onClose}
-            className="rounded-lg border border-input bg-card px-4 py-2 text-xs font-medium text-foreground transition-colors duration-150 hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-          >
-            ปิด
-          </button>
-
-          <button
-            type="button"
-            disabled={isBusy || (!isCountRefreshing && estimatedCount === 0)}
-            onClick={() => void handleExport()}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
-              mode === "safe"
-                ? "bg-primary text-primary-foreground hover:bg-primary-hover"
-                : "bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            }`}
-          >
-            <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>
-              {mode === "safe"
-                ? "ดาวน์โหลด Safe Handoff (.xlsx)"
-                : "ยืนยันดาวน์โหลด Full Audit (.xlsx)"}
-            </span>
-          </button>
+            <button
+              type="button"
+              disabled={!canExport}
+              onClick={() => void handleExport()}
+              className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
+                mode === "safe"
+                  ? "bg-primary text-primary-foreground hover:bg-primary-hover"
+                  : "bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              }`}
+            >
+              <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>
+                {mode === "safe"
+                  ? "ดาวน์โหลด Safe Handoff (.xlsx)"
+                  : "ยืนยันดาวน์โหลด Full Audit (.xlsx)"}
+              </span>
+            </button>
+          </div>
         </footer>
       </div>
     </div>
