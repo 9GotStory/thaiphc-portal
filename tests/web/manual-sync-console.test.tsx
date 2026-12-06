@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -48,6 +48,7 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
   it("launches 1-click Incremental Sync, displays live chunk progress (processed / total, succeeded, queued, failed, Missing in Source), and refreshes Sync Run History", async () => {
     const user = userEvent.setup();
 
+    let resolvePlan!: (value: PlanSyncResponse) => void;
     let resolveStep1!: (value: SyncStepResponse) => void;
     let resolveStep2!: (value: SyncStepResponse) => void;
 
@@ -105,9 +106,12 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
       async getActiveSync(): Promise<ActiveSyncResponse> {
         return { activeRun: null, isStale: false };
       },
-      async planSync(): Promise<PlanSyncResponse> {
+      async planSync(request): Promise<PlanSyncResponse> {
+        expect(request).toEqual({ mode: "INCREMENTAL" });
         history.unshift(plannedRun);
-        return { run: plannedRun, lookupsRefreshed: 11, done: false };
+        return new Promise((resolve) => {
+          resolvePlan = resolve;
+        });
       },
       async stepSync(): Promise<SyncStepResponse> {
         stepCallIndex += 1;
@@ -138,6 +142,11 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
     // Launch 1-click Incremental Sync
     const startButton = screen.getByRole("button", { name: /เริ่ม Incremental Sync/i });
     await user.click(startButton);
+    expect(await screen.findByRole("heading", { name: "สถานะ Manual Sync" })).toHaveFocus();
+    const status = screen.getByRole("region", { name: "สถานะ Manual Sync" });
+    expect(within(status).getByRole("status")).toHaveTextContent("กำลังเตรียมแผนซิงก์");
+    expect(startButton).toBeDisabled();
+    resolvePlan({ run: plannedRun, lookupsRefreshed: 11, done: false });
 
     // Wait until plan completes and chunk 1 is in flight (runId shown in both progress card & history)
     expect((await screen.findAllByText(/sync_live_002/)).length).toBeGreaterThan(0);
@@ -191,6 +200,7 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
 
     expect(await screen.findByText(/25 \/ 25/)).toBeInTheDocument();
     expect(screen.getByText("100%")).toBeInTheDocument();
+    expect(screen.getByText(/จบรอบการซิงก์/)).toBeInTheDocument();
     await waitFor(() => {
       expect(startButton).not.toBeDisabled();
     });
@@ -201,8 +211,8 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
     const user = userEvent.setup();
     const otherActiveRun: SyncRunSummary = {
       runId: "sync_other_999",
-      syncMode: "INCREMENTAL",
-      targetSubdistrictCode: null,
+      syncMode: "SUBDISTRICT_REFRESH",
+      targetSubdistrictCode: "540603",
       status: "RUNNING",
       startedByEmail: "colleague.song@moph.go.th",
       totalInSource: 1571,
@@ -235,17 +245,23 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
 
     expect(await screen.findByText("SYNC_ALREADY_RUNNING")).toBeInTheDocument();
     expect(screen.getByText(/กำลังมีรอบซิงก์ทำงานอยู่/)).toBeInTheDocument();
-    expect(screen.getAllByText(/colleague\.song@moph\.go\.th/).length).toBeGreaterThan(0);
+    const currentRun = screen.getByRole("region", { name: "สถานะ Manual Sync" });
+    expect(currentRun).toHaveTextContent("colleague.song@moph.go.th");
+    expect(currentRun).toHaveTextContent(/SUBDISTRICT_REFRESH.*ห้วยหม้าย/);
+    expect(currentRun).toHaveTextContent(/RUNNING.*40 \/ 71/);
+    expect(within(currentRun).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "56");
+    const history = await screen.findByRole("heading", { name: /Sync Run History/ });
+    expect(currentRun.compareDocumentPosition(history)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(within(currentRun).queryByRole("button", { name: /Pause|Resume/ })).toBeNull();
     expect(screen.getByRole("button", { name: /เริ่ม Incremental Sync/i })).toBeDisabled();
     firstView.unmount();
 
     // Also verify 409 conflict handling when lock is acquired between page load and click
-    const raceApi = createMockPortalApi({
-      planSyncError: new PortalApiError(
-        409,
-        "SYNC_ALREADY_RUNNING",
-        "Another Manual Sync run is currently active.",
-      ),
+    const raceApi = createMockPortalApi();
+    const observeActive = vi.spyOn(raceApi, "getActiveSync");
+    const plan = vi.spyOn(raceApi, "planSync").mockImplementation(async () => {
+      observeActive.mockRejectedValue(new PortalApiError(503, "STATUS_UNAVAILABLE", ""));
+      throw new PortalApiError(409, "SYNC_ALREADY_RUNNING", "", otherActiveRun);
     });
 
     const raceView = renderApp(raceApi);
@@ -256,6 +272,19 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
     await user.click(launchButton);
 
     expect(await screen.findByText("SYNC_ALREADY_RUNNING")).toBeInTheDocument();
+    expect(launchButton).toBeDisabled();
+    expect(screen.getByRole("button", { name: /ซิงก์เฉพาะตำบลที่เลือก/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /เริ่ม Full Refresh ทั้งอำเภอ/ })).toBeDisabled();
+    const conflictingRun = screen.getByRole("region", { name: "สถานะ Manual Sync" });
+    expect(conflictingRun).toHaveTextContent("sync_other_999");
+    expect(await screen.findByText(/ตรวจสอบรอบปัจจุบันไม่ได้/)).toBeInTheDocument();
+    expect(plan).toHaveBeenCalledTimes(1);
+
+    observeActive.mockResolvedValue({ activeRun: otherActiveRun, isStale: true });
+    await user.click(screen.getByRole("button", { name: "รีเฟรชสถานะ" }));
+    await waitFor(() => expect(launchButton).toBeEnabled());
+    expect(screen.queryByText("SYNC_ALREADY_RUNNING")).toBeNull();
+    expect(within(conflictingRun).getByRole("button", { name: "ทำต่อ (Resume)" })).toBeEnabled();
     raceView.unmount();
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
@@ -279,6 +308,31 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
     expect(await screen.findByText("SYNC_BATCH_COMMIT_FAILED")).toBeInTheDocument();
     expect(screen.getByText(/การซิงก์หยุดทำงานเนื่องจากข้อผิดพลาด/)).toBeInTheDocument();
     expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it("keeps the result of a completed run visible when an older paused run is still resumable", async () => {
+    const user = userEvent.setup();
+    const api = createMockPortalApi();
+    const olderRun = await api.planSync({ mode: "FULL_REFRESH" });
+    const { run: pausedRun } = await api.pauseSync(olderRun.run.runId);
+    const getActiveSync = api.getActiveSync;
+    vi.spyOn(api, "getActiveSync").mockImplementation(async () => {
+      const latest = await getActiveSync();
+      return latest.activeRun ? latest : { activeRun: pausedRun, isStale: false };
+    });
+
+    renderApp(api);
+    await screen.findByText("officer.song@moph.go.th");
+    await user.click(screen.getByRole("link", { name: /ซิงก์ข้อมูล ThaiPHC/ }));
+    await screen.findByRole("button", { name: "ทำต่อ (Resume)" });
+    await user.click(screen.getByRole("button", { name: "เริ่ม Incremental Sync" }));
+
+    const currentRun = screen.getByRole("region", { name: "สถานะ Manual Sync" });
+    await within(currentRun).findByRole("button", { name: "ทำต่อ (Resume)" });
+    expect(within(currentRun).getByRole("status")).toHaveTextContent(
+      /จบรอบการซิงก์.*sync_mock_002.*25 \/ 25/,
+    );
+    expect(currentRun).toHaveTextContent(/PAUSED.*sync_mock_001.*0 \/ 40/);
   });
 
   it("renders all three Sync Mode cards, runs Subdistrict Refresh with selected subdistrict, and requires explicit confirmation dialog before Full Refresh", async () => {
@@ -311,15 +365,18 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
     expect(await screen.findByText(/18 \/ 18/)).toBeInTheDocument();
 
     // 2. Full Refresh: clicking button opens confirmation dialog; Cancel aborts without calling planSync
-    await user.click(screen.getByRole("button", { name: /เริ่ม Full Refresh ทั้งอำเภอ/i }));
+    const fullRefreshButton = screen.getByRole("button", { name: /เริ่ม Full Refresh ทั้งอำเภอ/i });
+    await user.click(fullRefreshButton);
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent(/Full Refresh/i);
 
-    await user.click(screen.getByRole("button", { name: /ยกเลิก/i }));
+    expect(within(dialog).getByRole("button", { name: "ยกเลิก" })).toHaveFocus();
+    await user.keyboard("{Escape}");
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
     expect(plannedRequests).toHaveLength(1);
+    expect(fullRefreshButton).toHaveFocus();
 
     // 3. Open dialog again and confirm -> triggers FULL_REFRESH
     await user.click(screen.getByRole("button", { name: /เริ่ม Full Refresh ทั้งอำเภอ/i }));
@@ -337,6 +394,7 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
     const user = userEvent.setup();
 
     let resolveStep1!: (value: SyncStepResponse) => void;
+    let rejectActiveStatus!: (reason: unknown) => void;
     let pauseCalledWith: string | null = null;
     let stepCallCount = 0;
 
@@ -371,6 +429,11 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
         return { runs: [...history] };
       },
       async getActiveSync() {
+        if (currentActive.activeRun?.status === "PAUSED") {
+          return new Promise<ActiveSyncResponse>((_, reject) => {
+            rejectActiveStatus = reject;
+          });
+        }
         return { ...currentActive };
       },
       async planSync(): Promise<PlanSyncResponse> {
@@ -431,6 +494,8 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
     // While chunk 1 is in flight, click Pause
     const pauseButton = await screen.findByRole("button", { name: /พักชั่วคราว \(Pause\)/i });
     await user.click(pauseButton);
+    expect(pauseCalledWith).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("กำลังพักรอบซิงก์หลังจบชุดปัจจุบัน");
 
     // Resolve chunk 1 as RUNNING (20 / 40 remaining) -> cooperative pause calls pauseSync cleanly after chunk commits
     const runningAfterStep1: SyncRunSummary = {
@@ -459,8 +524,13 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
     expect(stepCallCount).toBe(1);
 
     // Resume from PAUSED state -> runs chunk 2 and reaches COMPLETED (40 / 40)
-    const resumeButtons = await screen.findAllByRole("button", { name: /ทำต่อ \(Resume\)/i });
-    await user.click(resumeButtons[0]!);
+    const resumeButton = await screen.findByRole("button", { name: /ทำต่อ \(Resume\)/i });
+    const syncStatus = screen.getByRole("region", { name: "สถานะ Manual Sync" });
+    expect(syncStatus).toHaveTextContent(/PAUSED.*20 \/ 40/);
+    expect(within(syncStatus).getByRole("status")).toHaveTextContent("กำลังตรวจสอบรอบซิงก์");
+    rejectActiveStatus(new PortalApiError(503, "STATUS_UNAVAILABLE", ""));
+    expect(await within(syncStatus).findByText(/ตรวจสอบรอบปัจจุบันไม่ได้/)).toBeInTheDocument();
+    await user.click(resumeButton);
 
     expect(await screen.findByText(/40 \/ 40/)).toBeInTheDocument();
     expect(stepCallCount).toBe(2);
