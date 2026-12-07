@@ -173,7 +173,9 @@ export function createHttpPortalApiClient(): PortalApiClient {
       const params = new URLSearchParams();
       params.set("mode", mode);
       appendVolunteerFilterParams(params, filters);
-      return requestJson<VolunteerExportResponse>(`/api/export/volunteers?${params.toString()}`);
+      return requestJson<VolunteerExportResponse>(`/api/export/volunteers?${params.toString()}`, {
+        cache: "no-store",
+      });
     },
     getVolunteerDetail: (osmId: string) =>
       requestJson<VolunteerProfileDetailResponse>(`/api/volunteers/${encodeURIComponent(osmId)}`),

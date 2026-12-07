@@ -6,3 +6,13 @@ package-lock.json
 design-system/
 docs/
 GLOSSARY.md
+.impeccable/*
+!.impeccable/config.json
+!.impeccable/design.json
+!.impeccable/surfaces/
+!.impeccable/live/
+.impeccable/live/*
+!.impeccable/live/config.json
+!.impeccable/critique/
+.impeccable/critique/*
+!.impeccable/critique/ignore.md

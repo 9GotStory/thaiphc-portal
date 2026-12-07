@@ -1,4 +1,3 @@
-@import url("https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=IBM+Plex+Sans+Thai:wght@300;400;500;600;700&display=swap");
 @import "tailwindcss";
 
 :root {
@@ -46,7 +45,7 @@
   --space-5: 20px;
   --space-6: 24px;
   --space-8: 32px;
-  --header-height: 120px;
+  --header-height: 136px;
   --sticky-scroll-offset: calc(var(--header-height) + 20px);
 
   /* Radii & Subtle Elevation */
@@ -103,23 +102,25 @@
 }
 
 html {
+  color-scheme: light;
   font-family: var(--font-sans);
   scroll-padding-top: var(--sticky-scroll-offset);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0s !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0s !important;
-    scroll-behavior: auto !important;
+  html {
+    scroll-behavior: auto;
   }
+}
+
+::selection {
+  background-color: var(--primary);
+  color: var(--primary-foreground);
 }
 
 body {
   background-color: var(--background);
   color: var(--foreground);
+  caret-color: var(--primary);
   line-height: 1.5;
 }

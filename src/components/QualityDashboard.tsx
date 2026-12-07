@@ -20,7 +20,13 @@ import {
   type VolunteerAuditDrilldownFilter,
 } from "../../shared/contracts.ts";
 import type { PortalApiClient } from "../api/portal-api-client.ts";
-import { formatBangkokTimestamp, formatNumber, formatPercent } from "../lib/formatters.ts";
+import {
+  formatBangkokTimestamp,
+  formatNumber,
+  formatPercent,
+  formatSyncModeLabel,
+} from "../lib/formatters.ts";
+import { PortalErrorAlert } from "./PortalErrorAlert.tsx";
 import {
   HealthServiceBreakdownTable,
   SubdistrictBreakdownTable,
@@ -62,11 +68,14 @@ function LatestCompletedSync({
             <time dateTime={finishedAt} className="font-mono tabular-nums">
               {formatBangkokTimestamp(finishedAt, { includeSeconds: true })}
             </time>
-            <span>{lastSync.syncMode}</span>
+            <span>{formatSyncModeLabel(lastSync.syncMode)}</span>
+            <span className="font-mono text-xs font-normal text-muted-foreground">
+              ({lastSync.syncMode})
+            </span>
             <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
           </button>
-          <p className="px-2 text-sm text-muted-foreground">
-            รอบที่จบอาจมีรายการล้มเหลวหรือซิงก์เฉพาะตำบล
+          <p className="px-2 text-xs text-muted-foreground">
+            กดเพื่อดูรายละเอียดขอบเขตและรายการล้มเหลวของรอบนี้ (รอบที่จบอาจมีรายการล้มเหลวหรือซิงก์เฉพาะตำบล)
           </p>
         </>
       ) : (
@@ -132,9 +141,16 @@ export function QualityDashboard({
               summaryQuery.fetchStatus !== "idle" || summaryQuery.isPlaceholderData
             }
             onRetryCount={() => void summaryQuery.refetch()}
-            scopeLabels={describeExportFilterScope(filters, {
-              healthServices: summaryQuery.data?.filterOptions.healthServices,
-            })}
+            scopeLabels={[
+              ...describeExportFilterScope(filters, {
+                healthServices: summaryQuery.data?.filterOptions.healthServices,
+              }),
+              ...(exportKpis && exportKpis.missingInSourceCount > 0
+                ? [
+                    `รวมปกติ ${formatNumber(exportKpis.activeTotal)} คน + ไม่พบในต้นทาง (Missing in Source) ${formatNumber(exportKpis.missingInSourceCount)} คน`,
+                  ]
+                : []),
+            ]}
             returnFocusTo={null}
             onClose={handleCloseExportModal}
           />
@@ -148,14 +164,58 @@ export function QualityDashboard({
       <section
         ref={dashboardStatusRef}
         tabIndex={-1}
-        className="rounded-xl border border-border bg-card p-6 shadow-[var(--shadow-card)]"
+        aria-busy="true"
+        className="space-y-5 focus-visible:outline-none"
       >
-        <div role="status" className="flex items-center gap-2.5 text-sm text-muted-foreground">
-          <RefreshCw
-            className="h-4 w-4 animate-spin text-primary motion-reduce:animate-none"
-            aria-hidden="true"
-          />
-          <span>กำลังโหลดภาพรวมคุณภาพข้อมูล อสม. จาก D1...</span>
+        <div className="rounded-xl border border-border bg-card p-4 shadow-[var(--shadow-card)] sm:px-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h1 className="text-xl font-semibold tracking-tight text-foreground">
+              ภาพรวมคุณภาพข้อมูล อสม. — อ.สอง (5406)
+            </h1>
+            <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+              <RefreshCw
+                className="h-4 w-4 animate-spin text-primary motion-reduce:animate-none"
+                aria-hidden="true"
+              />
+              <span>กำลังโหลดภาพรวมคุณภาพข้อมูล อสม.…</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-hidden="true">
+          <div className="col-span-full h-28 animate-pulse rounded-xl border border-border bg-card p-5 motion-reduce:animate-none">
+            <div className="h-4 w-48 rounded bg-muted" />
+            <div className="mt-3 h-8 w-32 rounded bg-muted" />
+          </div>
+          {Array.from({ length: 4 }, (_, index) => (
+            <div
+              key={index}
+              className="h-28 animate-pulse rounded-xl border border-border bg-card p-4 motion-reduce:animate-none"
+            >
+              <div className="h-4 w-20 rounded bg-muted" />
+              <div className="mt-4 h-7 w-16 rounded bg-muted" />
+              <div className="mt-2 h-3 w-28 rounded bg-muted/70" />
+            </div>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-12" aria-hidden="true">
+          <div className="h-64 animate-pulse rounded-xl border border-border bg-card p-5 xl:col-span-7 motion-reduce:animate-none">
+            <div className="h-5 w-56 rounded bg-muted" />
+            <div className="mt-4 space-y-3">
+              {Array.from({ length: 4 }, (_, index) => (
+                <div key={index} className="h-8 w-full rounded bg-muted/70" />
+              ))}
+            </div>
+          </div>
+          <div className="h-64 animate-pulse rounded-xl border border-border bg-card p-5 xl:col-span-5 motion-reduce:animate-none">
+            <div className="h-5 w-44 rounded bg-muted" />
+            <div className="mt-4 space-y-3">
+              {Array.from({ length: 4 }, (_, index) => (
+                <div key={index} className="h-8 w-full rounded bg-muted/70" />
+              ))}
+            </div>
+          </div>
         </div>
       </section>,
     );
@@ -163,26 +223,15 @@ export function QualityDashboard({
 
   if (summaryQuery.isError) {
     return withExportDialog(
-      <section className="rounded-xl border border-critical-border bg-critical-bg p-6 shadow-[var(--shadow-card)]">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div role="alert" className="flex items-start gap-2.5 text-critical-fg">
-            <OctagonAlert className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-            <div>
-              <h1 className="text-base font-semibold">ไม่สามารถโหลดข้อมูลแดชบอร์ดคุณภาพได้</h1>
-              <p className="mt-1 text-sm">{summaryQuery.error.message}</p>
-            </div>
-          </div>
-          <button
-            ref={exportReturnFocusRef}
-            type="button"
-            onClick={() => void summaryQuery.refetch()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-critical-border bg-card px-3.5 py-2 text-sm font-medium text-critical-fg transition-colors duration-150 hover:bg-critical-bg motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-          >
-            <RefreshCw className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>ลองใหม่อีกครั้ง</span>
-          </button>
-        </div>
-      </section>,
+      <PortalErrorAlert
+        variant="card"
+        heading="ไม่สามารถโหลดข้อมูลแดชบอร์ดคุณภาพได้"
+        headingAs="h1"
+        error={summaryQuery.error}
+        retryRef={exportReturnFocusRef}
+        retryShowIcon
+        onRetry={() => void summaryQuery.refetch()}
+      />,
     );
   }
 
@@ -245,26 +294,35 @@ export function QualityDashboard({
 
   const hasActiveFilter = activeSubdistrict !== null || activeHealthService !== null;
 
+  function handleSubdistrictChange(nextSubdistrictCode: string | null) {
+    onChangeFilters({
+      subdistrictCode: nextSubdistrictCode,
+      healthServiceCode: filters.healthServiceCode,
+    });
+  }
+
+  function handleClearDashboardFilters() {
+    onChangeFilters({ subdistrictCode: null, healthServiceCode: null });
+  }
+
   return withExportDialog(
     <div className="space-y-5">
       {/* 1. Context Strip & Quick Actions */}
       <section className="rounded-xl border border-border bg-card p-4 shadow-[var(--shadow-card)] sm:px-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="space-y-2.5">
+          <div className="min-w-0 flex-1 space-y-2.5">
             <h1 className="text-xl font-semibold tracking-tight text-foreground">
               ภาพรวมคุณภาพข้อมูล อสม. — อ.สอง (5406)
             </h1>
 
-            <div className="flex flex-wrap items-center gap-2.5">
-              <label className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                <span>กรองตามตำบล</span>
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-end">
+              <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-muted-foreground sm:flex-row sm:items-center sm:gap-1.5">
+                <span className="shrink-0">กรองตามตำบล</span>
                 <select
                   aria-label="กรองตามตำบล"
                   value={activeSubdistrict ?? ""}
-                  onChange={(e) =>
-                    onChangeFilters({ ...filters, subdistrictCode: e.target.value || null })
-                  }
-                  className="rounded-md border border-input bg-card px-2.5 py-1.5 text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  onChange={(e) => handleSubdistrictChange(e.target.value || null)}
+                  className="min-h-11 w-full rounded-md border border-input bg-card px-2.5 py-1.5 text-base font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:w-auto sm:text-sm"
                 >
                   <option value="">ทุกตำบล (8 ตำบล)</option>
                   {SONG_SUBDISTRICTS.map((s) => (
@@ -275,15 +333,15 @@ export function QualityDashboard({
                 </select>
               </label>
 
-              <label className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                <span>กรองตามหน่วยบริการ</span>
+              <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-muted-foreground sm:flex-row sm:items-center sm:gap-1.5">
+                <span className="shrink-0">กรองตามหน่วยบริการ</span>
                 <select
                   aria-label="กรองตามหน่วยบริการ"
                   value={activeHealthService ?? ""}
                   onChange={(e) =>
                     onChangeFilters({ ...filters, healthServiceCode: e.target.value || null })
                   }
-                  className="max-w-[260px] rounded-md border border-input bg-card px-2.5 py-1.5 text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  className="min-h-11 w-full rounded-md border border-input bg-card px-2.5 py-1.5 text-base font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:max-w-[260px] sm:text-sm"
                 >
                   <option value="">ทุกหน่วยบริการ</option>
                   {summary.filterOptions.healthServices.map((hs) => (
@@ -300,7 +358,7 @@ export function QualityDashboard({
                   onClick={() =>
                     onChangeFilters({ subdistrictCode: null, healthServiceCode: null })
                   }
-                  className="inline-flex items-center gap-1 rounded-md border border-border bg-muted px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors duration-150 hover:bg-muted/80 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  className="inline-flex min-h-11 w-fit items-center gap-1 rounded-md border border-border bg-muted px-3 py-1.5 text-xs font-medium text-foreground transition-colors duration-150 hover:bg-muted/80 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 >
                   <FilterX className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span>ล้างตัวกรอง</span>
@@ -314,12 +372,17 @@ export function QualityDashboard({
               ref={exportReturnFocusRef}
               type="button"
               onClick={() => setExportModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-sm font-medium text-primary-foreground transition-colors duration-150 hover:bg-primary-hover motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-sm font-medium text-primary-foreground transition-colors duration-150 hover:bg-primary-hover motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
               <FileSpreadsheet className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>ส่งออก Excel (รพ.สต. / สสอ.)</span>
             </button>
           </div>
+        </div>
+
+        {/* Data freshness strip integrated into the top Context Strip */}
+        <div className="mt-3 border-t border-border pt-2.5">
+          <LatestCompletedSync lastSync={summary.lastSync} onNavigateSync={onNavigateSync} />
         </div>
       </section>
 
@@ -328,35 +391,95 @@ export function QualityDashboard({
         aria-label="ตัวชี้วัดคุณภาพข้อมูลระดับอำเภอ"
         className="grid grid-cols-2 gap-3 lg:grid-cols-4"
       >
-        <button
-          type="button"
-          disabled={isScopeUpdating}
-          onClick={() =>
-            onDrillDown(buildScopedFilter({ severity: "CRITICAL", presenceStatus: "ACTIVE" }))
-          }
-          className="col-span-full grid min-w-0 cursor-pointer gap-4 rounded-xl border border-critical-border bg-critical-bg p-4 text-left text-critical-fg shadow-[var(--shadow-card)] transition-colors duration-150 enabled:hover:border-critical-fg disabled:cursor-wait sm:grid-cols-[1fr_auto] sm:items-center sm:px-6 motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none"
-        >
-          <span className="flex min-w-0 flex-col items-start gap-2">
-            <span className="inline-flex flex-wrap items-center gap-x-2 text-sm font-semibold">
-              <OctagonAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
-              มีข้อบกพร่องสำคัญ <span className="font-mono text-xs">CRITICAL</span>
-            </span>
-            <span className="flex flex-wrap items-baseline gap-x-3">
-              <span className="font-mono text-4xl font-bold tabular-nums">
-                {formatNumber(kpis.criticalCount)}
-              </span>{" "}
-              <span className="text-sm font-medium">คน</span>
-              <span className="font-mono text-xs tabular-nums">
-                {formatPercent(kpis.criticalPercent)}
+        {kpis.criticalCount > 0 ? (
+          <button
+            type="button"
+            disabled={isScopeUpdating}
+            onClick={() =>
+              onDrillDown(buildScopedFilter({ severity: "CRITICAL", presenceStatus: "ACTIVE" }))
+            }
+            className="col-span-full grid min-w-0 cursor-pointer gap-4 rounded-xl border border-critical-border bg-critical-bg p-4 text-left text-critical-fg shadow-[var(--shadow-card)] transition-colors duration-150 enabled:hover:border-critical-fg disabled:cursor-wait sm:grid-cols-[1fr_auto] sm:items-center sm:px-6 motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none"
+          >
+            <span className="flex min-w-0 flex-col items-start gap-2">
+              <span className="inline-flex flex-wrap items-center gap-x-2 text-sm font-semibold">
+                <OctagonAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+                มีข้อบกพร่องสำคัญ <span className="font-mono text-xs">CRITICAL</span>
               </span>
+              <span className="flex flex-wrap items-baseline gap-x-3">
+                <span className="font-mono text-4xl font-bold tabular-nums">
+                  {formatNumber(kpis.criticalCount)}
+                </span>{" "}
+                <span className="text-sm font-medium">คน</span>
+                <span className="font-mono text-xs tabular-nums">
+                  {formatPercent(kpis.criticalPercent)}
+                </span>
+              </span>
+              <span className="text-sm break-words">{criticalScope.join(" · ")}</span>
             </span>
-            <span className="text-sm break-words">{criticalScope.join(" · ")}</span>
-          </span>
-          <span className="inline-flex min-h-11 w-fit max-w-full items-center gap-2 rounded-lg bg-critical-fg px-3 py-2 text-sm font-semibold text-white">
-            ดูรายชื่อ Critical
-            <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-          </span>
-        </button>
+            <span className="inline-flex min-h-11 w-fit max-w-full items-center gap-2 rounded-lg bg-critical-fg px-3 py-2 text-sm font-semibold text-destructive-foreground">
+              ดูรายชื่อ Critical
+              <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+            </span>
+          </button>
+        ) : kpis.activeTotal > 0 ? (
+          <div className="col-span-full flex flex-wrap items-center justify-between gap-4 rounded-xl border border-clean-border bg-clean-bg p-4 text-clean-fg shadow-[var(--shadow-card)] sm:px-6">
+            <div className="min-w-0 space-y-1.5">
+              <p className="inline-flex flex-wrap items-center gap-x-2 text-sm font-semibold">
+                <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                ไม่พบข้อบกพร่องสำคัญ <span className="font-mono text-xs">CRITICAL (0 คน)</span>
+              </p>
+              <p className="text-sm">
+                อสม. ปกติทั้งหมดในขอบเขตนี้ไม่มีข้อบกพร่องระดับ Critical ที่กระทบสิทธิค่าป่วยการ
+              </p>
+              <p className="text-xs break-words opacity-90">{criticalScope.join(" · ")}</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {kpis.warningOnlyCount > 0 ? (
+                <button
+                  type="button"
+                  disabled={isScopeUpdating}
+                  onClick={() =>
+                    onDrillDown(
+                      buildScopedFilter({ severity: "WARNING", presenceStatus: "ACTIVE" }),
+                    )
+                  }
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-clean-border bg-card px-3.5 py-2 text-sm font-semibold text-clean-fg transition-colors duration-150 enabled:hover:bg-muted disabled:cursor-wait motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                >
+                  <span>ตรวจรายการ Warning ({formatNumber(kpis.warningOnlyCount)})</span>
+                  <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={isScopeUpdating}
+                  onClick={() => onDrillDown(buildScopedFilter({ presenceStatus: "ACTIVE" }))}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-clean-border bg-card px-3.5 py-2 text-sm font-semibold text-clean-fg transition-colors duration-150 enabled:hover:bg-muted disabled:cursor-wait motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                >
+                  <span>ดูรายชื่อ อสม. ทั้งหมด</span>
+                  <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          </div>
+        ) : hasActiveFilter ? (
+          <div className="col-span-full flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-muted/50 p-4 text-foreground shadow-[var(--shadow-card)] sm:px-6">
+            <div className="min-w-0 space-y-1">
+              <p className="text-sm font-semibold text-foreground">ไม่พบ อสม. ปกติภายใต้ตัวกรองปัจจุบัน</p>
+              <p className="text-xs text-muted-foreground break-words">
+                {criticalScope.join(" · ")} — ล้างตัวกรองเพื่อกลับไปดูภาพรวมทั้งอำเภอสอง
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={isScopeUpdating}
+              onClick={() => onChangeFilters({ subdistrictCode: null, healthServiceCode: null })}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-input bg-card px-3.5 py-2 text-sm font-medium text-foreground transition-colors duration-150 enabled:hover:bg-muted disabled:cursor-wait motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            >
+              <FilterX className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>แสดงทั้งอำเภอสอง</span>
+            </button>
+          </div>
+        ) : null}
         {isScopeUpdating ? (
           <p role="status" className="col-span-full text-sm text-muted-foreground">
             กำลังอัปเดตจำนวนและขอบเขตแดชบอร์ด
@@ -367,20 +490,22 @@ export function QualityDashboard({
           type="button"
           disabled={isScopeUpdating}
           onClick={() => onDrillDown(buildScopedFilter({ presenceStatus: "ACTIVE" }))}
-          className="flex min-w-0 flex-col justify-between rounded-xl border border-border bg-card p-3 text-left shadow-[var(--shadow-card)] transition-colors duration-150 enabled:hover:border-primary/40 enabled:hover:bg-primary-soft/30 disabled:cursor-wait sm:p-4 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          className="flex min-w-0 flex-col justify-between rounded-xl border border-border bg-card p-3.5 text-left shadow-[var(--shadow-card)] transition-colors duration-150 enabled:hover:border-primary/40 enabled:hover:bg-muted/30 disabled:cursor-wait sm:p-4 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1 rounded border border-info-border bg-info-bg px-1.5 py-0.5 font-mono text-[11px] font-semibold text-info-fg">
+          <span className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1 rounded border border-info-border bg-info-bg px-1.5 py-0.5 font-mono text-xs font-semibold text-info-fg">
               <Users className="h-3 w-3 shrink-0" aria-hidden="true" />
               ACTIVE
             </span>
-          </div>
-          <div className="mt-3">
-            <p className="text-xs font-medium text-muted-foreground">อสม. ในรายชื่อปกติทั้งหมด</p>
-            <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-foreground">
+          </span>
+          <span className="mt-3 block">
+            <span className="block text-xs font-medium text-muted-foreground">
+              อสม. ในรายชื่อปกติทั้งหมด
+            </span>
+            <span className="mt-1 block font-mono text-2xl font-bold tabular-nums text-foreground">
               {formatNumber(kpis.activeTotal)}
-            </p>
-          </div>
+            </span>
+          </span>
         </button>
 
         {/* 2. CLEAN */}
@@ -390,24 +515,24 @@ export function QualityDashboard({
           onClick={() =>
             onDrillDown(buildScopedFilter({ severity: "CLEAN", presenceStatus: "ACTIVE" }))
           }
-          className="flex min-w-0 flex-col justify-between rounded-xl border border-border border-l-4 border-l-clean-fg bg-card p-3 text-left shadow-[var(--shadow-card)] transition-colors duration-150 enabled:hover:bg-clean-bg/40 disabled:cursor-wait sm:p-4 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          className="flex min-w-0 flex-col justify-between rounded-xl border border-border bg-card p-3.5 text-left shadow-[var(--shadow-card)] transition-colors duration-150 enabled:hover:border-clean-border enabled:hover:bg-clean-bg/30 disabled:cursor-wait sm:p-4 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1 rounded border border-clean-border bg-clean-bg px-1.5 py-0.5 font-mono text-[11px] font-semibold text-clean-fg">
+          <span className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1 rounded border border-clean-border bg-clean-bg px-1.5 py-0.5 font-mono text-xs font-semibold text-clean-fg">
               <CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden="true" />
               CLEAN
             </span>
             <span className="font-mono text-xs font-semibold tabular-nums text-clean-fg">
               {formatPercent(kpis.cleanPercent)}
             </span>
-          </div>
-          <div className="mt-3">
-            <p className="text-xs font-medium text-muted-foreground">ข้อมูลสมบูรณ์ 100%</p>
-            <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-clean-fg">
+          </span>
+          <span className="mt-3 block">
+            <span className="block text-xs font-medium text-muted-foreground">ข้อมูลสมบูรณ์ 100%</span>
+            <span className="mt-1 block font-mono text-2xl font-bold tabular-nums text-clean-fg">
               {formatNumber(kpis.cleanCount)}
-            </p>
-            <p className="mt-1 text-[11px] text-muted-foreground">ไม่พบข้อบกพร่องเปิดอยู่</p>
-          </div>
+            </span>
+            <span className="mt-1 block text-xs text-muted-foreground">ไม่พบข้อบกพร่องเปิดอยู่</span>
+          </span>
         </button>
 
         {/* 4. WARNING-only */}
@@ -417,24 +542,28 @@ export function QualityDashboard({
           onClick={() =>
             onDrillDown(buildScopedFilter({ severity: "WARNING", presenceStatus: "ACTIVE" }))
           }
-          className="flex min-w-0 flex-col justify-between rounded-xl border border-warning-border bg-warning-bg p-3 text-left shadow-[var(--shadow-card)] transition-colors duration-150 enabled:hover:bg-warning-bg/70 disabled:cursor-wait sm:p-4 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          className="flex min-w-0 flex-col justify-between rounded-xl border border-border bg-card p-3.5 text-left shadow-[var(--shadow-card)] transition-colors duration-150 enabled:hover:border-warning-border enabled:hover:bg-warning-bg/40 disabled:cursor-wait sm:p-4 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1 rounded border border-warning-border bg-card px-1.5 py-0.5 font-mono text-[11px] font-semibold text-warning-fg">
+          <span className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1 rounded border border-warning-border bg-warning-bg px-1.5 py-0.5 font-mono text-xs font-semibold text-warning-fg">
               <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
               WARNING
             </span>
             <span className="font-mono text-xs font-semibold tabular-nums text-warning-fg">
               {formatPercent(kpis.warningOnlyPercent)}
             </span>
-          </div>
-          <div className="mt-3">
-            <p className="text-xs font-medium text-warning-fg">มีข้อสังเกตข้ามแท็บหรือด้านการอบรม</p>
-            <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-warning-fg">
+          </span>
+          <span className="mt-3 block">
+            <span className="block text-xs font-medium text-muted-foreground">
+              มีข้อสังเกตข้ามแท็บหรือด้านการอบรม
+            </span>
+            <span className="mt-1 block font-mono text-2xl font-bold tabular-nums text-warning-fg">
               {formatNumber(kpis.warningOnlyCount)}
-            </p>
-            <p className="mt-1 text-[11px] text-warning-fg">เฉพาะรายการระดับ Warning</p>
-          </div>
+            </span>
+            <span className="mt-1 block text-xs text-muted-foreground">
+              เฉพาะรายการระดับ Warning
+            </span>
+          </span>
         </button>
 
         {/* 5. MISSING_IN_SOURCE */}
@@ -442,46 +571,34 @@ export function QualityDashboard({
           type="button"
           disabled={isScopeUpdating}
           onClick={() => onDrillDown(buildScopedFilter({ presenceStatus: "MISSING_IN_SOURCE" }))}
-          className={`flex min-w-0 flex-col justify-between rounded-xl border p-3 text-left shadow-[var(--shadow-card)] transition-colors duration-150 disabled:cursor-wait sm:p-4 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
-            kpis.missingInSourceCount > 0
-              ? "border-missing-border bg-missing-bg enabled:hover:bg-missing-bg/75"
-              : "border-border bg-card enabled:hover:bg-muted/50"
-          }`}
+          className="flex min-w-0 flex-col justify-between rounded-xl border border-border bg-card p-3.5 text-left shadow-[var(--shadow-card)] transition-colors duration-150 enabled:hover:border-missing-border enabled:hover:bg-missing-bg/40 disabled:cursor-wait sm:p-4 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
-          <div className="flex items-center justify-between gap-2">
+          <span className="flex items-center justify-between gap-2">
             <span
-              className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[11px] font-semibold ${
+              className={`inline-flex max-w-full items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-xs font-semibold wrap-anywhere ${
                 kpis.missingInSourceCount > 0
-                  ? "border-missing-border bg-card text-missing-fg"
+                  ? "border-missing-border bg-missing-bg text-missing-fg"
                   : "border-border bg-muted text-muted-foreground"
               }`}
             >
               <UserMinus className="h-3 w-3 shrink-0" aria-hidden="true" />
               MISSING_IN_SOURCE
             </span>
-          </div>
-          <div className="mt-3">
-            <p
-              className={`text-xs font-medium ${
+          </span>
+          <span className="mt-3 block">
+            <span className="block text-xs font-medium text-muted-foreground">
+              ไม่พบในต้นทาง (รายชื่อปกติของ ThaiPHC)
+            </span>
+            <span
+              className={`mt-1 block font-mono text-2xl font-bold tabular-nums ${
                 kpis.missingInSourceCount > 0 ? "text-missing-fg" : "text-muted-foreground"
               }`}
             >
-              ไม่พบในต้นทาง (รายชื่อปกติของ ThaiPHC)
-            </p>
-            <p
-              className={`mt-1 font-mono text-2xl font-bold tabular-nums ${
-                kpis.missingInSourceCount > 0 ? "text-missing-fg" : "text-foreground"
-              }`}
-            >
               {formatNumber(kpis.missingInSourceCount)}
-            </p>
-            <p className="mt-1 text-[11px] text-muted-foreground">คงระเบียนเดิมไว้ให้ตรวจสอบ</p>
-          </div>
+            </span>
+            <span className="mt-1 block text-xs text-muted-foreground">คงระเบียนเดิมไว้ให้ตรวจสอบ</span>
+          </span>
         </button>
-      </section>
-
-      <section className="rounded-xl border border-border bg-card p-4 shadow-[var(--shadow-card)]">
-        <LatestCompletedSync lastSync={summary.lastSync} onNavigateSync={onNavigateSync} />
       </section>
 
       {/* 3. Main Analytical Split */}
@@ -490,6 +607,8 @@ export function QualityDashboard({
           items={summary.topMissingFields}
           activeTotal={kpis.activeTotal}
           isScopeUpdating={isScopeUpdating}
+          hasActiveFilter={hasActiveFilter}
+          onClearFilters={handleClearDashboardFilters}
           onSelectRule={handleSelectRule}
         />
         <SubdistrictBreakdownTable

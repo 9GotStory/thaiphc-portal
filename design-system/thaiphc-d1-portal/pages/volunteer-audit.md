@@ -1,6 +1,6 @@
 # Page Override: Volunteer Audit Workspace (`volunteer-audit`)
 
-> Inherits all tokens, typography, and accessibility rules from [MASTER.md](../MASTER.md).
+> Active Design System: [DESIGN.md](../../../DESIGN.md) (`.impeccable/design.json`). Legacy baseline reference: [MASTER.md](../MASTER.md).
 
 ## Purpose
 Enable `District Operator` officers to filter, inspect, annotate, and export any slice of the ~1,571 `Volunteer Profile` records while keeping sensitive identifiers masked by default and surfacing exact missing/malformed fields inline across all 6 sections.
@@ -18,23 +18,23 @@ Enable `District Operator` officers to filter, inspect, annotate, and export any
 ### 2. Responsive volunteer results
 
 - Paginate on the server with 25, 50, or 100 rows per page. Keep page controls usable with keyboard and touch.
-- On desktop at 1280 CSS px and above, show eight comparison columns.
+- On desktop at 1024 CSS px (`lg`) and above, show eight comparison columns (with horizontal scroll support and sticky name/action columns when viewport width is between 1024px and 1280px).
   1. `ชื่อ-นามสกุล / รหัส อสม.` with a `MISSING_IN_SOURCE` badge labeled `ไม่พบในต้นทาง` when applicable
   2. `เลขบัตรประชาชน` (**Always masked** `1-5406-xxxxx-xx-x` in `font-mono` with a lock icon)
   3. `พื้นที่` (`ต.xxx หมู่ x`)
   4. `หน่วยบริการ` (Resolved Thai health service name, or crimson `ยังไม่ระบุ` badge if missing)
   5. `ระดับปัญหา` (`CRITICAL` / `WARNING` / `CLEAN` pill with count)
   6. `รายการข้อมูลไม่สมบูรณ์` (`flex flex-wrap gap-1` showing up to 3 Thai field chips + `+N อื่นๆ` badge)
-  7. `บันทึกติดตาม` (Latest `Tracking Note` status pill or muted `—`)
+  7. `บันทึกติดตาม` (Latest `Tracking Note` status pill using the 4 color-coded status triads from `DESIGN.md`, or muted `—`)
   8. `จัดการ` with an `เปิดโปรไฟล์` button opening the Volunteer Profile drawer
-- Below 1280 CSS px, show the name, อสม. code, masked citizen ID with a lock icon, and Missing in Source badge together. Keep severity and the `เปิดโปรไฟล์` action visible alongside them. Status badges show an icon, monospace code, and Thai label. The compact list fits the viewport without horizontal scrolling. The profile button has a 44 px minimum height.
+- Below 1024 CSS px (`< lg`), show the name, อสม. code, masked citizen ID with a lock icon, and Missing in Source badge together. Keep severity and the `เปิดโปรไฟล์` action visible alongside them. Status badges show an icon, monospace code, and Thai label. The compact list fits the viewport without horizontal scrolling. The profile button has a 44 px minimum height.
 
 ### 3. Six-Section `Volunteer Profile`
 - Use a full-screen dialog below 768 CSS px and a drawer aligned to the right, up to 768 CSS px wide, on wider screens. Focus the close button when the dialog opens, keep Tab and Shift+Tab inside, and allow Escape, the close button, or browser Back to close it. The list stays in place while the profile body scrolls.
 - Keep the search, filters, page, and scroll position when returning to the list, then focus the original profile button. If its row has disappeared, focus the row at that position or the nearest available row. If the page disappeared, use the final row of the last available page. If there are no matches, focus the results region. Browser Forward reopens the current in-memory profile visit in its masked state.
 - **Sticky Drawer Header:**
-  - Volunteer full name, `osm_code`, `subdistrict` / `village`, overall severity badge, and `MISSING_IN_SOURCE` banner if applicable.
-  - Mask citizen IDs and bank account numbers by default. The `แสดงข้อมูลเต็ม` button calls `POST /api/volunteers/:osmId/reveal` through the existing Audit Log flow. Keep the response in the open dialog's memory. `ซ่อนข้อมูล`, closing the profile, and switching volunteers restore the masked display.
+  - Volunteer full name, `osm_code` (with a copy button for this non-PII reference code only), `subdistrict` / `village`, overall severity badge, `Alt+←`/`Alt+→` sequential stepping controls, and `MISSING_IN_SOURCE` banner if applicable.
+  - Mask citizen IDs and bank account numbers by default. `แสดงข้อมูลเต็ม` opens an inline `#pii-reveal-scope-confirm` bar (dismissible first on `Escape`) before calling `POST /api/volunteers/:osmId/reveal` (`cache: "no-store"`) through the existing Audit Log flow. Never provide one-click clipboard copy on revealed PII. Keep the response in the open dialog's memory; `ซ่อนข้อมูล`, closing the profile, and switching volunteers immediately restore masking.
 - **Open Quality Defects appear before the six sections.**
   - Show every open `CRITICAL` and `WARNING` Quality Defect as a button with its Thai label and reason. Activating it selects the relevant tab, scrolls to the affected field or the section that explains the Quality Rule, and visibly focuses that destination. Family, training, and volunteer-status consistency rules lead to the supporting section.
   - Collapsible accordion for `รายการที่แก้ไขแล้ว (Resolved)` showing `resolved_at_utc`.
@@ -55,5 +55,5 @@ Enable `District Operator` officers to filter, inspect, annotate, and export any
 - Shows the current filter scope and matching count in people (`142 คน — ต.บ้านกลาง, เฉพาะ CRITICAL`). The count covers every matching page. Confirmation stays disabled until the count for the current scope is ready, including during the search debounce.
 - Offers two selectable modes:
   1. **`Safe Handoff Export` (แนะนำสำหรับส่งต่อ รพ.สต.)** — Teal border (`--primary-soft`), `ShieldCheck` icon. Lists exact included columns (ชื่อ-สกุล, เลขบัตรแบบ Mask, พื้นที่, หน่วยบริการ, สรุปฟิลด์ที่ขาด, โน้ตติดตามล่าสุด) and explicitly states *"ไม่รวมเลขบัตรเต็ม เลขบัญชีธนาคาร คู่สมรส และบุตร"*.
-  2. **`Full Audit Export` (เฉพาะใช้งานภายใน สสอ.)** — Crimson accent (`--critical-bg`), `ShieldAlert` icon. Offers choice of *Filtered Audit Sheet (Unmasked)* or *Full 6-Section Multi-Sheet Workbook (8 ชีต)* with explicit notice *"ระบบจะบันทึกประวัติการส่งออกลง Audit Log"*.
+  2. **`Full Audit Export` (เฉพาะใช้งานภายใน สสอ.)** — Crimson accent (`--critical-bg`), `ShieldAlert` icon. Offers choice of *Filtered Audit Sheet (Unmasked)* or *Full 6-Section Multi-Sheet Workbook (8 ชีต)* with an explicit PDPA acknowledgment checkbox and notice *"ระบบจะบันทึกประวัติการส่งออกลง Audit Log"* (`cache: "no-store"`).
 - Shows file preparation, download errors, and the number of rows downloaded alongside the actions. On narrow screens the scope and mode cards scroll while the footer stays visible. Opening moves focus into the dialog and closing returns it to the export action.

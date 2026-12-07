@@ -6,3 +6,18 @@ dist/
 !.dev.vars.example
 coverage/
 *.tsbuildinfo
+
+# Impeccable: track shared project artifacts (PRODUCT.md, DESIGN.md,
+# .impeccable/config.json, .impeccable/design.json, .impeccable/surfaces/,
+# .impeccable/live/config.json, .impeccable/critique/ignore.md)
+# and ignore ephemeral runtime state, caches, and local overrides.
+.impeccable/*
+!.impeccable/config.json
+!.impeccable/design.json
+!.impeccable/surfaces/
+!.impeccable/live/
+.impeccable/live/*
+!.impeccable/live/config.json
+!.impeccable/critique/
+.impeccable/critique/*
+!.impeccable/critique/ignore.md

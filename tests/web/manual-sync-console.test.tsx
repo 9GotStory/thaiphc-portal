@@ -224,10 +224,22 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
 
     expect(await screen.findByText(/25 \/ 25/)).toBeInTheDocument();
     expect(screen.getByText("100%")).toBeInTheDocument();
-    expect(screen.getByText(/จบรอบการซิงก์/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /ดูรายการล้มเหลวและลองใหม่/ })).toBeInTheDocument();
+    expect(within(status).getByRole("status")).toHaveTextContent(
+      /จบรอบการซิงก์โดยมีรายการล้มเหลว 1 รายการ/,
+    );
+    expect(
+      within(within(status).getByRole("status")).queryByRole("button"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /ดูแดชบอร์ดคุณภาพข้อมูล/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /ตรวจสอบรายชื่อ อสม\./ })).toBeInTheDocument();
     await waitFor(() => {
       expect(startButton).not.toBeDisabled();
     });
+    await user.click(screen.getByRole("button", { name: /ดูแดชบอร์ดคุณภาพข้อมูล/ }));
+    expect(
+      await screen.findByRole("heading", { name: /ภาพรวมคุณภาพข้อมูล อสม\./ }),
+    ).toBeInTheDocument();
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
@@ -774,11 +786,85 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
     await user.click(within(inspector).getByRole("button", { name: "โหลดรายการที่ล้มเหลวอีกครั้ง" }));
 
     expect(await within(inspector).findByText("TIMEOUT")).toBeInTheDocument();
+    expect(within(inspector).getByText(/ใช้เวลานานเกินกำหนด/)).toBeInTheDocument();
     expect(getFailures.mock.calls).toEqual([[active.runId], [active.runId]]);
     expect(within(status).getByText("SYNC_ALREADY_RUNNING")).toBeInTheDocument();
     const retry = within(inspector).getByRole("button", { name: /ลองใหม่เฉพาะรายการที่ล้มเหลว/ });
     expect(retry).toBeDisabled();
     await user.click(retry);
     expect(retryFailed).not.toHaveBeenCalled();
+  });
+
+  it("guards tab navigation while a Manual Sync run is executing and allows staying or pausing before leaving", async () => {
+    const user = userEvent.setup();
+    let finishFirstStep!: () => void;
+    const stepGate = new Promise<void>((resolve) => {
+      finishFirstStep = resolve;
+    });
+    const runningRun: SyncRunSummary = {
+      runId: "sync_guard_01",
+      syncMode: "INCREMENTAL",
+      targetSubdistrictCode: null,
+      status: "RUNNING",
+      startedByEmail: "officer.song@moph.go.th",
+      totalInSource: 40,
+      unchangedCount: 0,
+      totalQueued: 40,
+      processedCount: 20,
+      succeededCount: 20,
+      failedCount: 0,
+      missingInSourceCount: 0,
+      remainingPending: 20,
+      unexpectedFields: [],
+      startedAtUtc: "2026-11-26T09:00:00.000Z",
+      heartbeatAtUtc: "2026-11-26T09:00:10.000Z",
+      finishedAtUtc: null,
+      errorSummary: null,
+    };
+    const pausedRun: SyncRunSummary = { ...runningRun, status: "PAUSED" };
+    const api = createMockPortalApi();
+    vi.spyOn(api, "planSync").mockResolvedValue({
+      run: { ...runningRun, processedCount: 0, succeededCount: 0, remainingPending: 40 },
+      lookupsRefreshed: 11,
+      done: false,
+    });
+    vi.spyOn(api, "stepSync").mockImplementation(async () => {
+      await stepGate;
+      return {
+        run: runningRun,
+        batchProcessed: 20,
+        batchSucceeded: 20,
+        batchFailed: 0,
+        remainingPending: 20,
+        tokenRefreshed: false,
+        done: false,
+      };
+    });
+    const pauseSync = vi.spyOn(api, "pauseSync").mockResolvedValue({ run: pausedRun });
+
+    renderApp(api);
+    await screen.findByText("officer.song@moph.go.th");
+    await user.click(screen.getByRole("link", { name: /ซิงก์ข้อมูล ThaiPHC/ }));
+    await user.click(await screen.findByRole("button", { name: /เริ่ม Incremental Sync/ }));
+
+    // Trying to switch tabs or logout during active sync opens the guard dialog
+    await user.click(screen.getByRole("link", { name: /สลับบัญชีหรือออกจากระบบ/ }));
+    const logoutGuard = await screen.findByRole("dialog", { name: /กำลังซิงก์ข้อมูลจาก ThaiPHC/ });
+    await user.click(within(logoutGuard).getByRole("button", { name: "อยู่หน้าซิงก์ต่อ" }));
+    expect(window.location.pathname).toBe("/sync");
+
+    await user.click(screen.getByRole("link", { name: /แดชบอร์ดคุณภาพข้อมูล/ }));
+    const guardDialog = await screen.findByRole("dialog", { name: /กำลังซิงก์ข้อมูลจาก ThaiPHC/ });
+    await user.click(within(guardDialog).getByRole("button", { name: "อยู่หน้าซิงก์ต่อ" }));
+    expect(window.location.pathname).toBe("/sync");
+
+    // Choosing pause-and-leave triggers cooperative pause and navigates away
+    await user.click(screen.getByRole("link", { name: /แดชบอร์ดคุณภาพข้อมูล/ }));
+    const secondGuard = await screen.findByRole("dialog", { name: /กำลังซิงก์ข้อมูลจาก ThaiPHC/ });
+    await user.click(within(secondGuard).getByRole("button", { name: "พักการซิงก์และเปลี่ยนหน้า" }));
+    expect(window.location.pathname).toBe("/");
+
+    finishFirstStep();
+    await waitFor(() => expect(pauseSync).toHaveBeenCalledWith("sync_guard_01"));
   });
 });

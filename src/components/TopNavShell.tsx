@@ -1,4 +1,12 @@
-import { LayoutDashboard, RefreshCw, ShieldCheck, UserCheck, Users } from "lucide-react";
+import {
+  CircleHelp,
+  LayoutDashboard,
+  LogOut,
+  RefreshCw,
+  ShieldCheck,
+  UserCheck,
+  Users,
+} from "lucide-react";
 import type { OperatorSessionResponse } from "../../shared/contracts.ts";
 import { PORTAL_PATHS, type PortalTabId } from "../lib/portal-routes.ts";
 
@@ -18,6 +26,8 @@ interface TopNavShellProps {
   session: OperatorSessionResponse;
   activeTab: PortalTabId;
   onSelectTab: (tab: PortalTabId) => void;
+  onOpenHelp?: (trigger: HTMLElement | null) => void;
+  onBeforeLogout?: (trigger: HTMLElement | null) => boolean;
 }
 
 function getEnvBadgeStyles(appEnv: OperatorSessionResponse["environment"]["appEnv"]): {
@@ -38,17 +48,23 @@ function getEnvBadgeStyles(appEnv: OperatorSessionResponse["environment"]["appEn
   }
   return {
     label: "PRODUCTION",
-    className: "bg-clean-bg text-clean-fg border-clean-border",
+    className: "bg-muted text-muted-foreground border-border",
   };
 }
 
-export function TopNavShell({ session, activeTab, onSelectTab }: TopNavShellProps) {
+export function TopNavShell({
+  session,
+  activeTab,
+  onSelectTab,
+  onOpenHelp,
+  onBeforeLogout,
+}: TopNavShellProps) {
   const scope = session.environment.geographicScope;
   const envBadge = getEnvBadgeStyles(session.environment.appEnv);
 
   return (
     <header className="sticky top-0 z-30 border-b border-primary/20 bg-card shadow-[var(--shadow-card)]">
-      <div className="mx-auto grid max-w-[1440px] grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-3 gap-y-2 px-4 py-2 sm:px-6 lg:min-h-[calc(var(--header-height)-1px)] lg:grid-cols-[auto_minmax(0,1fr)_auto] lg:py-0">
+      <div className="mx-auto grid max-w-[1440px] grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 px-4 py-2 sm:gap-x-3 sm:px-6 lg:min-h-[calc(var(--header-height)-1px)] lg:grid-cols-[auto_minmax(0,1fr)_auto] lg:py-0">
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground">
             <ShieldCheck className="h-4 w-4" aria-hidden="true" />
@@ -103,6 +119,17 @@ export function TopNavShell({ session, activeTab, onSelectTab }: TopNavShellProp
         </nav>
 
         <div className="col-start-2 row-start-1 flex min-w-0 max-w-full items-center justify-self-end gap-2 lg:col-start-3">
+          {onOpenHelp ? (
+            <button
+              type="button"
+              onClick={(event) => onOpenHelp(event.currentTarget)}
+              aria-label="คู่มือใช้งาน"
+              className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-md border border-input bg-card px-2.5 py-1 text-xs font-medium text-foreground transition-colors duration-150 hover:bg-muted motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            >
+              <CircleHelp className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+              <span className="hidden sm:inline">คู่มือใช้งาน</span>
+            </button>
+          ) : null}
           <span
             className={`inline-flex shrink-0 items-center rounded-md border px-2 py-0.5 font-mono text-xs font-semibold ${envBadge.className}`}
           >
@@ -110,13 +137,27 @@ export function TopNavShell({ session, activeTab, onSelectTab }: TopNavShellProp
           </span>
           <div
             title={`District Operator (${session.operator.authMode})`}
-            className="inline-flex min-w-0 items-center gap-1.5 rounded-md border border-border bg-muted px-2.5 py-1 text-xs font-medium text-foreground"
+            className="hidden min-w-0 items-center gap-1.5 rounded-md border border-border bg-muted px-2.5 py-1 text-xs font-medium text-foreground sm:inline-flex"
           >
             <UserCheck className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
             <span className="max-w-[140px] truncate font-mono sm:max-w-[220px]">
               {session.operator.email}
             </span>
           </div>
+          <a
+            href="/cdn-cgi/access/logout"
+            aria-label="สลับบัญชีหรือออกจากระบบ"
+            title="สลับบัญชี / ออกจากระบบ (Cloudflare Access)"
+            onClick={(event) => {
+              if (onBeforeLogout && !onBeforeLogout(event.currentTarget)) {
+                event.preventDefault();
+              }
+            }}
+            className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-md border border-input bg-card px-2.5 py-1 text-xs font-medium text-foreground transition-colors duration-150 hover:bg-muted motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          >
+            <LogOut className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span className="hidden xl:inline">สลับบัญชี</span>
+          </a>
         </div>
       </div>
     </header>

@@ -624,21 +624,65 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
     expect(dialog).not.toHaveTextContent(RAW_CHILD_CITIZEN);
     expect(dialog).not.toHaveTextContent(RAW_BANK);
 
-    // Click explicit audited PII Reveal button
+    // Allowance & Bank readiness summary strip + item counts on Tabs 2-5 (F9)
+    expect(
+      within(dialog).getByRole("region", { name: "สรุปสิทธิ์ค่าป่วยการและบัญชีธนาคาร" }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("tab", { name: /2\. ตำแหน่งทางการ.*\(1\)/ }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("tab", { name: /3\. ความชำนาญพิเศษ.*\(1\)/ }),
+    ).toBeInTheDocument();
+
+    // Tab defect badges expose non-color severity semantics to screen readers (F37)
+    expect(
+      within(dialog).getByRole("tab", { name: /สิทธิ์ค่าป่วยการและประวัติระบบ.*ข้อบกพร่องสำคัญ/ }),
+    ).toBeInTheDocument();
+
+    // Click explicit audited PII Reveal button -> opens inline scope confirmation before API call (F3)
     const revealButton = within(dialog).getByRole("button", {
       name: /แสดงข้อมูลเต็ม/,
     });
     await user.click(revealButton);
+
+    expect(revealedCalls).toEqual([]);
+    const piiConfirm = within(dialog)
+      .getByText(/ยืนยันเปิดดูข้อมูลส่วนบุคคล/)
+      .closest("div");
+    expect(piiConfirm).toBeVisible();
+    expect(piiConfirm).toHaveFocus();
+
+    // Pressing Escape dismisses ONLY the PII confirmation panel without closing the drawer (F2)
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog", { name: /นายสมชาย ใจดี/ })).toBeVisible();
+    expect(within(dialog).queryByText(/ยืนยันเปิดดูข้อมูลส่วนบุคคล/)).not.toBeInTheDocument();
+    expect(revealButton).toHaveFocus();
+
+    // Re-open confirmation and confirm audited PII Reveal
+    await user.click(revealButton);
+    await user.click(within(dialog).getByRole("button", { name: "ยืนยันแสดงข้อมูลเต็ม" }));
 
     expect(revealedCalls).toEqual(["osm-drawer-01"]);
     // Unmasked citizen_id appears in both the sticky drawer header and Tab 1.1 citizen_id field
     expect(await within(dialog).findAllByText(RAW_CITIZEN)).toHaveLength(2);
     expect(within(dialog).getByText(RAW_SPOUSE_CITIZEN)).toBeInTheDocument();
     expect(within(dialog).getByText(RAW_CHILD_CITIZEN)).toBeInTheDocument();
+    // Non-PII osmCode copy button stays available, while unmasked PII must never expose clipboard copy buttons
+    expect(within(dialog).getByRole("button", { name: "คัดลอกรหัส อสม." })).toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole("button", { name: /คัดลอกเลขบัตรประชาชน/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole("button", { name: /คัดลอกข้อมูลที่เปิดดู/ }),
+    ).not.toBeInTheDocument();
 
-    // Switch to Tab 6 -> bank account is also revealed in the current session
+    // Switch to Tab 6 -> bank account is also revealed in the current session without clipboard copy
     await user.click(within(dialog).getByRole("tab", { name: /สิทธิ์ค่าป่วยการและประวัติระบบ/ }));
     expect(within(dialog).getByText(RAW_BANK)).toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole("button", { name: /คัดลอกข้อมูลที่เปิดดู/ }),
+    ).not.toBeInTheDocument();
 
     // Closing and revisiting via browser Forward starts a new masked drawer session.
     await user.keyboard("{Escape}");
@@ -712,7 +756,9 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
     await waitFor(() => expect(editor).toHaveFocus());
     expect(editor).toHaveValue(draft);
     expect(status).toHaveValue("NOTIFIED_FACILITY");
-    expect(window.location.href).toMatch(/\/volunteers$/);
+    expect(window.location.pathname).toBe("/volunteers");
+    expect(window.location.search).toBe("");
+    expect(window.location.href).not.toContain(draft);
     expect(JSON.stringify(window.history.state)).not.toContain(draft);
     expect(window.localStorage.length).toBe(0);
     expect(window.sessionStorage.length).toBe(0);
@@ -842,6 +888,7 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
     await user.click(await screen.findByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ }));
     await user.click(await screen.findByRole("button", { name: /เปิดโปรไฟล์ นายสมชาย ใจดี/ }));
     const draft = await screen.findByLabelText("รายละเอียดบันทึกติดตาม");
+    expect(screen.getByLabelText("สถานะติดตามงาน")).toHaveValue("NOTIFIED_FACILITY");
     await user.type(draft, "ร่างบันทึกใหม่ที่ยังเขียนอยู่");
     await user.click(screen.getByRole("button", { name: /แก้ไขบันทึกติดตาม/ }));
     await user.selectOptions(screen.getByLabelText("แก้ไขสถานะติดตามงาน"), "AWAITING_SYNC_VERIFY");
@@ -1017,5 +1064,57 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
     const table = await screen.findByRole("table", { name: /ตารางตรวจสอบรายชื่อ อสม\./ });
     expect(table).toHaveTextContent("รอซิงก์ยืนยัน");
     expect(table).toHaveTextContent("รพ.สต. แก้ไขใน ThaiPHC แล้ว รอซิงก์ยืนยัน");
+  });
+
+  it("supports Previous/Next sequential stepping in the drawer and associates Tracking Note validation errors via aria-invalid and aria-describedby", async () => {
+    const user = userEvent.setup();
+    const secondItem: VolunteerAuditListItem = {
+      ...MOCK_LIST_ITEM,
+      osmId: "osm-drawer-02",
+      osmCode: "0054060102",
+      fullName: "นางสาวปราณี แก้วใส",
+    };
+    const secondDetail: VolunteerProfileDetailResponse = {
+      ...makeMockDetail(),
+      osmId: "osm-drawer-02",
+      osmCode: "0054060102",
+      fullName: "นางสาวปราณี แก้วใส",
+    };
+    const api = createMockPortalApi({
+      volunteers: {
+        ...MOCK_LIST_RESPONSE,
+        items: [MOCK_LIST_ITEM, secondItem],
+        pagination: { ...MOCK_LIST_RESPONSE.pagination, total: 2, districtTotal: 2 },
+      },
+      volunteerDetails: {
+        "osm-drawer-01": makeMockDetail(),
+        "osm-drawer-02": secondDetail,
+      },
+    });
+
+    renderApp(api);
+    await user.click(await screen.findByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ }));
+    await user.click(await screen.findByRole("button", { name: /เปิดโปรไฟล์ นายสมชาย ใจดี/ }));
+
+    const firstDialog = await screen.findByRole("dialog", { name: /นายสมชาย ใจดี/ });
+    expect(within(firstDialog).getByText("1/2")).toBeInTheDocument();
+
+    // Submit empty Tracking Note -> textarea exposes aria-invalid and aria-describedby pointing to alert
+    const textarea = within(firstDialog).getByLabelText("รายละเอียดบันทึกติดตาม");
+    await user.click(within(firstDialog).getByRole("button", { name: /บันทึกโน้ต/ }));
+    const errorAlert = await within(firstDialog).findByRole("alert");
+    expect(textarea).toHaveAttribute("aria-invalid", "true");
+    expect(textarea).toHaveAttribute("aria-describedby", errorAlert.id);
+
+    // Step to Next volunteer cleanly
+    await user.click(within(firstDialog).getByRole("button", { name: /อสม\. คนถัดไป/ }));
+    const secondDialog = await screen.findByRole("dialog", { name: /นางสาวปราณี แก้วใส/ });
+    expect(within(secondDialog).getByText("2/2")).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/volunteers");
+    expect(window.location.search).toBe("");
+
+    // Step back to Previous volunteer
+    await user.click(within(secondDialog).getByRole("button", { name: /อสม\. คนก่อนหน้า/ }));
+    expect(await screen.findByRole("dialog", { name: /นายสมชาย ใจดี/ })).toBeInTheDocument();
   });
 });

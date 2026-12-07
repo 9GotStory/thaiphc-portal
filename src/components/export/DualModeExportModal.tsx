@@ -3,14 +3,13 @@ import {
   Download,
   FileSpreadsheet,
   Layers,
-  OctagonAlert,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
   Table2,
   X,
 } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
   FullAuditExportLayout,
   VolunteerExportFilters,
@@ -19,6 +18,7 @@ import type {
 import type { PortalApiClient } from "../../api/portal-api-client.ts";
 import { formatNumber } from "../../lib/formatters.ts";
 import { useDialogFocusTrap } from "../../lib/use-dialog-focus-trap.ts";
+import { PortalErrorAlert } from "../PortalErrorAlert.tsx";
 
 export interface DualModeExportModalProps {
   apiClient: PortalApiClient;
@@ -36,7 +36,7 @@ type ExportPhase =
   | { status: "fetching" }
   | { status: "building" }
   | { status: "done"; filename: string; rowCount: number }
-  | { status: "error"; message: string };
+  | { status: "error"; error: unknown };
 
 export function DualModeExportModal({
   apiClient,
@@ -54,19 +54,21 @@ export function DualModeExportModal({
 
   const [mode, setMode] = useState<VolunteerExportMode>("safe");
   const [fullLayout, setFullLayout] = useState<FullAuditExportLayout>("multi_sheet");
+  const [fullAuditConfirmed, setFullAuditConfirmed] = useState(false);
   const [phase, setPhase] = useState<ExportPhase>({ status: "idle" });
 
   const isBusy = phase.status === "fetching" || phase.status === "building";
-  const canExport = !isBusy && !isCountRefreshing && estimatedCount !== null && estimatedCount > 0;
+  const canExport =
+    !isBusy &&
+    !isCountRefreshing &&
+    estimatedCount !== null &&
+    estimatedCount > 0 &&
+    (mode === "safe" || fullAuditConfirmed);
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     mountedRef.current = true;
-    const root = document.documentElement;
-    const previousOverflow = root.style.overflow;
-    root.style.overflow = "hidden";
     return () => {
       mountedRef.current = false;
-      root.style.overflow = previousOverflow;
     };
   }, []);
 
@@ -120,21 +122,14 @@ export function DualModeExportModal({
       if (!mountedRef.current) {
         return;
       }
-      setPhase({
-        status: "error",
-        message:
-          error instanceof Error ? error.message : "ไม่สามารถสร้างไฟล์ Excel ได้ กรุณาลองใหม่อีกครั้ง",
-      });
+      setPhase({ status: "error", error });
     }
   }
 
   const scopeSummary = (
     <section
       aria-label="ขอบเขตข้อมูลที่จะส่งออก"
-      className={`rounded-lg border border-border bg-muted/50 px-3.5 py-2.5 ${
-        mode === "full" ? "max-h-[24dvh] overflow-y-auto overscroll-contain" : ""
-      }`}
-      tabIndex={mode === "full" ? 0 : undefined}
+      className="rounded-lg border border-border bg-muted/50 px-3.5 py-2.5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs font-semibold text-foreground">ขอบเขตข้อมูลตามตัวกรองปัจจุบัน</span>
@@ -161,6 +156,11 @@ export function DualModeExportModal({
         ))}
       </div>
       <p className="mt-2 text-xs text-muted-foreground">รวมผลลัพธ์ทุกหน้าที่ตรงกับตัวกรอง</p>
+      {estimatedCount === 0 && !isCountRefreshing ? (
+        <p className="mt-1.5 text-xs font-medium text-warning-fg">
+          ไม่พบรายชื่อ อสม. ที่ตรงกับตัวกรองปัจจุบัน กรุณาปิดหน้าต่างนี้และปรับตัวกรองก่อนส่งออก
+        </p>
+      ) : null}
       {estimatedCount === null && !isCountRefreshing ? (
         <button
           type="button"
@@ -190,6 +190,7 @@ export function DualModeExportModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="dual-mode-export-title"
+        aria-describedby="dual-mode-export-subtitle"
         tabIndex={-1}
         className="flex max-h-[calc(100dvh-2rem)] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-border bg-card shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
       >
@@ -205,7 +206,10 @@ export function DualModeExportModal({
                 ส่งออกไฟล์ Excel (.xlsx)
               </h2>
             </div>
-            <p className="text-xs leading-relaxed text-muted-foreground">
+            <p
+              id="dual-mode-export-subtitle"
+              className="text-xs leading-relaxed text-muted-foreground"
+            >
               ระบบบันทึกประวัติการส่งออกใน Audit Log
             </p>
           </div>
@@ -223,7 +227,7 @@ export function DualModeExportModal({
 
         {/* Scrollable Body */}
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
-          {mode === "safe" ? scopeSummary : null}
+          {scopeSummary}
 
           {/* Two Unmistakable Export Mode Cards */}
           <fieldset disabled={isBusy} className="space-y-3">
@@ -247,20 +251,21 @@ export function DualModeExportModal({
                   checked={mode === "safe"}
                   onChange={() => {
                     setMode("safe");
+                    setFullAuditConfirmed(false);
                     setPhase({ status: "idle" });
                   }}
                   className="mt-1 h-4 w-4 accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 />
                 <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center gap-1 rounded border border-primary/30 bg-primary-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-primary-hover">
+                    <span className="inline-flex items-center gap-1 rounded border border-primary/30 bg-primary-soft px-2 py-0.5 font-mono text-xs font-semibold text-primary-hover">
                       <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       SAFE_EXPORT
                     </span>
                     <span className="text-sm font-semibold text-foreground">
                       Safe Handoff Export
                     </span>
-                    <span className="rounded bg-primary px-1.5 py-0.5 text-[11px] font-medium text-primary-foreground">
+                    <span className="rounded bg-primary px-1.5 py-0.5 text-xs font-medium text-primary-foreground">
                       แนะนำ
                     </span>
                   </div>
@@ -299,7 +304,7 @@ export function DualModeExportModal({
                 />
                 <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center gap-1 rounded border border-critical-border bg-critical-bg px-2 py-0.5 font-mono text-[11px] font-semibold text-critical-fg">
+                    <span className="inline-flex items-center gap-1 rounded border border-critical-border bg-critical-bg px-2 py-0.5 font-mono text-xs font-semibold text-critical-fg">
                       <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       FULL_EXPORT
                     </span>
@@ -320,7 +325,13 @@ export function DualModeExportModal({
                   <legend className="mb-2 text-xs font-semibold text-critical-fg">
                     รูปแบบไฟล์ฉบับเต็ม
                   </legend>
-                  <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-critical-border/70 bg-card px-3 py-2 text-xs">
+                  <label
+                    className={`flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-2 text-xs transition-colors duration-150 motion-reduce:transition-none ${
+                      fullLayout === "multi_sheet"
+                        ? "border-critical-border bg-critical-bg/40"
+                        : "border-border bg-card hover:bg-muted/40"
+                    }`}
+                  >
                     <input
                       type="radio"
                       name="full-audit-layout"
@@ -340,12 +351,18 @@ export function DualModeExportModal({
                         />
                         Volunteer Profile ครบทั้ง 6 ส่วน (8 ชีต)
                       </span>
-                      <span className="mt-0.5 block text-[11px] leading-relaxed text-muted-foreground">
+                      <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">
                         แยกข้อมูลแต่ละส่วนและรายการ Quality Defect เป็นชีต
                       </span>
                     </span>
                   </label>
-                  <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs">
+                  <label
+                    className={`flex cursor-pointer items-start gap-2 rounded-lg border px-3 py-2 text-xs transition-colors duration-150 motion-reduce:transition-none ${
+                      fullLayout === "audit_sheet"
+                        ? "border-critical-border bg-critical-bg/40"
+                        : "border-border bg-card hover:bg-muted/40"
+                    }`}
+                  >
                     <input
                       type="radio"
                       name="full-audit-layout"
@@ -365,7 +382,7 @@ export function DualModeExportModal({
                         />
                         ตารางตรวจสอบฉบับเต็ม (1 ชีต)
                       </span>
-                      <span className="mt-0.5 block text-[11px] leading-relaxed text-muted-foreground">
+                      <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">
                         รวมข้อมูลหลัก เลขบัตรเต็ม เลขบัญชีธนาคาร สรุปฟิลด์ที่ขาด และบันทึกติดตามไว้ในชีตเดียว
                       </span>
                     </span>
@@ -376,21 +393,32 @@ export function DualModeExportModal({
           </fieldset>
         </div>
 
-        <footer className="space-y-2 border-t border-border bg-muted/30 px-4 py-3 sm:px-5">
-          {mode === "full" ? scopeSummary : null}
+        <footer className="space-y-2.5 border-t border-border bg-muted/30 px-4 py-3 sm:px-5">
           {mode === "full" ? (
             <div
               id="full-audit-confirmation"
-              className="flex items-start gap-2 rounded-lg border border-critical-border bg-critical-bg px-3 py-2 text-xs leading-relaxed text-critical-fg"
+              className="space-y-2 rounded-lg border border-critical-border bg-critical-bg px-3 py-2.5 text-xs leading-relaxed text-critical-fg"
             >
-              <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-              <div>
-                <p className="font-semibold">ผู้รับ District Operator (สสอ.)</p>
-                <p>
-                  ข้อมูลส่วนบุคคลอ่อนไหว ใช้ตรวจสอบภายใน สสอ. ระบบบันทึกลง{" "}
-                  <span className="font-semibold">Audit Log (EXPORT_FULL)</span>
-                </p>
+              <div className="flex items-start gap-2">
+                <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                <div>
+                  <p className="font-semibold">ผู้รับ District Operator (สสอ.)</p>
+                  <p>
+                    ข้อมูลส่วนบุคคลอ่อนไหว ใช้ตรวจสอบภายใน สสอ. ระบบบันทึกลง{" "}
+                    <span className="font-semibold">Audit Log (EXPORT_FULL)</span>
+                  </p>
+                </div>
               </div>
+              <label className="flex cursor-pointer items-start gap-2 rounded-md border border-critical-border/70 bg-card/80 px-2.5 py-2 text-xs font-medium text-foreground">
+                <input
+                  type="checkbox"
+                  checked={fullAuditConfirmed}
+                  disabled={isBusy}
+                  onChange={(event) => setFullAuditConfirmed(event.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                />
+                <span>ยืนยันว่าไฟล์ฉบับเต็มนี้ใช้ตรวจสอบภายใน สสอ. เท่านั้น และจะไม่ส่งต่อออกนอกหน่วยงาน</span>
+              </label>
             </div>
           ) : null}
           {phase.status === "fetching" || phase.status === "building" ? (
@@ -418,24 +446,26 @@ export function DualModeExportModal({
                 <p className="font-semibold">
                   ดาวน์โหลดไฟล์สำเร็จ ({formatNumber(phase.rowCount)} รายการ)
                 </p>
-                <p className="mt-0.5 font-mono text-[11px] wrap-anywhere">{phase.filename}</p>
+                <p className="mt-0.5 font-mono text-xs wrap-anywhere">{phase.filename}</p>
               </div>
             </div>
           ) : phase.status === "error" ? (
-            <div
-              role="alert"
-              className="flex items-start gap-2 rounded-lg border border-critical-border bg-critical-bg px-3.5 py-2.5 text-xs text-critical-fg"
-            >
-              <OctagonAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <p className="min-w-0 leading-relaxed wrap-anywhere">{phase.message}</p>
-            </div>
+            <PortalErrorAlert
+              variant="inline"
+              error={phase.error}
+              fallbackMessage="ไม่สามารถสร้างไฟล์ Excel ได้ กรุณาลองใหม่อีกครั้ง"
+            />
           ) : null}
           <div className="flex flex-wrap items-center justify-end gap-2">
             <button
               type="button"
               disabled={isBusy}
               onClick={onClose}
-              className="min-h-11 rounded-lg border border-input bg-card px-4 py-2 text-xs font-medium text-foreground transition-colors duration-150 hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              className={`min-h-11 rounded-lg px-4 py-2 text-xs font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
+                phase.status === "done"
+                  ? "bg-primary font-semibold text-primary-foreground hover:bg-primary-hover"
+                  : "border border-input bg-card text-foreground hover:bg-muted"
+              }`}
             >
               ปิด
             </button>
@@ -450,9 +480,11 @@ export function DualModeExportModal({
               }
               onClick={() => void handleExport()}
               className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
-                mode === "safe"
-                  ? "bg-primary text-primary-foreground hover:bg-primary-hover"
-                  : "bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                phase.status === "done"
+                  ? "border border-input bg-card text-foreground hover:bg-muted"
+                  : mode === "safe"
+                    ? "bg-primary text-primary-foreground hover:bg-primary-hover"
+                    : "bg-destructive text-destructive-foreground hover:bg-destructive/90"
               }`}
             >
               <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />

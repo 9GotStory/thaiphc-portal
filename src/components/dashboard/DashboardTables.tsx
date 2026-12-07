@@ -1,9 +1,13 @@
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
   ArrowUpDown,
   Building2,
   CheckCircle2,
   ChevronRight,
+  FilterX,
+  Info,
   MapPin,
   OctagonAlert,
 } from "lucide-react";
@@ -35,8 +39,12 @@ function SortableTh<K extends string>({
   paddingClass = "px-2 py-2",
   onSort,
 }: SortableThProps<K>) {
-  const ariaSort: "ascending" | "descending" | "none" =
-    activeKey !== columnKey ? "none" : sortDir === "asc" ? "ascending" : "descending";
+  const isActive = activeKey === columnKey;
+  const ariaSort: "ascending" | "descending" | "none" = !isActive
+    ? "none"
+    : sortDir === "asc"
+      ? "ascending"
+      : "descending";
 
   return (
     <th
@@ -47,12 +55,20 @@ function SortableTh<K extends string>({
       <button
         type="button"
         onClick={() => onSort(columnKey)}
-        className={`inline-flex items-center gap-1 rounded transition-colors duration-150 hover:text-foreground motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
+        className={`inline-flex min-h-7 items-center gap-1 rounded py-1 transition-colors duration-150 hover:text-foreground motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
           align === "right" ? "justify-end" : ""
-        }`}
+        } ${isActive ? "text-foreground" : ""}`}
       >
         <span>{label}</span>
-        <ArrowUpDown className="h-3 w-3 shrink-0" aria-hidden="true" />
+        {isActive ? (
+          sortDir === "asc" ? (
+            <ArrowUp className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+          ) : (
+            <ArrowDown className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+          )
+        ) : (
+          <ArrowUpDown className="h-3 w-3 shrink-0 opacity-50" aria-hidden="true" />
+        )}
       </button>
     </th>
   );
@@ -66,7 +82,7 @@ function CompletionProgressCell({ cleanPercent }: { cleanPercent: number }) {
     <div className="flex items-center justify-end gap-2">
       <div className="h-1.5 w-16 overflow-hidden rounded-full bg-muted sm:w-20" aria-hidden="true">
         <div
-          className={`h-full rounded-full ${barColor} transition-all duration-150 motion-reduce:transition-none`}
+          className={`h-full rounded-full ${barColor} transition-[width] duration-150 motion-reduce:transition-none`}
           style={{ width: `${clamped}%` }}
         />
       </div>
@@ -81,6 +97,8 @@ interface TopMissingFieldsChartProps {
   items: readonly DashboardTopMissingField[];
   activeTotal: number;
   isScopeUpdating: boolean;
+  hasActiveFilter?: boolean;
+  onClearFilters?: () => void;
   onSelectRule: (ruleCode: QualityRuleCode) => void;
 }
 
@@ -88,6 +106,8 @@ export function TopMissingFieldsChart({
   items,
   activeTotal,
   isScopeUpdating,
+  hasActiveFilter = false,
+  onClearFilters,
   onSelectRule,
 }: TopMissingFieldsChartProps) {
   const maxAffected = items.reduce((max, item) => Math.max(max, item.affectedCount), 0);
@@ -112,13 +132,39 @@ export function TopMissingFieldsChart({
       </div>
 
       {items.length === 0 ? (
-        <div className="mt-4 flex items-center gap-2.5 rounded-lg border border-clean-border bg-clean-bg px-4 py-4 text-sm text-clean-fg">
-          <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" />
-          <div>
-            <p className="font-medium">ไม่พบข้อบกพร่องที่เปิดอยู่ภายใต้ตัวกรองปัจจุบัน</p>
-            <p className="text-xs">อสม. ปกติทั้งหมดในขอบเขตที่เลือกผ่านเกณฑ์คุณภาพข้อมูล (Quality Rule) แล้ว</p>
+        activeTotal === 0 ? (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/50 px-4 py-4 text-sm text-foreground">
+            <div className="flex items-start gap-2.5">
+              <Info className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <div>
+                <p className="font-medium">ไม่พบ อสม. ปกติภายใต้ตัวกรองปัจจุบัน</p>
+                <p className="text-xs text-muted-foreground">
+                  ตำบลและหน่วยบริการที่เลือกอาจไม่มีรายชื่อตรงกัน กรุณาปรับหรือล้างตัวกรองเพื่อดูภาพรวม
+                </p>
+              </div>
+            </div>
+            {hasActiveFilter && onClearFilters ? (
+              <button
+                type="button"
+                onClick={onClearFilters}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-input bg-card px-3 py-1.5 text-xs font-medium text-foreground transition-colors duration-150 hover:bg-muted motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                <FilterX className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>ล้างตัวกรอง</span>
+              </button>
+            ) : null}
           </div>
-        </div>
+        ) : (
+          <div className="mt-4 flex items-center gap-2.5 rounded-lg border border-clean-border bg-clean-bg px-4 py-4 text-sm text-clean-fg">
+            <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" />
+            <div>
+              <p className="font-medium">ไม่พบข้อบกพร่องที่เปิดอยู่ภายใต้ตัวกรองปัจจุบัน</p>
+              <p className="text-xs">
+                อสม. ปกติทั้งหมดในขอบเขตที่เลือกผ่านเกณฑ์คุณภาพข้อมูล (Quality Rule) แล้ว
+              </p>
+            </div>
+          </div>
+        )
       ) : (
         <div className="mt-4 space-y-2">
           {items.map((item) => {
@@ -136,10 +182,10 @@ export function TopMissingFieldsChart({
                 onClick={() => onSelectRule(item.ruleCode)}
                 className="group block w-full rounded-lg border border-transparent px-2.5 py-2 text-left transition-colors duration-150 enabled:hover:border-border enabled:hover:bg-muted/60 disabled:cursor-wait motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-2">
+                <span className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="flex min-w-0 items-center gap-2">
                     <span
-                      className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[11px] font-semibold ${
+                      className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-xs font-semibold ${
                         isCritical
                           ? "border-critical-border bg-critical-bg text-critical-fg"
                           : "border-warning-border bg-warning-bg text-warning-fg"
@@ -155,12 +201,9 @@ export function TopMissingFieldsChart({
                     <span className="truncate text-sm font-medium text-foreground">
                       {item.labelTh}
                     </span>
-                    <span className="hidden font-mono text-xs text-muted-foreground sm:inline">
-                      {item.fieldName}
-                    </span>
-                  </div>
+                  </span>
 
-                  <div className="flex shrink-0 items-center gap-2 font-mono text-xs tabular-nums">
+                  <span className="flex shrink-0 items-center gap-2 font-mono text-xs tabular-nums">
                     <span className="font-semibold text-foreground">
                       {formatNumber(item.affectedCount)}
                     </span>
@@ -171,20 +214,20 @@ export function TopMissingFieldsChart({
                       className="h-3.5 w-3.5 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none"
                       aria-hidden="true"
                     />
-                  </div>
-                </div>
+                  </span>
+                </span>
 
-                <div
-                  className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-muted"
+                <span
+                  className="mt-1.5 block h-2 w-full overflow-hidden rounded-full bg-muted"
                   aria-hidden="true"
                 >
-                  <div
-                    className={`h-full rounded-full ${
+                  <span
+                    className={`block h-full rounded-full ${
                       isCritical ? "bg-critical-fg/80" : "bg-warning-fg/80"
-                    } transition-all duration-150 motion-reduce:transition-none`}
+                    } transition-[width] duration-150 motion-reduce:transition-none`}
                     style={{ width: `${relativeWidth}%` }}
                   />
-                </div>
+                </span>
               </button>
             );
           })}
@@ -239,13 +282,18 @@ export function SubdistrictBreakdownTable({
       aria-label="ความสมบูรณ์รายตำบล"
       className="rounded-xl border border-border bg-card p-5 shadow-[var(--shadow-card)] xl:col-span-5"
     >
-      <div className="flex items-center justify-between gap-2 border-b border-border pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
         <div className="flex items-center gap-2">
           <MapPin className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
           <h2 className="text-base font-semibold text-foreground">ความสมบูรณ์รายตำบล (8 ตำบล)</h2>
         </div>
         <span className="font-mono text-xs text-muted-foreground">540601–540608</span>
       </div>
+      {selectedSubdistrictCode !== null ? (
+        <p className="mt-2.5 text-xs text-muted-foreground">
+          แสดงเฉพาะตำบลที่กรองไว้ — ล้างตัวกรองด้านบนเพื่อเลือกดูตำบลอื่น
+        </p>
+      ) : null}
 
       <div className="mt-3 overflow-x-auto">
         <table
@@ -313,12 +361,16 @@ export function SubdistrictBreakdownTable({
                         isScopeUpdating || (selectedSubdistrictCode !== null && !isSelected)
                       }
                       onClick={() => onSelectSubdistrict(row.subdistrictCode)}
-                      className="inline-flex items-center gap-1.5 rounded text-left font-medium text-foreground transition-colors duration-150 enabled:hover:text-primary disabled:text-muted-foreground motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                      className="group inline-flex min-h-8 items-center gap-1.5 rounded py-1 text-left font-medium text-foreground transition-colors duration-150 enabled:hover:text-primary disabled:text-muted-foreground motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                     >
                       <span className="font-mono text-xs text-muted-foreground tabular-nums">
                         {row.subdistrictCode}
                       </span>
                       <span className="leading-snug">{row.subdistrictNameTh}</span>
+                      <ChevronRight
+                        className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-enabled:group-hover:translate-x-0.5 group-enabled:group-hover:text-primary group-disabled:opacity-30 motion-reduce:transition-none"
+                        aria-hidden="true"
+                      />
                     </button>
                   </td>
                   <td className="px-2 py-2 text-right font-mono text-xs tabular-nums text-foreground">
@@ -327,10 +379,22 @@ export function SubdistrictBreakdownTable({
                   <td className="px-2 py-2">
                     <CompletionProgressCell cleanPercent={row.cleanPercent} />
                   </td>
-                  <td className="px-2 py-2 text-right font-mono text-xs font-semibold tabular-nums text-critical-fg">
+                  <td
+                    className={`px-2 py-2 text-right font-mono text-xs tabular-nums ${
+                      row.criticalCount > 0
+                        ? "font-semibold text-critical-fg"
+                        : "font-normal text-muted-foreground"
+                    }`}
+                  >
                     {formatNumber(row.criticalCount)}
                   </td>
-                  <td className="px-2 py-2 text-right font-mono text-xs font-medium tabular-nums text-warning-fg">
+                  <td
+                    className={`px-2 py-2 text-right font-mono text-xs tabular-nums ${
+                      row.warningOnlyCount > 0
+                        ? "font-medium text-warning-fg"
+                        : "font-normal text-muted-foreground"
+                    }`}
+                  >
                     {formatNumber(row.warningOnlyCount)}
                   </td>
                 </tr>
@@ -472,19 +536,26 @@ export function HealthServiceBreakdownTable({
                 <tr
                   key={row.healthServiceCode}
                   className={`transition-colors duration-150 motion-reduce:transition-none ${
-                    row.isUnassigned ? "bg-info-bg/50 hover:bg-info-bg/80" : "hover:bg-muted/50"
+                    row.isUnassigned
+                      ? "bg-critical-bg/50 hover:bg-critical-bg/80"
+                      : "hover:bg-muted/50"
                   }`}
                 >
                   <td className="px-3 py-2.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      {!row.isUnassigned ? (
+                      {row.isUnassigned ? (
+                        <OctagonAlert
+                          className="h-3.5 w-3.5 shrink-0 text-critical-fg"
+                          aria-hidden="true"
+                        />
+                      ) : (
                         <span className="font-mono text-xs text-muted-foreground tabular-nums">
                           {row.healthServiceCode}
                         </span>
-                      ) : null}
+                      )}
                       <span
                         className={`leading-snug font-medium ${
-                          row.isUnassigned ? "text-info-fg" : "text-foreground"
+                          row.isUnassigned ? "text-critical-fg" : "text-foreground"
                         }`}
                       >
                         {row.healthServiceNameTh}
@@ -509,10 +580,22 @@ export function HealthServiceBreakdownTable({
                   <td className="px-3 py-2.5">
                     <CompletionProgressCell cleanPercent={row.cleanPercent} />
                   </td>
-                  <td className="px-3 py-2.5 text-right font-mono text-xs font-semibold tabular-nums text-critical-fg">
+                  <td
+                    className={`px-3 py-2.5 text-right font-mono text-xs tabular-nums ${
+                      row.criticalCount > 0
+                        ? "font-semibold text-critical-fg"
+                        : "font-normal text-muted-foreground"
+                    }`}
+                  >
                     {formatNumber(row.criticalCount)}
                   </td>
-                  <td className="px-3 py-2.5 text-right font-mono text-xs font-medium tabular-nums text-warning-fg">
+                  <td
+                    className={`px-3 py-2.5 text-right font-mono text-xs tabular-nums ${
+                      row.warningOnlyCount > 0
+                        ? "font-medium text-warning-fg"
+                        : "font-normal text-muted-foreground"
+                    }`}
+                  >
                     {formatNumber(row.warningOnlyCount)}
                   </td>
                   <td className="px-3 py-2.5 text-right">
@@ -521,7 +604,7 @@ export function HealthServiceBreakdownTable({
                       disabled={isScopeUpdating}
                       onClick={() => onSelectHealthService(row.healthServiceCode)}
                       aria-label={`ดูรายชื่อ ${row.healthServiceNameTh}`}
-                      className="inline-flex items-center gap-1 rounded-md border border-input bg-card px-2.5 py-1 text-xs font-medium text-foreground transition-colors duration-150 enabled:hover:bg-muted disabled:cursor-wait motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                      className="inline-flex min-h-8 items-center gap-1 rounded-md border border-input bg-card px-2.5 py-1 text-xs font-medium text-foreground transition-colors duration-150 enabled:hover:bg-muted disabled:cursor-wait motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                     >
                       <span>ดูรายชื่อ</span>
                       <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />

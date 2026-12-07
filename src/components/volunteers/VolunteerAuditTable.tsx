@@ -18,11 +18,13 @@ import {
   type VolunteerPageSize,
 } from "../../../shared/contracts.ts";
 import { formatNumber } from "../../lib/formatters.ts";
+import { FOLLOW_UP_STATUS_BADGE_CLASSES } from "./VolunteerTrackingNotesPanel.tsx";
 
 const MAX_VISIBLE_DEFECT_CHIPS = 3;
-const DESKTOP_COLUMN_CLASS = "hidden px-3 xl:table-cell";
+const COMPACT_VISIBLE_DEFECT_CHIPS = 2;
+const DESKTOP_COLUMN_CLASS = "hidden px-3 lg:table-cell";
 const PAGER_BUTTON_CLASS =
-  "inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-md border border-input bg-card text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2";
+  "inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-md border border-input bg-card text-foreground transition-colors duration-150 hover:bg-muted disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2";
 
 interface VolunteerAuditTableProps {
   items: readonly VolunteerAuditListItem[];
@@ -64,7 +66,7 @@ function SeverityPill({ item }: { item: VolunteerAuditListItem }) {
     <span
       className={`inline-flex flex-col rounded border px-1.5 py-0.5 text-xs font-medium ${colors}`}
     >
-      <span className="inline-flex items-center gap-1 whitespace-nowrap font-mono text-[11px] font-semibold tabular-nums">
+      <span className="inline-flex items-center gap-1 whitespace-nowrap font-mono text-xs font-semibold tabular-nums">
         <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
         {item.severity}
         {item.severity !== "CLEAN" ? ` (${count})` : ""}
@@ -101,11 +103,14 @@ export function VolunteerAuditTable({
       <div className="overflow-x-auto">
         <table
           aria-label="ตารางตรวจสอบรายชื่อ อสม."
-          className="w-full border-collapse text-left xl:min-w-[1040px]"
+          className="w-full border-collapse text-left lg:min-w-[1040px]"
         >
           <thead>
             <tr className="border-b border-border bg-muted/70 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              <th scope="col" className="px-2 py-2.5 sm:px-3">
+              <th
+                scope="col"
+                className="px-2 py-2.5 sm:px-3 lg:sticky lg:left-0 lg:z-10 lg:bg-muted"
+              >
                 ชื่อ-นามสกุล / รหัส อสม.
               </th>
               <th scope="col" className={`${DESKTOP_COLUMN_CLASS} py-2.5`}>
@@ -126,7 +131,10 @@ export function VolunteerAuditTable({
               <th scope="col" className={`${DESKTOP_COLUMN_CLASS} py-2.5`}>
                 บันทึกติดตาม
               </th>
-              <th scope="col" className="px-2 py-2.5 text-right sm:px-3">
+              <th
+                scope="col"
+                className="px-2 py-2.5 text-right sm:px-3 lg:sticky lg:right-0 lg:z-10 lg:bg-muted"
+              >
                 จัดการ
               </th>
             </tr>
@@ -135,15 +143,25 @@ export function VolunteerAuditTable({
             {items.map((item) => {
               const visibleDefects = item.openDefects.slice(0, MAX_VISIBLE_DEFECT_CHIPS);
               const overflowCount = Math.max(0, item.openDefects.length - MAX_VISIBLE_DEFECT_CHIPS);
+              const compactDefects = item.openDefects.slice(0, COMPACT_VISIBLE_DEFECT_CHIPS);
+              const compactOverflowCount = Math.max(
+                0,
+                item.openDefects.length - COMPACT_VISIBLE_DEFECT_CHIPS,
+              );
 
               return (
                 <tr
                   key={item.osmId}
-                  onClick={() => onInspectVolunteer(item)}
-                  className="cursor-pointer transition-colors duration-150 hover:bg-muted/50 motion-reduce:transition-none"
+                  onClick={() => {
+                    if (window.getSelection()?.toString()) {
+                      return;
+                    }
+                    onInspectVolunteer(item);
+                  }}
+                  className="group cursor-pointer transition-colors duration-150 hover:bg-muted motion-reduce:transition-none"
                 >
-                  {/* 1. Full Name / OSM Code / MISSING_IN_SOURCE */}
-                  <td className="px-2 py-2.5 align-top sm:px-3">
+                  {/* 1. Full Name / OSM Code / MISSING_IN_SOURCE + Compact <lg Triage Summary */}
+                  <td className="px-2 py-2.5 align-top sm:px-3 lg:sticky lg:left-0 lg:z-10 lg:bg-card lg:group-hover:bg-muted">
                     <div className="space-y-1">
                       <p className="font-medium leading-snug wrap-anywhere text-foreground">
                         {item.fullName}
@@ -156,7 +174,7 @@ export function VolunteerAuditTable({
                           <span className="inline-flex min-w-0 items-start gap-1 rounded border border-missing-border bg-missing-bg px-1.5 py-0.5 text-xs font-semibold text-missing-fg">
                             <UserMinus className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
                             <span className="min-w-0">
-                              <span className="block font-mono text-[11px] wrap-anywhere">
+                              <span className="block font-mono text-xs wrap-anywhere">
                                 MISSING_IN_SOURCE
                               </span>
                               ไม่พบในต้นทาง
@@ -164,24 +182,77 @@ export function VolunteerAuditTable({
                           </span>
                         ) : null}
                       </div>
-                      {item.citizenIdMasked ? (
-                        <p className="flex items-center gap-1 font-mono text-xs tabular-nums text-muted-foreground xl:hidden">
-                          <LockKeyhole
-                            className="h-3 w-3 shrink-0 text-primary-hover"
-                            aria-hidden="true"
-                          />
-                          <span className="sr-only">เลขบัตรประชาชนแบบปิดบัง </span>
-                          <span className="min-w-0 wrap-anywhere">{item.citizenIdMasked}</span>
+                      {/* Compact inline metadata below lg (<1024px) so laptop/zoomed viewports never lose triage context */}
+                      <div className="space-y-1.5 pt-0.5 lg:hidden">
+                        {item.citizenIdMasked ? (
+                          <p className="flex items-center gap-1 font-mono text-xs tabular-nums text-muted-foreground">
+                            <LockKeyhole
+                              className="h-3 w-3 shrink-0 text-primary-hover"
+                              aria-hidden="true"
+                            />
+                            <span className="sr-only">เลขบัตรประชาชนแบบปิดบัง </span>
+                            <span className="min-w-0 wrap-anywhere">{item.citizenIdMasked}</span>
+                          </p>
+                        ) : null}
+                        <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
+                          <span>{formatLocationPrimary(item)}</span>
+                          <span aria-hidden="true">·</span>
+                          {item.isHealthServiceUnassigned ? (
+                            <span className="inline-flex items-center gap-1 rounded border border-critical-border bg-critical-bg px-1.5 py-0.5 font-semibold text-critical-fg">
+                              <OctagonAlert className="h-3 w-3 shrink-0" aria-hidden="true" />
+                              ยังไม่ระบุหน่วยบริการ
+                            </span>
+                          ) : (
+                            <span className="text-foreground">{item.healthServiceNameTh}</span>
+                          )}
                         </p>
-                      ) : null}
+                        {compactDefects.length > 0 ? (
+                          <div className="flex flex-wrap gap-1">
+                            {compactDefects.map((defect) => (
+                              <span
+                                key={`compact-${defect.ruleCode}`}
+                                className={`inline-flex max-w-full items-center gap-1 rounded border px-1.5 py-0.5 text-xs font-medium ${
+                                  defect.severity === "CRITICAL"
+                                    ? "border-critical-border bg-critical-bg text-critical-fg"
+                                    : "border-warning-border bg-warning-bg text-warning-fg"
+                                }`}
+                              >
+                                {defect.severity === "CRITICAL" ? (
+                                  <OctagonAlert className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                ) : (
+                                  <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                )}
+                                <span className="sr-only">{defect.severity} </span>
+                                <span className="min-w-0 truncate">{defect.labelTh}</span>
+                              </span>
+                            ))}
+                            {compactOverflowCount > 0 ? (
+                              <span className="inline-flex items-center rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-xs font-medium tabular-nums text-muted-foreground">
+                                +{compactOverflowCount} อื่นๆ
+                              </span>
+                            ) : null}
+                          </div>
+                        ) : null}
+                        {item.latestNote ? (
+                          <p
+                            className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-xs font-medium ${FOLLOW_UP_STATUS_BADGE_CLASSES[item.latestNote.followUpStatus]}`}
+                          >
+                            <StickyNote className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            <span>{getTrackingFollowUpLabel(item.latestNote.followUpStatus)}</span>
+                          </p>
+                        ) : null}
+                      </div>
                     </div>
                   </td>
 
                   {/* 2. Masked Citizen ID */}
                   <td className={`${DESKTOP_COLUMN_CLASS} py-2.5 align-top`}>
                     {item.citizenIdMasked ? (
-                      <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded border border-primary/20 bg-primary-soft px-2 py-0.5 font-mono text-xs font-medium tabular-nums text-primary-hover">
-                        <LockKeyhole className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span className="inline-flex items-center gap-1.5 whitespace-nowrap font-mono text-xs font-medium tabular-nums text-foreground">
+                        <LockKeyhole
+                          className="h-3.5 w-3.5 shrink-0 text-primary"
+                          aria-hidden="true"
+                        />
                         <span>{item.citizenIdMasked}</span>
                       </span>
                     ) : (
@@ -211,7 +282,7 @@ export function VolunteerAuditTable({
                     ) : (
                       <div className="space-y-0.5">
                         <p className="leading-snug text-foreground">{item.healthServiceNameTh}</p>
-                        <p className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                        <p className="font-mono text-xs tabular-nums text-muted-foreground">
                           {item.healthServiceCode}
                         </p>
                       </div>
@@ -261,7 +332,9 @@ export function VolunteerAuditTable({
                   <td className={`${DESKTOP_COLUMN_CLASS} max-w-[200px] py-2.5 align-top`}>
                     {item.latestNote ? (
                       <div className="space-y-1">
-                        <span className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-slate-300 bg-slate-50 px-2 py-0.5 text-xs font-medium text-slate-700">
+                        <span
+                          className={`inline-flex items-center gap-1 whitespace-nowrap rounded border px-2 py-0.5 text-xs font-medium ${FOLLOW_UP_STATUS_BADGE_CLASSES[item.latestNote.followUpStatus]}`}
+                        >
                           <StickyNote className="h-3 w-3 shrink-0" aria-hidden="true" />
                           <span>{getTrackingFollowUpLabel(item.latestNote.followUpStatus)}</span>
                         </span>
@@ -278,7 +351,7 @@ export function VolunteerAuditTable({
                   </td>
 
                   {/* 8. Action */}
-                  <td className="px-2 py-2.5 text-right align-top sm:px-3">
+                  <td className="px-2 py-2.5 text-right align-top sm:px-3 lg:sticky lg:right-0 lg:z-10 lg:bg-card lg:group-hover:bg-muted">
                     <button
                       type="button"
                       data-inspect-trigger={item.osmId}
@@ -287,7 +360,7 @@ export function VolunteerAuditTable({
                         onInspectVolunteer(item);
                       }}
                       aria-label={`เปิดโปรไฟล์ ${item.fullName}`}
-                      className="inline-flex min-h-11 scroll-mt-[var(--sticky-scroll-offset)] items-center gap-1 whitespace-nowrap rounded-lg border border-primary/25 bg-primary-soft px-2 py-1 text-xs font-medium text-primary-hover hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:px-2.5"
+                      className="inline-flex min-h-11 scroll-mt-[var(--sticky-scroll-offset)] items-center gap-1 whitespace-nowrap rounded-lg border border-primary/40 bg-primary-soft px-2 py-1 text-xs font-medium text-primary-hover transition-colors duration-150 hover:border-primary motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:px-2.5"
                     >
                       <Eye className="hidden h-3.5 w-3.5 shrink-0 sm:block" aria-hidden="true" />
                       <span>เปิดโปรไฟล์</span>

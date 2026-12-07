@@ -580,6 +580,8 @@ describe("Seam 2 — Volunteer Audit Workspace, Multi-Filter Search & Dashboard 
     expect(screen.getByRole("textbox", { name: "ค้นหา อสม." })).toHaveValue("ทดสอบ 29");
     expect(screen.getByLabelText("หน่วยบริการ")).toHaveValue("UNASSIGNED");
     expect(await screen.findByText(/พบ 1 จาก 30 รายการ/)).toBeInTheDocument();
+    // Per spec.md L42: URL carries only the primary path; filters, pagination, and search stay in memory
+    expect(window.location.pathname).toBe("/volunteers");
     expect(window.location.search).toBe("");
   });
 

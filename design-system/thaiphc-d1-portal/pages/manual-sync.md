@@ -1,6 +1,6 @@
 # Page Override: Manual Sync Console (`manual-sync`)
 
-> Inherits all tokens, typography, and accessibility rules from [MASTER.md](../MASTER.md).
+> Active Design System: [DESIGN.md](../../../DESIGN.md) (`.impeccable/design.json`). Legacy baseline reference: [MASTER.md](../MASTER.md).
 
 ## Purpose
 
@@ -14,7 +14,8 @@ District Operators can start, pause, and resume Manual Sync, inspect a selected 
 
 ### Current Run and Actions
 
-- Place `สถานะ Manual Sync` before the Sync Mode controls and Sync Run History. Show the mode and target subdistrict when applicable, status, run ID, District Operator, last update, and progress as a count and percentage. Show the success, pending, failed, and Missing in Source counts.
+- Place `สถานะ Manual Sync` before the Sync Mode controls and Sync Run History. Show the mode and target subdistrict when applicable, status, run ID, District Operator, last update, progress as a count and percentage, and estimated remaining time (`etaSeconds`) while chunks are running. Show the success, pending, failed, and Missing in Source counts (demoting `0` counts to muted slate per the Zero-Noise rule).
+- Guard mid-sync navigation and logout with `SyncLeaveGuardDialog` and `beforeunload` while a chunked run is actively executing.
 - Use the same status panel for a run started here and a run returned by the active status API. Show one Resume action for a paused run or a stale running lock. A successful Pause response confirms the paused state while the active status check runs.
 - If a fresh active lock blocks an action, show `SYNC_ALREADY_RUNNING`, the conflicting run details when available, and `รีเฟรชสถานะ` to check for completion, pause, or a stale lock. Keep new launch actions disabled while the lock is known.
 - Announce loading, pause pending, and completion in the status region. If another run needs attention after completion, identify the completed run by ID, Sync Mode, and result counts. Display an action error with its diagnostic code and let operators refresh the active status if the check fails. Pause waits for the in-flight batch of up to 20 records before sending the pause request.

@@ -51,6 +51,14 @@ export function useVolunteerProfileVisit(onAcceptHistory: (state: PortalHistoryS
     setProfile(nextProfile);
   }
 
+  const replaceProfile = useCallback((nextProfile: VolunteerProfileVisit) => {
+    const visit = latestVisit.current;
+    if (visit) {
+      latestVisit.current = { ...visit, profile: nextProfile };
+    }
+    setProfile(nextProfile);
+  }, []);
+
   const discardAndCloseProfile = useCallback(() => {
     if (closing.current || resumeAfterTraversal.current) {
       return;
@@ -91,6 +99,7 @@ export function useVolunteerProfileVisit(onAcceptHistory: (state: PortalHistoryS
   return {
     profile,
     openProfile,
+    replaceProfile,
     closeProfile,
     discardAndCloseProfile,
     resumeProfile,

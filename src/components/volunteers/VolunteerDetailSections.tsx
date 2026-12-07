@@ -570,7 +570,7 @@ export function VolunteerDetailSections({
         <dl className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           <ProfileField
             fieldName="osm_showbbody"
-            label="สถานะสิทธิ์ค่าป่วยการ (osm_showbbody)"
+            label="สถานะสิทธิ์ค่าป่วยการ"
             value={allowanceLabel}
             codeHint={sys.osmShowbbody}
           />
@@ -661,7 +661,7 @@ export function VolunteerDetailSections({
           />
           <ProfileField
             fieldName="detail_synced_at_utc"
-            label="ซิงก์เข้า D1 ล่าสุด"
+            label="ซิงก์เข้าพอร์ทัลล่าสุด"
             value={formatBangkokTimestamp(sys.detailSyncedAtUtc)}
             codeHint={sys.lastSeenRunId}
             mono

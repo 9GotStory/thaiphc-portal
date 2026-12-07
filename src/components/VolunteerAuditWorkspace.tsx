@@ -1,5 +1,5 @@
 import { keepPreviousData, useIsMutating, useQuery } from "@tanstack/react-query";
-import { Database, OctagonAlert, RefreshCw } from "lucide-react";
+import { Database, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
   VolunteerAuditListItem,
@@ -12,6 +12,7 @@ import type {
   useVolunteerProfileVisit,
   VolunteerProfileVisit,
 } from "../lib/use-volunteer-profile-visit.ts";
+import { PortalErrorAlert } from "./PortalErrorAlert.tsx";
 import { DualModeExportModal } from "./export/DualModeExportModal.tsx";
 import { describeExportFilterScope } from "./export/export-scope.ts";
 import { VolunteerAuditTable } from "./volunteers/VolunteerAuditTable.tsx";
@@ -57,6 +58,7 @@ export function VolunteerAuditWorkspace({
   const {
     profile,
     openProfile,
+    replaceProfile,
     closeProfile,
     discardAndCloseProfile,
     resumeProfile,
@@ -69,16 +71,9 @@ export function VolunteerAuditWorkspace({
   const isSavingTrackingNote = useIsMutating({ mutationKey: ["volunteer-tracking-note"] }) > 0;
 
   useLayoutEffect(() => {
-    if (!profile) {
-      return;
+    if (profile) {
+      profileToRestore.current = profile;
     }
-    profileToRestore.current = profile;
-    const root = document.documentElement;
-    const originalOverflow = root.style.overflow;
-    root.style.overflow = "hidden";
-    return () => {
-      root.style.overflow = originalOverflow;
-    };
   }, [profile]);
 
   // Debounce non-empty free-text search so rapid typing does not fire redundant requests
@@ -243,52 +238,65 @@ export function VolunteerAuditWorkspace({
       >
         {/* Main Content States */}
         {volunteersQuery.isPending || isReplacingScope || lastAvailablePage !== null ? (
-          <section className="rounded-xl border border-border bg-card p-6 shadow-[var(--shadow-card)]">
-            <div className="flex items-center gap-2.5 text-sm text-muted-foreground">
+          <section
+            aria-busy="true"
+            className="overflow-hidden rounded-xl border border-border bg-card shadow-[var(--shadow-card)]"
+          >
+            <div
+              role="status"
+              className="flex items-center gap-2.5 border-b border-border bg-muted/40 px-4 py-3 text-sm text-muted-foreground"
+            >
               <RefreshCw
                 className="h-4 w-4 animate-spin text-primary motion-reduce:animate-none"
                 aria-hidden="true"
               />
               <span>กำลังโหลดรายชื่อ อสม.…</span>
             </div>
-          </section>
-        ) : volunteersQuery.isError ? (
-          <section className="rounded-xl border border-critical-border bg-critical-bg p-6 shadow-[var(--shadow-card)]">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div role="alert" className="flex items-start gap-2.5 text-critical-fg">
-                <OctagonAlert className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-                <div>
-                  <h2 className="text-base font-semibold">ไม่สามารถโหลดรายชื่อ อสม. ได้</h2>
-                  <p className="mt-1 text-sm">{volunteersQuery.error.message}</p>
+            <div className="divide-y divide-border p-4" aria-hidden="true">
+              {Array.from({ length: 6 }, (_, index) => (
+                <div
+                  key={index}
+                  className="grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto] items-center gap-4 py-3 first:pt-0 last:pb-0 lg:grid-cols-[2fr_1.2fr_1.2fr_1.4fr_1fr_1.8fr_1fr_auto]"
+                >
+                  <div className="space-y-1.5">
+                    <div className="h-4 w-3/4 animate-pulse rounded bg-muted motion-reduce:animate-none" />
+                    <div className="h-3 w-1/2 animate-pulse rounded bg-muted/70 motion-reduce:animate-none" />
+                  </div>
+                  <div className="hidden h-5 w-28 animate-pulse rounded bg-muted lg:block motion-reduce:animate-none" />
+                  <div className="hidden h-4 w-24 animate-pulse rounded bg-muted lg:block motion-reduce:animate-none" />
+                  <div className="hidden h-4 w-32 animate-pulse rounded bg-muted lg:block motion-reduce:animate-none" />
+                  <div className="h-6 w-20 animate-pulse rounded bg-muted motion-reduce:animate-none" />
+                  <div className="hidden h-5 w-36 animate-pulse rounded bg-muted lg:block motion-reduce:animate-none" />
+                  <div className="hidden h-5 w-20 animate-pulse rounded bg-muted lg:block motion-reduce:animate-none" />
+                  <div className="h-9 w-24 animate-pulse rounded-lg bg-muted motion-reduce:animate-none" />
                 </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => void volunteersQuery.refetch()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-critical-border bg-card px-3.5 py-2 text-sm font-medium text-critical-fg transition-colors duration-150 hover:bg-critical-bg motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-              >
-                <RefreshCw className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>ลองใหม่อีกครั้ง</span>
-              </button>
+              ))}
             </div>
           </section>
+        ) : volunteersQuery.isError ? (
+          <PortalErrorAlert
+            variant="card"
+            heading="ไม่สามารถโหลดรายชื่อ อสม. ได้"
+            headingAs="h2"
+            error={volunteersQuery.error}
+            retryShowIcon
+            onRetry={() => void volunteersQuery.refetch()}
+          />
         ) : districtTotal === 0 ? (
           <section className="rounded-xl border border-border bg-card p-6 shadow-[var(--shadow-card)]">
             <div className="max-w-xl space-y-3">
-              <span className="inline-flex items-center gap-1.5 rounded-md border border-info-border bg-info-bg px-2.5 py-0.5 font-mono text-xs font-medium text-info-fg">
+              <span className="inline-flex items-center gap-1.5 rounded-md border border-info-border bg-info-bg px-2.5 py-0.5 text-xs font-medium text-info-fg">
                 <Database className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                NO SYNCED VOLUNTEERS
+                ยังไม่มีข้อมูลซิงก์ในระบบ
               </span>
-              <h2 className="text-base font-semibold text-foreground">
-                ยังไม่มีระเบียน อสม. ในฐานข้อมูล D1
-              </h2>
+              <h2 className="text-base font-semibold text-foreground">ยังไม่มีระเบียน อสม. ในพอร์ทัล</h2>
               <p className="text-sm leading-relaxed text-muted-foreground">
                 เริ่มต้นซิงก์ข้อมูลจากระบบ ThaiPHC เพื่อดึงข้อมูลทั้ง 6 แท็บและแสดงรายชื่อตรวจสอบคุณภาพที่นี่
               </p>
               <button
                 type="button"
                 onClick={onNavigateSync}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-sm font-medium text-primary-foreground transition-colors duration-150 hover:bg-primary-hover motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-sm font-medium text-primary-foreground transition-colors duration-150 hover:bg-primary-hover motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
                 <RefreshCw className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>ไปหน้าซิงก์ข้อมูล ThaiPHC</span>
@@ -303,6 +311,13 @@ export function VolunteerAuditWorkspace({
             <p className="mt-1 text-xs text-muted-foreground">
               ลองปรับเปลี่ยนเงื่อนไขการค้นหา หรือล้างตัวกรองเพื่อดูข้อมูลทั้งหมดในอำเภอสอง
             </p>
+            <button
+              type="button"
+              onClick={onClearFilters}
+              className="mt-4 inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-input bg-card px-4 py-2 text-xs font-medium text-foreground transition-colors duration-150 hover:bg-muted motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            >
+              แสดงรายชื่อทั้งหมดในอำเภอสอง
+            </button>
           </section>
         ) : (
           <VolunteerAuditTable
@@ -318,18 +333,57 @@ export function VolunteerAuditWorkspace({
         )}
       </div>
 
-      {profile ? (
-        <VolunteerDetailDrawer
-          key={profile.osmId}
-          osmId={profile.osmId}
-          fallbackName={profile.fullName}
-          apiClient={apiClient}
-          onClose={closeProfile}
-          onDiscard={discardAndCloseProfile}
-          onResume={resumeProfile}
-          setCloseGuard={setCloseGuard}
-        />
-      ) : null}
+      {profile
+        ? (() => {
+            const pageItems = data?.items ?? [];
+            const currentIndex = pageItems.findIndex((item) => item.osmId === profile.osmId);
+            const prevItem = currentIndex > 0 ? pageItems[currentIndex - 1] : null;
+            const nextItem =
+              currentIndex >= 0 && currentIndex < pageItems.length - 1
+                ? pageItems[currentIndex + 1]
+                : null;
+            return (
+              <VolunteerDetailDrawer
+                key={profile.osmId}
+                osmId={profile.osmId}
+                fallbackName={profile.fullName}
+                apiClient={apiClient}
+                navigation={{
+                  currentIndex,
+                  totalInPage: pageItems.length,
+                  hasPrev: prevItem !== null,
+                  hasNext: nextItem !== null,
+                  onPrev: () => {
+                    if (prevItem) {
+                      replaceProfile({
+                        osmId: prevItem.osmId,
+                        fullName: prevItem.fullName,
+                        page,
+                        rowIndex: currentIndex - 1,
+                        scrollTop: profile.scrollTop,
+                      });
+                    }
+                  },
+                  onNext: () => {
+                    if (nextItem) {
+                      replaceProfile({
+                        osmId: nextItem.osmId,
+                        fullName: nextItem.fullName,
+                        page,
+                        rowIndex: currentIndex + 1,
+                        scrollTop: profile.scrollTop,
+                      });
+                    }
+                  },
+                }}
+                onClose={closeProfile}
+                onDiscard={discardAndCloseProfile}
+                onResume={resumeProfile}
+                setCloseGuard={setCloseGuard}
+              />
+            );
+          })()
+        : null}
 
       {exportModalOpen && !profile ? (
         <DualModeExportModal

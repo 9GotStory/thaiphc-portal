@@ -7,11 +7,11 @@ import type {
   VolunteerPageSize,
 } from "../../shared/contracts.ts";
 import type { PortalApiClient } from "../api/portal-api-client.ts";
+import type { PortalTabId } from "../lib/portal-routes.ts";
+import type { useVolunteerProfileVisit } from "../lib/use-volunteer-profile-visit.ts";
 import { Gate0ProbePanel } from "./Gate0ProbePanel.tsx";
 import { ManualSyncConsole } from "./ManualSyncConsole.tsx";
 import { QualityDashboard } from "./QualityDashboard.tsx";
-import type { PortalTabId } from "../lib/portal-routes.ts";
-import type { useVolunteerProfileVisit } from "../lib/use-volunteer-profile-visit.ts";
 import { VolunteerAuditWorkspace } from "./VolunteerAuditWorkspace.tsx";
 import {
   EMPTY_VOLUNTEER_FILTER_DRAFT,
@@ -25,6 +25,8 @@ interface WorkspaceViewProps {
   apiClient: PortalApiClient;
   profileVisit: ReturnType<typeof useVolunteerProfileVisit>;
   onNavigate: (tab: PortalTabId, syncRun?: DashboardLastSyncInfo) => void;
+  onSyncExecutionChange?: (isExecuting: boolean) => void;
+  syncPauseRef?: { current: (() => void) | null };
 }
 
 export function WorkspaceView({
@@ -34,14 +36,16 @@ export function WorkspaceView({
   apiClient,
   profileVisit,
   onNavigate,
+  onSyncExecutionChange,
+  syncPauseRef,
 }: WorkspaceViewProps) {
   const [dashboardFilters, setDashboardFilters] = useState<DashboardSummaryResponse["filters"]>({
     subdistrictCode: null,
     healthServiceCode: null,
   });
-  const [auditDraft, setAuditDraft] = useState<VolunteerFilterDraft>(() => ({
+  const [auditDraft, setAuditDraft] = useState<VolunteerFilterDraft>({
     ...EMPTY_VOLUNTEER_FILTER_DRAFT,
-  }));
+  });
   const [debouncedSearch, setDebouncedSearch] = useState<string>("");
   const [auditPage, setAuditPage] = useState<number>(1);
   const [auditPageSize, setAuditPageSize] = useState<VolunteerPageSize>(25);
@@ -105,6 +109,10 @@ export function WorkspaceView({
           session={session}
           apiClient={apiClient}
           dashboardRun={dashboardSyncRun}
+          onSyncExecutionChange={onSyncExecutionChange}
+          pauseRequestRef={syncPauseRef}
+          onNavigateDashboard={() => onNavigate("dashboard")}
+          onNavigateVolunteers={() => onNavigate("volunteers")}
         />
         {session.environment.appEnv !== "production" && session.environment.gate0ProbeEnabled ? (
           <Gate0ProbePanel apiClient={apiClient} />

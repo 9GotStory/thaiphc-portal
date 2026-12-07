@@ -1,6 +1,6 @@
 # Page Override: Quality Dashboard (`quality-dashboard`)
 
-> Inherits all tokens, typography, and accessibility rules from [MASTER.md](../MASTER.md).
+> Active Design System: [DESIGN.md](../../../DESIGN.md) (`.impeccable/design.json`). Legacy baseline reference: [MASTER.md](../MASTER.md).
 
 ## Purpose
 Give `District Operator` officers an immediate, scannable picture of Song district (`54 / 5406`) data quality right after login or after a `Manual Sync`, enabling 1-click drill-down into the Volunteer Audit Workspace filtered to any subdistrict, health service, or missing field.
@@ -27,7 +27,7 @@ Display the remaining clickable KPIs in two columns on small screens and four on
 
 ### 3. Latest completed Manual Sync
 
-Place `รอบซิงก์ที่จบล่าสุด` below the KPI grid. Show it with a Bangkok finish time and Sync Mode when the dashboard API supplies `COMPLETED` and a finish time. The action opens Manual Sync for the reported run. Include `รอบที่จบอาจมีรายการล้มเหลวหรือซิงก์เฉพาะตำบล`. When no eligible run is reported, show `ยังไม่มีรอบซิงก์ที่จบ` and an action to open Manual Sync.
+Place `รอบซิงก์ที่จบล่าสุด` inline inside the Context Strip (above the KPI grid) so data freshness is immediately visible beside the scope selectors. Show it with a Bangkok finish time and Sync Mode when the dashboard API supplies `COMPLETED` and a finish time. The action opens Manual Sync for the reported run. Include `รอบที่จบอาจมีรายการล้มเหลวหรือซิงก์เฉพาะตำบล`. When no eligible run is reported, show `ยังไม่มีรอบซิงก์ที่จบ` and an action to open Manual Sync.
 
 ### 4. Main Analytical Split (`grid-cols-1 xl:grid-cols-12 gap-5`)
 - **Left (`xl:col-span-7`) — Top Missing / Malformed Fields Ranking (`Horizontal Bar Chart`):**
@@ -47,7 +47,9 @@ Place `รอบซิงก์ที่จบล่าสุด` below the KPI 
 - Columns include `หน่วยบริการ`, `ตำบลหลัก`, `อสม. ทั้งหมด`, `สมบูรณ์ (%)`, `Critical`, `Warning`, and `รายชื่อ อสม.`.
 - `ดูรายชื่อ` opens page 1 with the row health service, the confirmed subdistrict, and `ACTIVE` presence. The unassigned row uses the `UNASSIGNED` filter.
 
-## Empty, loading, and error states
+## Shell & Empty, loading, and error states
 
+- Top header displays the portal title, fixed Geographic Scope (`54 / 5406`), environment badge (`PRODUCTION` / `STAGING` / `LOCAL`), compact 3-tab navigation, `OperationalHelpDrawer` trigger, and Cloudflare Access `/cdn-cgi/access/logout` link.
+- Keep URLs path-only (`/`): subdistrict and health service filters live in memory. Zero-defect counts (`0`) use muted `Administrative Slate` typography.
 - If the district has no synchronized Volunteer Profiles, show an onboarding card with the latest completed status and the primary action `ไปหน้า Manual Sync เพื่อเริ่มซิงก์`.
-- While the dashboard summary loads, announce loading. If the request fails, show the error and a retry action.
+- While the dashboard summary loads, announce loading. If the request fails, show the error alert with retry and Cloudflare Access re-authentication controls outside the live region.
