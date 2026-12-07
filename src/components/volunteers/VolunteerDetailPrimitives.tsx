@@ -1,5 +1,13 @@
-import { AlertTriangle, OctagonAlert, ShieldAlert, ShieldCheck } from "lucide-react";
-import type { ReactNode } from "react";
+import {
+  AlertTriangle,
+  ArrowRight,
+  Check,
+  Copy,
+  LockKeyhole,
+  OctagonAlert,
+  ShieldAlert,
+} from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
 import type {
   VolunteerActorInfo,
   VolunteerDetailDefectItem,
@@ -21,9 +29,9 @@ export const MARITAL_STATUS_LABELS_TH: Readonly<Record<string, string>> = {
 };
 
 export const VOLUNTEER_STATUS_LABELS_TH: Readonly<Record<string, string>> = {
-  already_volunteer: "เป็น อสม. ปฏิบัติงานอยู่ (already_volunteer)",
-  wants_to_be_volunteer: "ประสงค์สมัครเป็น อสม. (wants_to_be_volunteer)",
-  not_interested: "ไม่ประสงค์เป็น อสม. (not_interested)",
+  already_volunteer: "เป็น อสม. ปฏิบัติงานอยู่",
+  wants_to_be_volunteer: "ประสงค์สมัครเป็น อสม.",
+  not_interested: "ไม่ประสงค์เป็น อสม.",
 };
 
 export const APPOINTED_LEVEL_LABELS_TH: Readonly<Record<string, string>> = {
@@ -136,9 +144,13 @@ export function DefectReasonList({
               <button
                 type="button"
                 onClick={() => onInspectDefect(defect)}
-                className="inline-flex min-h-11 min-w-0 items-center gap-2 rounded-md px-1 text-left underline underline-offset-2 transition-colors duration-150 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                className="inline-flex min-h-11 min-w-0 flex-1 items-center justify-between gap-2 rounded-md px-1.5 text-left transition-colors duration-150 hover:bg-card/60 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
-                {reason}
+                <span className="underline underline-offset-2">{reason}</span>
+                <span className="inline-flex shrink-0 items-center gap-0.5 text-xs font-semibold no-underline opacity-90">
+                  <span>ดูฟิลด์</span>
+                  <ArrowRight className="h-3 w-3 shrink-0" aria-hidden="true" />
+                </span>
               </button>
             ) : (
               reason
@@ -187,7 +199,7 @@ export function ProfileField({
       data-defect-severity={severityAttr}
       className={`rounded-lg border px-3 py-2 focus:outline-2 focus:-outline-offset-2 focus:outline-ring ${containerClass} ${fullWidth ? "sm:col-span-2" : ""}`}
     >
-      <dt className="text-[11px] font-semibold text-muted-foreground">{label}</dt>
+      <dt className="text-xs font-semibold text-muted-foreground">{label}</dt>
       <dd
         className={`mt-0.5 break-words text-sm leading-snug text-foreground ${
           mono ? "font-mono text-xs tabular-nums" : ""
@@ -196,7 +208,7 @@ export function ProfileField({
         {value}
       </dd>
       {codeHint ? (
-        <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">รหัส: {codeHint}</p>
+        <p className="mt-0.5 font-mono text-xs text-muted-foreground">รหัส: {codeHint}</p>
       ) : null}
       {defects && defects.length > 0 ? (
         <div className="mt-1.5">
@@ -204,6 +216,44 @@ export function ProfileField({
         </div>
       ) : null}
     </div>
+  );
+}
+
+export function CopyValueButton({ value, label }: { value: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!copied) {
+      return;
+    }
+    const timer = window.setTimeout(() => setCopied(false), 1500);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+
+  async function handleCopy() {
+    try {
+      await navigator.clipboard?.writeText(value);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => void handleCopy()}
+      aria-label={copied ? `คัดลอก${label}แล้ว` : `คัดลอก${label}`}
+      title={copied ? "คัดลอกแล้ว" : `คัดลอก${label}`}
+      className="inline-flex min-h-8 min-w-8 items-center justify-center gap-1 rounded border border-input bg-card px-2 py-1 text-xs font-medium text-foreground transition-colors duration-150 hover:bg-muted motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1"
+    >
+      {copied ? (
+        <Check className="h-3 w-3 shrink-0 text-clean-fg" aria-hidden="true" />
+      ) : (
+        <Copy className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+      )}
+      <span className="sr-only sm:not-sr-only">{copied ? "คัดลอกแล้ว" : "คัดลอก"}</span>
+    </button>
   );
 }
 
@@ -216,7 +266,7 @@ export function SensitiveIdentifierValue({
 }) {
   if (revealedValue !== undefined) {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded border border-critical-border bg-critical-bg px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-critical-fg">
+      <span className="inline-flex items-center gap-1.5 rounded border border-paused-border bg-paused-bg px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-paused-fg">
         <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         <span>{displayOrDash(revealedValue)}</span>
       </span>
@@ -226,8 +276,8 @@ export function SensitiveIdentifierValue({
     return <span className="text-muted-foreground">—</span>;
   }
   return (
-    <span className="inline-flex items-center gap-1.5 rounded border border-primary/25 bg-primary-soft px-2 py-0.5 font-mono text-xs font-medium tabular-nums text-primary-hover">
-      <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+    <span className="inline-flex items-center gap-1.5 rounded border border-border bg-muted px-2 py-0.5 font-mono text-xs font-medium tabular-nums text-foreground">
+      <LockKeyhole className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
       <span>{maskedValue}</span>
     </span>
   );
@@ -310,27 +360,27 @@ export function FamilyMemberCard({
       </div>
       <dl className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
         <div>
-          <dt className="text-[11px] font-medium text-muted-foreground">เพศ / วันเกิด</dt>
+          <dt className="text-xs font-medium text-muted-foreground">เพศ / วันเกิด</dt>
           <dd className="text-xs text-foreground">
             {gender.primary} • {displayOrDash(member.birthDate)}
           </dd>
         </div>
         <div>
-          <dt className="text-[11px] font-medium text-muted-foreground">เบอร์โทร / หมู่เลือด</dt>
+          <dt className="text-xs font-medium text-muted-foreground">เบอร์โทร / หมู่เลือด</dt>
           <dd className="font-mono text-xs tabular-nums text-foreground">
             {displayOrDash(member.phone)} • {displayOrDash(member.bloodType)}
           </dd>
         </div>
         <div>
-          <dt className="text-[11px] font-medium text-muted-foreground">อาชีพ</dt>
+          <dt className="text-xs font-medium text-muted-foreground">อาชีพ</dt>
           <dd className="text-xs text-foreground">{occupation.primary}</dd>
         </div>
         <div>
-          <dt className="text-[11px] font-medium text-muted-foreground">ระดับการศึกษา</dt>
+          <dt className="text-xs font-medium text-muted-foreground">ระดับการศึกษา</dt>
           <dd className="text-xs text-foreground">{education.primary}</dd>
         </div>
         <div className="sm:col-span-2">
-          <dt className="text-[11px] font-medium text-muted-foreground">ที่อยู่</dt>
+          <dt className="text-xs font-medium text-muted-foreground">ที่อยู่</dt>
           <dd className="text-xs text-foreground">{addressSummary}</dd>
         </div>
       </dl>

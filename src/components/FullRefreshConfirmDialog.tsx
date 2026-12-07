@@ -1,86 +1,59 @@
 import { AlertTriangle, RefreshCw } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
+import { useDialogFocusTrap } from "../lib/use-dialog-focus-trap.ts";
 
 interface FullRefreshConfirmDialogProps {
   open: boolean;
   confirmDisabled: boolean;
+  returnFocusTo?: HTMLElement | null;
   onCancel: () => void;
   onConfirm: () => void;
 }
 
-const FOCUSABLE_SELECTOR =
-  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
-export function FullRefreshConfirmDialog({
-  open,
+function FullRefreshConfirmDialogBody({
   confirmDisabled,
+  returnFocusTo = null,
   onCancel,
   onConfirm,
-}: FullRefreshConfirmDialogProps) {
+}: Omit<FullRefreshConfirmDialogProps, "open">) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const cancelButtonRef = useRef<HTMLButtonElement | null>(null);
 
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-
-    cancelButtonRef.current?.focus();
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onCancel();
-        return;
-      }
-
-      if (event.key === "Tab" && dialogRef.current) {
-        const focusables = Array.from(
-          dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
-        );
-        if (focusables.length === 0) {
-          return;
-        }
-        const first = focusables[0]!;
-        const last = focusables[focusables.length - 1]!;
-        const active = document.activeElement as HTMLElement | null;
-
-        if (event.shiftKey) {
-          if (!active || active === first || !dialogRef.current.contains(active)) {
-            event.preventDefault();
-            last.focus();
-          }
-        } else if (!active || active === last || !dialogRef.current.contains(active)) {
-          event.preventDefault();
-          first.focus();
-        }
-      }
-    };
-
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onCancel]);
-
-  if (!open) {
-    return null;
-  }
+  useDialogFocusTrap({
+    containerRef: dialogRef,
+    initialFocusRef: cancelButtonRef,
+    returnFocusTo,
+    onEscape: onCancel,
+  });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/40 p-4">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) {
+          onCancel();
+        }
+      }}
+    >
       <div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="full-refresh-dialog-title"
-        className="max-h-full w-full max-w-md overflow-y-auto rounded-xl border border-border bg-card p-4 shadow-lg sm:p-6"
+        aria-describedby="full-refresh-dialog-desc"
+        tabIndex={-1}
+        className="max-h-full w-full max-w-md overflow-y-auto rounded-xl border border-border bg-card p-4 shadow-xl sm:p-6"
       >
         <div className="flex items-start gap-3">
           <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-warning-fg" aria-hidden="true" />
           <div className="space-y-2">
-            <h3 id="full-refresh-dialog-title" className="text-base font-semibold text-foreground">
+            <h2 id="full-refresh-dialog-title" className="text-base font-semibold text-foreground">
               ยืนยันการทำ Full Refresh ทั้งอำเภอสอง
-            </h3>
-            <p className="text-xs leading-relaxed text-muted-foreground">
+            </h2>
+            <p
+              id="full-refresh-dialog-desc"
+              className="text-xs leading-relaxed text-muted-foreground"
+            >
               ระบบจะบังคับดึงข้อมูลระเบียน อสม. 6 แท็บใหม่ทุกคนใน{" "}
               <span className="font-mono font-medium text-foreground">
                 จ.แพร่ (54) / อ.สอง (5406)
@@ -118,4 +91,11 @@ export function FullRefreshConfirmDialog({
       </div>
     </div>
   );
+}
+
+export function FullRefreshConfirmDialog({ open, ...props }: FullRefreshConfirmDialogProps) {
+  if (!open) {
+    return null;
+  }
+  return <FullRefreshConfirmDialogBody {...props} />;
 }

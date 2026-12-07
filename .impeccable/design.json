@@ -1,0 +1,676 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-07T09:15:00.000Z",
+  "title": "Design System: ThaiPHC Portal",
+  "extensions": {
+    "colorMeta": {
+      "primary": {
+        "role": "primary",
+        "displayName": "Clinical Deep Teal",
+        "canonical": "#0f766e",
+        "tonalRamp": [
+          "#042f2e",
+          "#0a3f3c",
+          "#115e59",
+          "#0f766e",
+          "#14b8a6",
+          "#5eead4",
+          "#ccfbf1",
+          "#f0fdfa"
+        ]
+      },
+      "primary-hover": {
+        "role": "primary",
+        "displayName": "Deep Pine Teal",
+        "canonical": "#115e59",
+        "tonalRamp": [
+          "#042f2e",
+          "#083c39",
+          "#115e59",
+          "#0f766e",
+          "#0d9488",
+          "#2dd4bf",
+          "#99f6e4",
+          "#f0fdfa"
+        ]
+      },
+      "primary-foreground": {
+        "role": "neutral",
+        "displayName": "Pure Ledger White",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#0f172a",
+          "#1e293b",
+          "#334155",
+          "#475569",
+          "#64748b",
+          "#cbd5e1",
+          "#f1f5f9",
+          "#ffffff"
+        ]
+      },
+      "primary-soft": {
+        "role": "primary",
+        "displayName": "Clinical Wash",
+        "canonical": "#f0fdfa",
+        "tonalRamp": [
+          "#042f2e",
+          "#115e59",
+          "#0f766e",
+          "#14b8a6",
+          "#5eead4",
+          "#99f6e4",
+          "#ccfbf1",
+          "#f0fdfa"
+        ]
+      },
+      "ring": {
+        "role": "primary",
+        "displayName": "Focus Teal",
+        "canonical": "#0f766e",
+        "tonalRamp": [
+          "#042f2e",
+          "#0a3f3c",
+          "#115e59",
+          "#0f766e",
+          "#14b8a6",
+          "#5eead4",
+          "#ccfbf1",
+          "#f0fdfa"
+        ]
+      },
+      "destructive": {
+        "role": "semantic",
+        "displayName": "Destructive Crimson",
+        "canonical": "#b91c1c",
+        "tonalRamp": [
+          "#450a0a",
+          "#7f1d1d",
+          "#991b1b",
+          "#b91c1c",
+          "#dc2626",
+          "#f87171",
+          "#fecaca",
+          "#fef2f2"
+        ]
+      },
+      "destructive-foreground": {
+        "role": "neutral",
+        "displayName": "Pure Ledger White",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#0f172a",
+          "#1e293b",
+          "#334155",
+          "#475569",
+          "#64748b",
+          "#cbd5e1",
+          "#f1f5f9",
+          "#ffffff"
+        ]
+      },
+      "background": {
+        "role": "neutral",
+        "displayName": "Cool Slate Paper",
+        "canonical": "#f8fafc",
+        "tonalRamp": [
+          "#0f172a",
+          "#1e293b",
+          "#334155",
+          "#475569",
+          "#64748b",
+          "#94a3b8",
+          "#e2e8f0",
+          "#f8fafc"
+        ]
+      },
+      "foreground": {
+        "role": "neutral",
+        "displayName": "Ledger Ink",
+        "canonical": "#0f172a",
+        "tonalRamp": [
+          "#020617",
+          "#0f172a",
+          "#1e293b",
+          "#334155",
+          "#475569",
+          "#64748b",
+          "#cbd5e1",
+          "#f8fafc"
+        ]
+      },
+      "card": {
+        "role": "neutral",
+        "displayName": "Pure Ledger White",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#0f172a",
+          "#1e293b",
+          "#334155",
+          "#475569",
+          "#94a3b8",
+          "#e2e8f0",
+          "#f8fafc",
+          "#ffffff"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Slate Surface",
+        "canonical": "#f1f5f9",
+        "tonalRamp": [
+          "#0f172a",
+          "#1e293b",
+          "#334155",
+          "#475569",
+          "#64748b",
+          "#94a3b8",
+          "#cbd5e1",
+          "#f1f5f9"
+        ]
+      },
+      "muted-foreground": {
+        "role": "neutral",
+        "displayName": "Administrative Slate",
+        "canonical": "#475569",
+        "tonalRamp": [
+          "#0f172a",
+          "#1e293b",
+          "#334155",
+          "#475569",
+          "#64748b",
+          "#94a3b8",
+          "#cbd5e1",
+          "#f1f5f9"
+        ]
+      },
+      "border": {
+        "role": "neutral",
+        "displayName": "Hairline Slate",
+        "canonical": "#e2e8f0",
+        "tonalRamp": [
+          "#0f172a",
+          "#334155",
+          "#475569",
+          "#64748b",
+          "#94a3b8",
+          "#cbd5e1",
+          "#e2e8f0",
+          "#f8fafc"
+        ]
+      },
+      "input": {
+        "role": "neutral",
+        "displayName": "Control Stroke Slate",
+        "canonical": "#64748b",
+        "tonalRamp": [
+          "#0f172a",
+          "#1e293b",
+          "#334155",
+          "#475569",
+          "#64748b",
+          "#94a3b8",
+          "#cbd5e1",
+          "#f1f5f9"
+        ]
+      },
+      "critical-bg": {
+        "role": "semantic",
+        "displayName": "Allowance Alert Tint",
+        "canonical": "#fef2f2",
+        "tonalRamp": [
+          "#450a0a",
+          "#7f1d1d",
+          "#991b1b",
+          "#dc2626",
+          "#f87171",
+          "#fca5a5",
+          "#fee2e2",
+          "#fef2f2"
+        ]
+      },
+      "critical-border": {
+        "role": "semantic",
+        "displayName": "Allowance Alert Stroke",
+        "canonical": "#fca5a5",
+        "tonalRamp": [
+          "#450a0a",
+          "#7f1d1d",
+          "#991b1b",
+          "#dc2626",
+          "#f87171",
+          "#fca5a5",
+          "#fee2e2",
+          "#fef2f2"
+        ]
+      },
+      "critical-fg": {
+        "role": "semantic",
+        "displayName": "Allowance Alert Crimson",
+        "canonical": "#991b1b",
+        "tonalRamp": [
+          "#450a0a",
+          "#7f1d1d",
+          "#991b1b",
+          "#b91c1c",
+          "#dc2626",
+          "#f87171",
+          "#fca5a5",
+          "#fef2f2"
+        ]
+      },
+      "warning-bg": {
+        "role": "semantic",
+        "displayName": "Review Caution Tint",
+        "canonical": "#fffbeb",
+        "tonalRamp": [
+          "#451a03",
+          "#78350f",
+          "#92400e",
+          "#d97706",
+          "#f59e0b",
+          "#fcd34d",
+          "#fef3c7",
+          "#fffbeb"
+        ]
+      },
+      "warning-border": {
+        "role": "semantic",
+        "displayName": "Review Caution Stroke",
+        "canonical": "#fcd34d",
+        "tonalRamp": [
+          "#451a03",
+          "#78350f",
+          "#92400e",
+          "#d97706",
+          "#f59e0b",
+          "#fcd34d",
+          "#fef3c7",
+          "#fffbeb"
+        ]
+      },
+      "warning-fg": {
+        "role": "semantic",
+        "displayName": "Review Caution Amber",
+        "canonical": "#92400e",
+        "tonalRamp": [
+          "#451a03",
+          "#78350f",
+          "#92400e",
+          "#b45309",
+          "#d97706",
+          "#fbbf24",
+          "#fde68a",
+          "#fffbeb"
+        ]
+      },
+      "clean-bg": {
+        "role": "semantic",
+        "displayName": "Verified Clean Tint",
+        "canonical": "#ecfdf5",
+        "tonalRamp": [
+          "#022c22",
+          "#064e3b",
+          "#065f46",
+          "#059669",
+          "#10b981",
+          "#6ee7b7",
+          "#d1fae5",
+          "#ecfdf5"
+        ]
+      },
+      "clean-border": {
+        "role": "semantic",
+        "displayName": "Verified Clean Stroke",
+        "canonical": "#6ee7b7",
+        "tonalRamp": [
+          "#022c22",
+          "#064e3b",
+          "#065f46",
+          "#059669",
+          "#10b981",
+          "#6ee7b7",
+          "#d1fae5",
+          "#ecfdf5"
+        ]
+      },
+      "clean-fg": {
+        "role": "semantic",
+        "displayName": "Verified Clean Emerald",
+        "canonical": "#065f46",
+        "tonalRamp": [
+          "#022c22",
+          "#064e3b",
+          "#065f46",
+          "#047857",
+          "#10b981",
+          "#34d399",
+          "#a7f3d0",
+          "#ecfdf5"
+        ]
+      },
+      "missing-bg": {
+        "role": "semantic",
+        "displayName": "Preserved Registry Tint",
+        "canonical": "#eef2ff",
+        "tonalRamp": [
+          "#1e1b4b",
+          "#312e81",
+          "#3730a3",
+          "#4f46e5",
+          "#6366f1",
+          "#a5b4fc",
+          "#e0e7ff",
+          "#eef2ff"
+        ]
+      },
+      "missing-border": {
+        "role": "semantic",
+        "displayName": "Preserved Registry Stroke",
+        "canonical": "#c7d2fe",
+        "tonalRamp": [
+          "#1e1b4b",
+          "#312e81",
+          "#3730a3",
+          "#4f46e5",
+          "#6366f1",
+          "#a5b4fc",
+          "#c7d2fe",
+          "#eef2ff"
+        ]
+      },
+      "missing-fg": {
+        "role": "semantic",
+        "displayName": "Preserved Registry Indigo",
+        "canonical": "#3730a3",
+        "tonalRamp": [
+          "#1e1b4b",
+          "#312e81",
+          "#3730a3",
+          "#4338ca",
+          "#6366f1",
+          "#818cf8",
+          "#c7d2fe",
+          "#eef2ff"
+        ]
+      },
+      "info-bg": {
+        "role": "semantic",
+        "displayName": "Active Sync Tint",
+        "canonical": "#eff6ff",
+        "tonalRamp": [
+          "#172554",
+          "#1e3a8a",
+          "#1e40af",
+          "#2563eb",
+          "#3b82f6",
+          "#93c5fd",
+          "#dbeafe",
+          "#eff6ff"
+        ]
+      },
+      "info-border": {
+        "role": "semantic",
+        "displayName": "Active Sync Stroke",
+        "canonical": "#93c5fd",
+        "tonalRamp": [
+          "#172554",
+          "#1e3a8a",
+          "#1e40af",
+          "#2563eb",
+          "#3b82f6",
+          "#93c5fd",
+          "#dbeafe",
+          "#eff6ff"
+        ]
+      },
+      "info-fg": {
+        "role": "semantic",
+        "displayName": "Active Sync Cobalt",
+        "canonical": "#1e40af",
+        "tonalRamp": [
+          "#172554",
+          "#1e3a8a",
+          "#1e40af",
+          "#1d4ed8",
+          "#3b82f6",
+          "#60a5fa",
+          "#bfdbfe",
+          "#eff6ff"
+        ]
+      },
+      "paused-bg": {
+        "role": "semantic",
+        "displayName": "Paused Queue Tint",
+        "canonical": "#fff7ed",
+        "tonalRamp": [
+          "#431407",
+          "#7c2d12",
+          "#9a3412",
+          "#ea580c",
+          "#f97316",
+          "#fdba74",
+          "#ffedd5",
+          "#fff7ed"
+        ]
+      },
+      "paused-border": {
+        "role": "semantic",
+        "displayName": "Paused Queue Stroke",
+        "canonical": "#fdba74",
+        "tonalRamp": [
+          "#431407",
+          "#7c2d12",
+          "#9a3412",
+          "#ea580c",
+          "#f97316",
+          "#fdba74",
+          "#ffedd5",
+          "#fff7ed"
+        ]
+      },
+      "paused-fg": {
+        "role": "semantic",
+        "displayName": "Paused Queue Terracotta",
+        "canonical": "#9a3412",
+        "tonalRamp": [
+          "#431407",
+          "#7c2d12",
+          "#9a3412",
+          "#c2410c",
+          "#ea580c",
+          "#fb923c",
+          "#fed7aa",
+          "#fff7ed"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Hero KPI Figure",
+        "purpose": "Primary Critical defect count on Quality Dashboard."
+      },
+      "headline": {
+        "displayName": "Workspace Heading",
+        "purpose": "Top-level H1 titles across Dashboard, Volunteers, and Sync."
+      },
+      "title": {
+        "displayName": "Section / Drawer Heading",
+        "purpose": "Card headers, slide-over drawer titles, and modal titles."
+      },
+      "body": {
+        "displayName": "Thai Operational Body",
+        "purpose": "Volunteer names, localities, tracking notes, and prose descriptions."
+      },
+      "label": {
+        "displayName": "Table & Badge Label",
+        "purpose": "Column headers, status pills, filter chips, and metadata captions (12px floor)."
+      },
+      "mono": {
+        "displayName": "Tabular Identifier",
+        "purpose": "Citizen IDs, bank accounts, OSM codes, subdistrict codes, and timestamps."
+      }
+    },
+    "shadows": [
+      {
+        "name": "card",
+        "value": "0 1px 2px rgba(15, 23, 42, 0.05)",
+        "purpose": "Subtle grounding under top-level ledger cards, tables, and the sticky navigation header."
+      },
+      {
+        "name": "drawer",
+        "value": "-8px 0 24px rgba(15, 23, 42, 0.12)",
+        "purpose": "Directional left-cast elevation for right-docked Volunteer Profile and Help drawers."
+      },
+      {
+        "name": "modal",
+        "value": "0 20px 25px -5px rgba(15, 23, 42, 0.1), 0 8px 10px -6px rgba(15, 23, 42, 0.1)",
+        "purpose": "Centered elevation for interrupting Export, Full Refresh, and Sync Leave Guard dialogs."
+      }
+    ],
+    "motion": [
+      {
+        "name": "state-color",
+        "value": "150ms cubic-bezier(0.4, 0, 0.2, 1)",
+        "purpose": "Hover/focus color transitions on buttons, links, and table rows (disabled under prefers-reduced-motion)."
+      },
+      {
+        "name": "progress-width",
+        "value": "200ms cubic-bezier(0.4, 0, 0.2, 1)",
+        "purpose": "Smooth width updates on chunked Manual Sync and completion progress bars."
+      }
+    ],
+    "breakpoints": [
+      { "name": "sm", "value": "640px" },
+      { "name": "md", "value": "768px" },
+      { "name": "lg", "value": "1024px" },
+      { "name": "xl", "value": "1280px" },
+      { "name": "container-max", "value": "1440px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Action Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Primary operational CTA for safe actions such as starting Incremental Sync or opening Excel export.",
+      "html": "<button type=\"button\" class=\"ds-btn-primary\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"/><path d=\"M3 3v5h5\"/><path d=\"M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16\"/><path d=\"M16 16h5v5\"/></svg><span>เริ่ม Incremental Sync</span></button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 8px 16px; border: 1px solid transparent; border-radius: var(--radius-md, 8px); background: var(--primary, #0f766e); color: var(--primary-foreground, #ffffff); font-family: var(--font-sans); font-size: 0.875rem; font-weight: 600; cursor: pointer; transition: background-color 150ms ease; } .ds-btn-primary:hover { background: var(--primary-hover, #115e59); } .ds-btn-primary:focus-visible { outline: 2px solid var(--ring, #0f766e); outline-offset: 2px; }"
+    },
+    {
+      "name": "Secondary Action Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Hairline-stroked white button for secondary actions, modal dismissal, and filter resets.",
+      "html": "<button type=\"button\" class=\"ds-btn-secondary\">ตรวจสอบสิทธิ์อีกครั้ง</button>",
+      "css": ".ds-btn-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 8px 14px; border: 1px solid var(--input, #64748b); border-radius: var(--radius-md, 8px); background: var(--card, #ffffff); color: var(--foreground, #0f172a); font-family: var(--font-sans); font-size: 0.875rem; font-weight: 500; cursor: pointer; transition: background-color 150ms ease; } .ds-btn-secondary:hover { background: var(--muted, #f1f5f9); } .ds-btn-secondary:focus-visible { outline: 2px solid var(--ring, #0f766e); outline-offset: 2px; }"
+    },
+    {
+      "name": "Destructive PDPA Export Button",
+      "kind": "button",
+      "refersTo": "button-destructive",
+      "description": "High-visibility crimson confirmation CTA strictly reserved for unmasked Full Audit Export.",
+      "html": "<button type=\"button\" class=\"ds-btn-destructive\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/><polyline points=\"7 10 12 15 17 10\"/><line x1=\"12\" x2=\"12\" y1=\"15\" y2=\"3\"/></svg><span>ยืนยันดาวน์โหลด Full Audit Export (.xlsx)</span></button>",
+      "css": ".ds-btn-destructive { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 8px 16px; border: 1px solid transparent; border-radius: var(--radius-md, 8px); background: var(--destructive, #b91c1c); color: var(--destructive-foreground, #ffffff); font-family: var(--font-sans); font-size: 0.75rem; font-weight: 600; cursor: pointer; transition: opacity 150ms ease; } .ds-btn-destructive:hover { opacity: 0.9; } .ds-btn-destructive:focus-visible { outline: 2px solid var(--ring, #0f766e); outline-offset: 2px; }"
+    },
+    {
+      "name": "Search & Filter Control",
+      "kind": "input",
+      "refersTo": "input-field",
+      "description": "Touch-safe 44px input/select control with WCAG 1.4.11 4.76:1 stroke and teal focus ring.",
+      "html": "<label class=\"ds-field\"><span class=\"ds-field-label\">ค้นหา อสม.</span><input type=\"search\" class=\"ds-input\" placeholder=\"ชื่อ-สกุล / เลขบัตร / รหัส อสม.\" /></label>",
+      "css": ".ds-field { display: grid; gap: 4px; font-family: var(--font-sans); } .ds-field-label { font-size: 0.875rem; font-weight: 500; color: var(--foreground, #0f172a); } .ds-input { min-height: 44px; padding: 6px 10px; border: 1px solid var(--input, #64748b); border-radius: var(--radius-md, 8px); background: var(--card, #ffffff); color: var(--foreground, #0f172a); font-size: 0.875rem; caret-color: var(--primary, #0f766e); } .ds-input::placeholder { color: var(--muted-foreground, #475569); } .ds-input:focus-visible { outline: 2px solid var(--ring, #0f766e); outline-offset: 2px; }"
+    },
+    {
+      "name": "Top Navigation Pill Bar",
+      "kind": "nav",
+      "refersTo": "nav-pill-active",
+      "description": "3-workspace primary navigation bar on Clinical Wash with Deep Pine Teal active pill.",
+      "html": "<nav class=\"ds-nav\" aria-label=\"เมนูหลัก\"><a href=\"/\" class=\"ds-nav-item ds-nav-active\" aria-current=\"page\">แดชบอร์ดคุณภาพข้อมูล</a><a href=\"/volunteers\" class=\"ds-nav-item\">ตรวจสอบรายชื่อ อสม.</a><a href=\"/sync\" class=\"ds-nav-item\">ซิงก์ข้อมูล ThaiPHC</a></nav>",
+      "css": ".ds-nav { display: inline-flex; gap: 8px; padding: 4px; border-radius: var(--radius-lg, 12px); background: var(--primary-soft, #f0fdfa); font-family: var(--font-sans); } .ds-nav-item { display: inline-flex; align-items: center; min-height: 44px; padding: 6px 12px; border-radius: var(--radius-md, 8px); font-size: 0.875rem; font-weight: 500; text-decoration: none; color: var(--primary-hover, #115e59); transition: background-color 150ms ease; } .ds-nav-item:hover { background: var(--card, #ffffff); } .ds-nav-active { background: var(--primary-hover, #115e59); color: var(--primary-foreground, #ffffff); } .ds-nav-active:hover { background: var(--primary-hover, #115e59); } .ds-nav-item:focus-visible { outline: 2px solid var(--ring, #0f766e); outline-offset: 2px; }"
+    },
+    {
+      "name": "Four-Cue Severity Badges",
+      "kind": "chip",
+      "refersTo": "badge-critical",
+      "description": "Redundant severity & preservation pills combining verified semantic triad, outline icon, monospace code, and Thai label.",
+      "html": "<div class=\"ds-badge-row\"><span class=\"ds-badge ds-badge-critical\"><svg width=\"12\" height=\"12\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" aria-hidden=\"true\"><polygon points=\"7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86 7.86 2\"/><line x1=\"12\" x2=\"12\" y1=\"8\" y2=\"12\"/><line x1=\"12\" x2=\"12.01\" y1=\"16\" y2=\"16\"/></svg><span class=\"ds-mono\">CRITICAL (2)</span><span>· สำคัญ</span></span><span class=\"ds-badge ds-badge-clean\"><svg width=\"12\" height=\"12\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"m9 12 2 2 4-4\"/></svg><span class=\"ds-mono\">CLEAN</span><span>· สมบูรณ์</span></span><span class=\"ds-badge ds-badge-missing\"><span class=\"ds-mono\">MISSING_IN_SOURCE</span><span>ไม่พบในต้นทาง</span></span></div>",
+      "css": ".ds-badge-row { display: flex; flex-wrap: wrap; gap: 8px; font-family: var(--font-sans); } .ds-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: var(--radius-sm, 6px); font-size: 0.75rem; font-weight: 500; line-height: 1.45; white-space: nowrap; } .ds-mono { font-family: var(--font-mono); font-weight: 600; font-variant-numeric: tabular-nums; } .ds-badge-critical { background: var(--critical-bg, #fef2f2); border: 1px solid var(--critical-border, #fca5a5); color: var(--critical-fg, #991b1b); } .ds-badge-clean { background: var(--clean-bg, #ecfdf5); border: 1px solid var(--clean-border, #6ee7b7); color: var(--clean-fg, #065f46); } .ds-badge-missing { background: var(--missing-bg, #eef2ff); border: 1px solid var(--missing-border, #c7d2fe); color: var(--missing-fg, #3730a3); }"
+    },
+    {
+      "name": "Ledger KPI Card",
+      "kind": "card",
+      "refersTo": "card-surface",
+      "description": "Hairline-bordered white KPI card with tabular monospace metric and interactive hover border shift.",
+      "html": "<button type=\"button\" class=\"ds-kpi-card\"><span class=\"ds-kpi-pill\">CLEAN · 94.2%</span><span class=\"ds-kpi-label\">ข้อมูลสมบูรณ์ 100%</span><span class=\"ds-kpi-value\">1,480</span></button>",
+      "css": ".ds-kpi-card { display: flex; flex-direction: column; gap: 6px; width: 220px; padding: 16px; border: 1px solid var(--border, #e2e8f0); border-radius: var(--radius-lg, 12px); background: var(--card, #ffffff); box-shadow: var(--shadow-card, 0 1px 2px rgba(15, 23, 42, 0.05)); text-align: left; font-family: var(--font-sans); cursor: pointer; transition: border-color 150ms ease, background-color 150ms ease; } .ds-kpi-card:hover { border-color: var(--clean-border, #6ee7b7); background: var(--clean-bg, #ecfdf5); } .ds-kpi-card:focus-visible { outline: 2px solid var(--ring, #0f766e); outline-offset: 2px; } .ds-kpi-pill { display: inline-flex; width: fit-content; padding: 2px 6px; border: 1px solid var(--clean-border, #6ee7b7); border-radius: var(--radius-sm, 6px); background: var(--clean-bg, #ecfdf5); color: var(--clean-fg, #065f46); font-family: var(--font-mono); font-size: 0.75rem; font-weight: 600; font-variant-numeric: tabular-nums; } .ds-kpi-label { font-size: 0.75rem; font-weight: 500; color: var(--muted-foreground, #475569); } .ds-kpi-value { font-family: var(--font-mono); font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--clean-fg, #065f46); }"
+    },
+    {
+      "name": "Dual-Mode PDPA Export Cards",
+      "kind": "custom",
+      "refersTo": "badge-clean",
+      "description": "Signature chromatic split contrasting Safe Handoff Export (teal) against Full Audit Export (crimson).",
+      "html": "<div class=\"ds-export-grid\"><div class=\"ds-export-safe\"><span class=\"ds-export-tag-safe\">SAFE_EXPORT · แนะนำ · ผู้รับ รพ.สต.</span><p class=\"ds-export-title\">Safe Handoff Export</p><p class=\"ds-export-desc\">ซ่อนเลขบัตรประชาชนและไม่รวมเลขบัญชีธนาคาร คู่สมรส และบุตร</p></div><div class=\"ds-export-full\"><span class=\"ds-export-tag-full\">FULL_EXPORT · ภายใน สสอ. เท่านั้น</span><p class=\"ds-export-title-full\">Full Audit Export — ฉบับเต็ม</p><p class=\"ds-export-desc\">รวมเลขบัตรประชาชนเต็มและเลขบัญชีธนาคาร บันทึก Audit Log ทุกครั้ง</p></div></div>",
+      "css": ".ds-export-grid { display: grid; gap: 12px; max-width: 480px; font-family: var(--font-sans); } .ds-export-safe { padding: 14px 16px; border: 2px solid var(--primary, #0f766e); border-radius: var(--radius-lg, 12px); background: var(--primary-soft, #f0fdfa); } .ds-export-full { padding: 14px 16px; border: 2px solid var(--critical-border, #fca5a5); border-radius: var(--radius-lg, 12px); background: var(--critical-bg, #fef2f2); } .ds-export-tag-safe { display: inline-block; padding: 2px 8px; border-radius: var(--radius-sm, 6px); background: var(--primary, #0f766e); color: var(--primary-foreground, #ffffff); font-family: var(--font-mono); font-size: 0.75rem; font-weight: 600; } .ds-export-tag-full { display: inline-block; padding: 2px 8px; border: 1px solid var(--critical-border, #fca5a5); border-radius: var(--radius-sm, 6px); background: var(--card, #ffffff); color: var(--critical-fg, #991b1b); font-family: var(--font-mono); font-size: 0.75rem; font-weight: 600; } .ds-export-title { margin: 8px 0 4px; font-size: 0.875rem; font-weight: 600; color: var(--foreground, #0f172a); } .ds-export-title-full { margin: 8px 0 4px; font-size: 0.875rem; font-weight: 600; color: var(--critical-fg, #991b1b); } .ds-export-desc { margin: 0; font-size: 0.75rem; line-height: 1.5; color: var(--muted-foreground, #475569); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Clinical Ledger",
+    "overview": "ThaiPHC Portal is designed as a calm, clinical, scannable public-health ledger for Song District Public Health Office (จ.แพร่ 54 / อ.สอง 5406) District Operators auditing ~1,571 active Village Health Volunteer (อสม.) records. Every visual decision serves operational speed, numerical precision, and PDPA safety during monthly allowance-readiness cycles—never ornament.\n\nThe interface stays intentionally light-mode primary (color-scheme: light) for extended daytime office legibility across bright clinic and district workstations. Surfaces rely on crisp 1px hairlines and cool slate tonal separation so that genuinely urgent signals—allowance-blocking Critical Quality Defects, unassigned health-service records, Missing in Source preservation notices, and high-sensitivity Full Audit Export or PII_REVEAL boundaries—command attention immediately without competing with chrome.\n\nDecorative gradients, glassmorphism, emojis used as UI icons, one-sided accent stripes on rounded cards, and color-only status indicators are explicitly rejected. Companion domain architecture and page-level guidance live in MASTER.md and GLOSSARY.md.",
+    "keyCharacteristics": [
+      "Calm, Clinical, Scannable: Cool slate paper canvas (#f8fafc) and pure white ledger cards (#ffffff) keep visual noise low so defects stand out pre-attentively.",
+      "Restrained and Decisive Components: Controls stay compact and unornamented while making interactivity, Critical defects, and PDPA sensitivity unmistakable.",
+      "Four-Cue Status Redundancy: Every status or sensitivity state combines semantic color (>=4.5:1 WCAG 2.1 AA), a lucide-react outline icon, a standardized monospace code, and clear Thai operational copy.",
+      "Thai-First Typographic Legibility: IBM Plex Sans Thai with a strict 12px floor and generous line-height (>=1.45) prevents Thai stacked vowels and tone marks from clipping, paired with tabular Fira Code numerals."
+    ],
+    "rules": [
+      {
+        "name": "The Four-Cue Redundancy Rule",
+        "body": "Never encode severity, sync state, or export sensitivity with color alone; always pair the semantic color triad with a lucide-react outline icon (aria-hidden=\"true\"), a standardized code or sr-only severity label, and a clear Thai operational label.",
+        "section": "colors"
+      },
+      {
+        "name": "The Zero-Noise Rule",
+        "body": "When a defect, pending, or failure counter equals 0 in breakdown tables or sync stat tiles, demote it to Administrative Slate (colors.muted-foreground) on a neutral surface so non-zero problems pop pre-attentively.",
+        "section": "colors"
+      },
+      {
+        "name": "The PDPA Chromatic Boundary Rule",
+        "body": "Safe Handoff Export (external รพ.สต.) stays in Clinical Deep Teal / Clinical Wash; Full Audit Export (internal สสอ., unmasked PII) switches unmistakably to Allowance Alert Crimson / Destructive Crimson; live per-volunteer PII_REVEAL uses Paused Queue Terracotta.",
+        "section": "colors"
+      },
+      {
+        "name": "The Thai Diacritic Floor Rule",
+        "body": "Never render Thai UI text smaller than 12px (text-xs) or tighter than 1.45 line-height so stacked Thai vowels and tone marks (่ ้ ๊ ๋ ุ ู) never clip across dense table rows or cards.",
+        "section": "typography"
+      },
+      {
+        "name": "The Tabular Ledger Rule",
+        "body": "Every numeric KPI, count, percentage, timestamp, and identifier MUST use Fira Code with tabular-nums so columns remain vertically scannable during live updates and sorting.",
+        "section": "typography"
+      },
+      {
+        "name": "The Hairline-First Rule",
+        "body": "Separate resting data sections with 1px Hairline Slate borders, background tone shifts (Cool Slate Paper vs Pure Ledger White), and spacing before reaching for drop shadows; reserve strong shadows exclusively for overlay layers.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do pair every semantic status color with a lucide-react icon, Thai operational label, and canonical code or sr-only severity text (The Four-Cue Redundancy Rule).",
+      "Do keep all Thai UI text at 12px (text-xs) or larger with >=1.45 line-height and Fira Code tabular-nums on every number, percentage, timestamp, and identifier.",
+      "Do use min-h-11 (44px) and text-base sm:text-sm on form inputs and <select> controls to protect touch accuracy and block iOS Safari auto-zoom.",
+      "Do keep role=\"alert\" and role=\"status\" live regions strictly scoped to status/error text—place retry or Cloudflare Access re-authentication <button> controls as siblings outside the live region.",
+      "Do use useDialogFocusTrap, aria-modal=\"true\", aria-labelledby, aria-describedby, root scroll lock, and return-focus restoration on every modal and drawer.",
+      "Do demote 0 defect/failure counts to Administrative Slate (#475569) on neutral surfaces so non-zero issues draw immediate focus.",
+      "Do wrap every CSS transition and loading animation in motion-reduce:transition-none / motion-reduce:animate-none without a destructive global 0s !important wildcard kill."
+    ],
+    "donts": [
+      "Don't use one-sided accent borders (border-l-4 / border-t-4) on rounded cards, decorative gradients, glassmorphism (backdrop-blur), transition-all, or emojis as UI icons.",
+      "Don't nest block elements (<div>, <p>) inside <button> or <a> elements; use <span> with block or flex display instead.",
+      "Don't dim small 12px status text or enabled primary buttons with opacity utilities (opacity-75, opacity-85) that drop contrast below WCAG 2.1 AA (4.5:1).",
+      "Don't omit the PRODUCTION environment badge in TopNavShell—display a quiet neutral PRODUCTION badge alongside distinct STAGING (amber) and LOCAL (cobalt) badges so Go-Live verification remains unambiguous.",
+      "Don't expose unmasked citizen_id or bank_account_number before explicit per-volunteer PII_REVEAL confirmation, offer one-click clipboard copy for unmasked PII, persist PII or URL filter/record params in URLs or browser storage, or omit cache: \"no-store\" on PII reveal and export requests.",
+      "Don't put interactive buttons inside <p role=\"status\"> or <div role=\"alert\">, or let Escape close an entire drawer while an inner inline confirmation bar is open."
+    ]
+  }
+}

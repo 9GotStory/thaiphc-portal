@@ -2,6 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { Activity, CheckCircle2, OctagonAlert, RefreshCw } from "lucide-react";
 import type { Gate0ProbeReport } from "../../shared/contracts.ts";
 import { PortalApiError, type PortalApiClient } from "../api/portal-api-client.ts";
+import { PortalErrorAlert } from "./PortalErrorAlert.tsx";
 
 interface Gate0ProbePanelProps {
   apiClient: PortalApiClient;
@@ -216,18 +217,15 @@ export function Gate0ProbePanel({ apiClient }: Gate0ProbePanelProps) {
       </div>
 
       {probeMutation.isError ? (
-        <div
-          role="alert"
-          className="mt-4 flex items-start gap-2.5 rounded-lg border border-critical-border bg-critical-bg p-3 text-sm text-critical-fg"
-        >
-          <OctagonAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <div className="min-w-0 wrap-anywhere">
-            <p className="font-semibold">
+        <PortalErrorAlert
+          className="mt-4"
+          heading={
+            <>
               ไม่สามารถรัน Gate 0 Probe ได้ (<span className="font-mono">{errorCode}</span>)
-            </p>
-            <p className="mt-0.5 text-xs">{probeMutation.error.message}</p>
-          </div>
-        </div>
+            </>
+          }
+          error={probeMutation.error}
+        />
       ) : null}
 
       {probeMutation.data ? <ProbeReportView report={probeMutation.data} /> : null}

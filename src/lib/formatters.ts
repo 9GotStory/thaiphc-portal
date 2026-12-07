@@ -1,3 +1,16 @@
+import type { SyncMode } from "../../shared/contracts.ts";
+
+export function formatSyncModeLabel(mode: SyncMode): string {
+  switch (mode) {
+    case "INCREMENTAL":
+      return "Incremental Sync";
+    case "SUBDISTRICT_REFRESH":
+      return "Subdistrict Refresh";
+    case "FULL_REFRESH":
+      return "Full Refresh";
+  }
+}
+
 export function formatNumber(n: number): string {
   return n.toLocaleString("th-TH");
 }

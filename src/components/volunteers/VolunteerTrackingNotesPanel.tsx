@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, OctagonAlert, Pencil, Save, StickyNote, X } from "lucide-react";
+import { Check, Pencil, Save, StickyNote, X } from "lucide-react";
 import { useLayoutEffect, useState, type FormEvent } from "react";
 import {
   getTrackingFollowUpLabel,
@@ -11,10 +11,18 @@ import {
 } from "../../../shared/contracts.ts";
 import type { PortalApiClient } from "../../api/portal-api-client.ts";
 import { formatBangkokTimestamp } from "../../lib/formatters.ts";
+import { PortalErrorAlert } from "../PortalErrorAlert.tsx";
 
 const FOLLOW_UP_STATUS_KEYS = Object.keys(
   TRACKING_FOLLOW_UP_STATUS_LABELS,
 ) as TrackingFollowUpStatus[];
+
+export const FOLLOW_UP_STATUS_BADGE_CLASSES: Readonly<Record<TrackingFollowUpStatus, string>> = {
+  NOT_STARTED: "border-border bg-muted text-muted-foreground",
+  NOTIFIED_FACILITY: "border-info-border bg-info-bg text-info-fg",
+  FACILITY_FIXING: "border-paused-border bg-paused-bg text-paused-fg",
+  AWAITING_SYNC_VERIFY: "border-clean-border bg-clean-bg text-clean-fg",
+};
 
 export const TRACKING_NOTES_HEADING_ID = "volunteer-tracking-notes-title";
 
@@ -26,7 +34,8 @@ interface NoteEditorFieldsProps {
   placeholder?: string;
   followUpStatus: TrackingFollowUpStatus;
   noteText: string;
-  error: string | null;
+  error: unknown;
+  fallbackErrorMessage: string;
   disabled: boolean;
   onChangeStatus: (status: TrackingFollowUpStatus) => void;
   onChangeText: (text: string) => void;
@@ -41,10 +50,14 @@ function NoteEditorFields({
   followUpStatus,
   noteText,
   error,
+  fallbackErrorMessage,
   disabled,
   onChangeStatus,
   onChangeText,
 }: NoteEditorFieldsProps) {
+  const errorId = `${textInputId}-error`;
+  const hasError = Boolean(error);
+
   return (
     <>
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
@@ -76,18 +89,25 @@ function NoteEditorFields({
             rows={3}
             disabled={disabled}
             value={noteText}
+            aria-invalid={hasError || undefined}
+            aria-describedby={hasError ? errorId : undefined}
             onChange={(e) => onChangeText(e.target.value)}
             placeholder={placeholder}
-            className="w-full rounded-md border border-input bg-card px-2.5 py-1.5 text-base leading-relaxed text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-70 sm:text-sm"
+            className={`w-full rounded-md border bg-card px-2.5 py-1.5 text-base leading-relaxed text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-70 sm:text-sm ${
+              hasError ? "border-critical-border" : "border-input"
+            }`}
           />
         </div>
       </div>
 
       {error ? (
-        <p role="alert" className="flex items-center gap-1.5 text-sm font-medium text-critical-fg">
-          <OctagonAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>{error}</span>
-        </p>
+        <PortalErrorAlert
+          variant="plain"
+          alertId={errorId}
+          {...(typeof error === "string"
+            ? { message: error }
+            : { error, fallbackMessage: fallbackErrorMessage })}
+        />
       ) : null}
     </>
   );
@@ -107,16 +127,17 @@ export function VolunteerTrackingNotesPanel({
   onDraftChange,
 }: VolunteerTrackingNotesPanelProps) {
   const queryClient = useQueryClient();
-  const [followUpStatus, setFollowUpStatus] = useState<TrackingFollowUpStatus>("NOT_STARTED");
+  const initialCreateStatus: TrackingFollowUpStatus = notes[0]?.followUpStatus ?? "NOT_STARTED";
+  const [followUpStatus, setFollowUpStatus] = useState<TrackingFollowUpStatus>(initialCreateStatus);
   const [createStatusBaseline, setCreateStatusBaseline] =
-    useState<TrackingFollowUpStatus>("NOT_STARTED");
+    useState<TrackingFollowUpStatus>(initialCreateStatus);
   const [noteText, setNoteText] = useState("");
-  const [formError, setFormError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<unknown>(null);
 
   const [editingNote, setEditingNote] = useState<TrackingNoteItem | null>(null);
   const [editStatus, setEditStatus] = useState<TrackingFollowUpStatus>("NOT_STARTED");
   const [editText, setEditText] = useState("");
-  const [editError, setEditError] = useState<string | null>(null);
+  const [editError, setEditError] = useState<unknown>(null);
   const [savedEditor, setSavedEditor] = useState<"create" | number | null>(null);
   const [isWriting, setIsWriting] = useState(false);
 
@@ -153,7 +174,7 @@ export function VolunteerTrackingNotesPanel({
     },
     onError: (error) => {
       setIsWriting(false);
-      setFormError(error instanceof Error ? error.message : "ไม่สามารถบันทึกโน้ตติดตามได้");
+      setFormError(error);
     },
   });
 
@@ -179,7 +200,7 @@ export function VolunteerTrackingNotesPanel({
     },
     onError: (error) => {
       setIsWriting(false);
-      setEditError(error instanceof Error ? error.message : "ไม่สามารถแก้ไขโน้ตติดตามได้");
+      setEditError(error);
     },
   });
 
@@ -250,7 +271,7 @@ export function VolunteerTrackingNotesPanel({
           <StickyNote className="h-4 w-4 text-primary" aria-hidden="true" />
           <span>บันทึกติดตามงาน ({notes.length})</span>
         </h3>
-        <span className="rounded border border-slate-300 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700">
+        <span className="rounded border border-border bg-muted px-2 py-0.5 text-xs font-medium text-foreground">
           บันทึกภายใน สสอ. — ไม่ส่งกลับไปยัง ThaiPHC
         </span>
       </div>
@@ -270,9 +291,16 @@ export function VolunteerTrackingNotesPanel({
           followUpStatus={followUpStatus}
           noteText={noteText}
           error={formError}
+          fallbackErrorMessage="ไม่สามารถบันทึกติดตามงานได้"
           disabled={isPending}
-          onChangeStatus={setFollowUpStatus}
-          onChangeText={setNoteText}
+          onChangeStatus={(status) => {
+            setSavedEditor(null);
+            setFollowUpStatus(status);
+          }}
+          onChangeText={(text) => {
+            setSavedEditor(null);
+            setNoteText(text);
+          }}
         />
 
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -315,9 +343,16 @@ export function VolunteerTrackingNotesPanel({
                       followUpStatus={editStatus}
                       noteText={editText}
                       error={editError}
+                      fallbackErrorMessage="ไม่สามารถแก้ไขบันทึกติดตามงานได้"
                       disabled={isPending}
-                      onChangeStatus={setEditStatus}
-                      onChangeText={setEditText}
+                      onChangeStatus={(status) => {
+                        setSavedEditor(null);
+                        setEditStatus(status);
+                      }}
+                      onChangeText={(text) => {
+                        setSavedEditor(null);
+                        setEditText(text);
+                      }}
                     />
 
                     <div className="flex justify-end gap-2">
@@ -347,7 +382,9 @@ export function VolunteerTrackingNotesPanel({
                 ) : (
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1 rounded border border-slate-300 bg-slate-50 px-2 py-0.5 text-xs font-medium text-slate-700">
+                      <span
+                        className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs font-medium ${FOLLOW_UP_STATUS_BADGE_CLASSES[note.followUpStatus]}`}
+                      >
                         <StickyNote className="h-3 w-3 shrink-0" aria-hidden="true" />
                         <span>{getTrackingFollowUpLabel(note.followUpStatus)}</span>
                       </span>
@@ -367,7 +404,7 @@ export function VolunteerTrackingNotesPanel({
                       {note.noteText}
                     </p>
 
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[11px] tabular-nums text-muted-foreground">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-xs tabular-nums text-muted-foreground">
                       <span>{note.authorEmail}</span>
                       <span>อัปเดต {formatBangkokTimestamp(note.updatedAtUtc)}</span>
                     </div>

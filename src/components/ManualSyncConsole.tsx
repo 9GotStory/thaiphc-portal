@@ -1,5 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  AlertTriangle,
+  ArrowRight,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -28,14 +30,23 @@ import {
   type SyncRunSummary,
 } from "../../shared/contracts.ts";
 import { PortalApiError, type PortalApiClient } from "../api/portal-api-client.ts";
-import { formatBangkokTimestamp as formatBangkokTs } from "../lib/formatters.ts";
+import { describePortalError, describePortalUnknownError } from "../lib/error-messages.ts";
+import {
+  formatBangkokTimestamp as formatBangkokTs,
+  formatSyncModeLabel,
+} from "../lib/formatters.ts";
 import { FailedQueueInspector } from "./FailedQueueInspector.tsx";
 import { FullRefreshConfirmDialog } from "./FullRefreshConfirmDialog.tsx";
+import { PortalErrorAlert } from "./PortalErrorAlert.tsx";
 
 interface ManualSyncConsoleProps {
   session: OperatorSessionResponse;
   apiClient: PortalApiClient;
   dashboardRun: DashboardLastSyncInfo | null;
+  onSyncExecutionChange?: (isExecuting: boolean) => void;
+  pauseRequestRef?: { current: (() => void) | null };
+  onNavigateDashboard?: () => void;
+  onNavigateVolunteers?: () => void;
 }
 
 interface SyncErrorNotice {
@@ -70,13 +81,24 @@ function formatDuration(startedAtUtc: string, finishedAtUtc: string | null): str
   return formatSeconds(diffMs / 1000);
 }
 
+function createChunkEtaTracker() {
+  const startedAtMs = Date.now();
+  return {
+    estimateRemainingSeconds(chunksCompleted: number, remainingPending: number): number {
+      const avgChunkMs = (Date.now() - startedAtMs) / chunksCompleted;
+      const remainingChunks = Math.ceil(remainingPending / 20);
+      return Math.max(1, Math.round((remainingChunks * avgChunkMs) / 1000));
+    },
+  };
+}
+
 function SyncStatusBadge({ status }: { status: SyncRunStatus }) {
   if (status === "COMPLETED") {
     return (
       <span className="inline-flex items-center gap-1 rounded border border-clean-border bg-clean-bg px-2 py-0.5 text-xs font-medium whitespace-nowrap text-clean-fg">
         <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        <span className="font-mono">COMPLETED</span>
         <span>จบรอบ</span>
+        <span className="font-mono font-normal">COMPLETED</span>
       </span>
     );
   }
@@ -84,8 +106,8 @@ function SyncStatusBadge({ status }: { status: SyncRunStatus }) {
     return (
       <span className="inline-flex items-center gap-1 rounded border border-info-border bg-info-bg px-2 py-0.5 text-xs font-medium whitespace-nowrap text-info-fg">
         <RefreshCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        <span className="font-mono">RUNNING</span>
         <span>กำลังซิงก์</span>
+        <span className="font-mono font-normal">RUNNING</span>
       </span>
     );
   }
@@ -93,16 +115,16 @@ function SyncStatusBadge({ status }: { status: SyncRunStatus }) {
     return (
       <span className="inline-flex items-center gap-1 rounded border border-paused-border bg-paused-bg px-2 py-0.5 text-xs font-medium whitespace-nowrap text-paused-fg">
         <PauseCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        <span className="font-mono">PAUSED</span>
         <span>พักชั่วคราว</span>
+        <span className="font-mono font-normal">PAUSED</span>
       </span>
     );
   }
   return (
     <span className="inline-flex items-center gap-1 rounded border border-critical-border bg-critical-bg px-2 py-0.5 text-xs font-medium whitespace-nowrap text-critical-fg">
       <OctagonAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-      <span className="font-mono">FAILED</span>
       <span>ล้มเหลว</span>
+      <span className="font-mono font-normal">FAILED</span>
     </span>
   );
 }
@@ -115,10 +137,11 @@ function computeProgressPercent(run: SyncRunSummary): number {
 }
 
 function formatSyncModeDisplay(run: SyncRunSummary): string {
+  const modeLabel = formatSyncModeLabel(run.syncMode);
   if (run.syncMode === "SUBDISTRICT_REFRESH" && run.targetSubdistrictCode) {
-    return `${run.syncMode} · ${getSongSubdistrictLabel(run.targetSubdistrictCode)}`;
+    return `${modeLabel} (${run.syncMode}) · ${getSongSubdistrictLabel(run.targetSubdistrictCode)}`;
   }
-  return run.syncMode;
+  return modeLabel;
 }
 
 function SyncCount({
@@ -166,7 +189,7 @@ function SyncRunDetails({ run }: { run: SyncRunSummary }) {
         </p>
       ) : null}
       <div>
-        <span className="font-medium text-foreground">ฟิลด์ใหม่ที่พบจากต้นทาง (unexpected_fields)</span>
+        <span className="font-medium text-foreground">ฟิลด์ใหม่ที่พบจากระบบต้นทาง ThaiPHC</span>
         {run.unexpectedFields.length ? (
           <ul className="mt-1 flex flex-wrap gap-1.5">
             {run.unexpectedFields.map((field) => (
@@ -186,7 +209,15 @@ function SyncRunDetails({ run }: { run: SyncRunSummary }) {
   );
 }
 
-export function ManualSyncConsole({ session, apiClient, dashboardRun }: ManualSyncConsoleProps) {
+export function ManualSyncConsole({
+  session,
+  apiClient,
+  dashboardRun,
+  onSyncExecutionChange,
+  pauseRequestRef,
+  onNavigateDashboard,
+  onNavigateVolunteers,
+}: ManualSyncConsoleProps) {
   const queryClient = useQueryClient();
   const [isExecuting, setIsExecuting] = useState(false);
   const [isPausing, setIsPausing] = useState(false);
@@ -195,6 +226,7 @@ export function ManualSyncConsole({ session, apiClient, dashboardRun }: ManualSy
   const [lookupsRefreshed, setLookupsRefreshed] = useState<number | null>(null);
   const [syncError, setSyncError] = useState<SyncErrorNotice | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
+  const [etaSeconds, setEtaSeconds] = useState<number | null>(null);
   const [inspection, setInspection] = useState<{
     runId: string;
     source: "history" | "current";
@@ -203,10 +235,40 @@ export function ManualSyncConsole({ session, apiClient, dashboardRun }: ManualSy
     SONG_SUBDISTRICTS[0]!.code,
   );
   const [isFullRefreshDialogOpen, setIsFullRefreshDialogOpen] = useState(false);
+  const [fullRefreshReturnFocusEl, setFullRefreshReturnFocusEl] = useState<HTMLElement | null>(
+    null,
+  );
 
   const pauseRequestedRef = useRef(false);
+  const mountedRef = useRef(true);
   const fullRefreshTriggerRef = useRef<HTMLButtonElement | null>(null);
   const statusHeadingRef = useRef<HTMLHeadingElement | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      // If unmounted mid-sync, request cooperative pause so the loop stops cleanly after the active chunk.
+      pauseRequestedRef.current = true;
+      onSyncExecutionChange?.(false);
+    };
+  }, [onSyncExecutionChange]);
+
+  useEffect(() => {
+    onSyncExecutionChange?.(isExecuting);
+  }, [isExecuting, onSyncExecutionChange]);
+
+  useEffect(() => {
+    if (!isExecuting) {
+      return;
+    }
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [isExecuting]);
 
   useEffect(() => {
     if (!isExecuting) {
@@ -329,6 +391,8 @@ export function ManualSyncConsole({ session, apiClient, dashboardRun }: ManualSy
   async function executeStepLoop(initialRun: SyncRunSummary, initiallyDone: boolean) {
     let currentRun = initialRun;
     let done = initiallyDone;
+    let chunksCompleted = 0;
+    const etaTracker = createChunkEtaTracker();
 
     while (!done) {
       if (pauseRequestedRef.current) {
@@ -340,6 +404,14 @@ export function ManualSyncConsole({ session, apiClient, dashboardRun }: ManualSy
       const step = await apiClient.stepSync(currentRun.runId);
       currentRun = step.run;
       done = step.done;
+      chunksCompleted += 1;
+      if (!done && chunksCompleted >= 2 && currentRun.remainingPending > 0) {
+        setEtaSeconds(
+          etaTracker.estimateRemainingSeconds(chunksCompleted, currentRun.remainingPending),
+        );
+      } else if (done) {
+        setEtaSeconds(null);
+      }
       recordRun(currentRun);
 
       if (currentRun.status === "FAILED") {
@@ -368,6 +440,7 @@ export function ManualSyncConsole({ session, apiClient, dashboardRun }: ManualSy
     statusHeadingRef.current?.focus();
     setSyncError(null);
     setElapsedSeconds(0);
+    setEtaSeconds(null);
     setIsPausing(false);
     pauseRequestedRef.current = false;
     setIsExecuting(true);
@@ -383,10 +456,14 @@ export function ManualSyncConsole({ session, apiClient, dashboardRun }: ManualSy
       setPhaseLabel("");
     } finally {
       pauseRequestedRef.current = false;
-      setIsPausing(false);
-      setIsExecuting(false);
+      if (mountedRef.current) {
+        setIsPausing(false);
+        setIsExecuting(false);
+      }
       refreshSyncQueries(affectedRunId);
-      void refreshActiveStatus(lockToClear);
+      if (mountedRef.current) {
+        void refreshActiveStatus(lockToClear);
+      }
     }
   }
 
@@ -404,7 +481,7 @@ export function ManualSyncConsole({ session, apiClient, dashboardRun }: ManualSy
     });
   }
 
-  function handleRequestPause() {
+  const handleRequestPause = useCallback(() => {
     if (!isExecuting || isPausing) {
       return;
     }
@@ -413,7 +490,17 @@ export function ManualSyncConsole({ session, apiClient, dashboardRun }: ManualSy
     setIsPausing(true);
     setPhaseLabel("กำลังพักรอบซิงก์หลังจบชุดปัจจุบัน...");
     statusHeadingRef.current?.focus();
-  }
+  }, [isExecuting, isPausing]);
+
+  useEffect(() => {
+    if (!pauseRequestRef) {
+      return;
+    }
+    pauseRequestRef.current = handleRequestPause;
+    return () => {
+      pauseRequestRef.current = null;
+    };
+  }, [pauseRequestRef, handleRequestPause]);
 
   function handleResumeRun(runToResume: SyncRunSummary) {
     setLiveRun(runToResume);
@@ -463,6 +550,7 @@ export function ManualSyncConsole({ session, apiClient, dashboardRun }: ManualSy
         failures={failures}
         isPending={failuresQuery.isPending}
         errorMessage={failuresQuery.isError ? failuresQuery.error.message : null}
+        error={failuresQuery.isError ? failuresQuery.error : undefined}
         onReload={() => void failuresQuery.refetch()}
         retryDisabled={syncActionsDisabled || failuresQuery.isFetching}
         hasPendingItems={!!selectedRun?.remainingPending}
@@ -471,6 +559,21 @@ export function ManualSyncConsole({ session, apiClient, dashboardRun }: ManualSy
       />
     );
   }
+
+  const syncErrorAdvice =
+    syncError && !syncError.isLockConflict
+      ? (() => {
+          const base = describePortalError(syncError.code, syncError.message);
+          return {
+            ...base,
+            detailMessage:
+              syncError.message && syncError.message !== base.titleTh ? syncError.message : null,
+          };
+        })()
+      : null;
+  const activeSyncErrorAdvice = activeSyncQuery.isError
+    ? describePortalUnknownError(activeSyncQuery.error)
+    : null;
 
   return (
     <div className="space-y-5">
@@ -530,80 +633,185 @@ export function ManualSyncConsole({ session, apiClient, dashboardRun }: ManualSy
           </div>
         ) : null}
 
-        {canResumeRemoteRun ? (
-          <p className="mt-3 rounded-lg border border-paused-border bg-paused-bg p-3 text-sm leading-normal text-paused-fg">
-            {remoteActiveIsStale ? (
-              <>
-                ไม่มีการอัปเดตเกิน 15 นาที สามารถทำต่อจากคิวเดิมได้{" "}
-                <span className="font-mono text-xs">STALE_LOCK</span>
-              </>
-            ) : (
-              "รอบนี้พักอยู่ สามารถทำต่อจากรายการที่เหลือใน Sync Queue ได้"
-            )}
-          </p>
-        ) : null}
-
-        {syncError && !syncError.isLockConflict ? (
-          <div
-            role="alert"
-            className="mt-3 rounded-lg border border-critical-border bg-critical-bg p-3 text-sm leading-normal text-critical-fg"
-          >
-            <p className="font-semibold">การซิงก์หยุดทำงานเนื่องจากข้อผิดพลาด</p>
-            <p className="mt-1 wrap-anywhere">{syncError.message}</p>
-            <span className="font-mono text-xs wrap-anywhere">{syncError.code}</span>
+        {canResumeRemoteRun && remoteActiveRun ? (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-paused-border bg-paused-bg p-3 text-sm leading-normal text-paused-fg">
+            <p className="min-w-0 flex-1">
+              {remoteActiveIsStale ? (
+                <>
+                  รอบซิงก์ก่อนหน้าหยุดอัปเดตเกิน 15 นาที (ค้างล็อก) — สามารถทำต่อจากคิวเดิมได้ทันที{" "}
+                  <span className="font-mono text-xs">STALE_LOCK</span>
+                </>
+              ) : (
+                "รอบซิงก์นี้พักอยู่ — กดทำต่อเพื่อดึงรายการที่เหลือใน Sync Queue ให้ครบ"
+              )}
+            </p>
+            <button
+              type="button"
+              onClick={() => handleResumeRun(remoteActiveRun)}
+              className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg bg-primary px-3.5 text-sm font-semibold text-primary-foreground transition-colors duration-150 hover:bg-primary-hover motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            >
+              <Play className="size-4 shrink-0" aria-hidden="true" />
+              ทำต่อ (Resume)
+            </button>
           </div>
         ) : null}
 
-        <p role="status" className="text-sm leading-normal text-muted-foreground not-empty:mt-3">
+        {syncError && syncErrorAdvice ? (
+          <PortalErrorAlert
+            className="mt-3"
+            heading="การซิงก์หยุดทำงานเนื่องจากข้อผิดพลาด"
+            advice={syncErrorAdvice}
+            referenceCode={syncError.code}
+          />
+        ) : null}
+
+        <p
+          role="status"
+          className={
+            !isExecuting && !syncError && liveRun?.status === "COMPLETED"
+              ? "sr-only"
+              : "flex items-center gap-2 text-sm leading-normal text-muted-foreground not-empty:mt-3"
+          }
+        >
+          {isExecuting && !progressRun ? (
+            <RefreshCw
+              className="h-4 w-4 shrink-0 animate-spin text-primary motion-reduce:animate-none"
+              aria-hidden="true"
+            />
+          ) : null}
           {isExecuting
             ? phaseLabel
             : activeSyncQuery.isFetching
               ? "กำลังตรวจสอบรอบซิงก์..."
-              : !progressRun && !syncError && !activeSyncQuery.isError
-                ? "ไม่มีรอบซิงก์ที่กำลังทำงานหรือพักอยู่"
-                : null}
-          {!isExecuting && !syncError && liveRun?.status === "COMPLETED" ? (
-            <span className="block">
-              จบรอบการซิงก์
-              {liveRun.runId !== progressRun?.runId ? (
-                <>
-                  {" "}
-                  <span className="font-mono wrap-anywhere tabular-nums">
-                    {liveRun.runId}
-                  </span> · {formatSyncModeDisplay(liveRun)} · ประมวลผล{" "}
-                  <span className="font-mono tabular-nums">
-                    {liveRun.processedCount} / {liveRun.totalQueued}
-                  </span>{" "}
-                  · สำเร็จ <span className="font-mono tabular-nums">{liveRun.succeededCount}</span> ·
-                  ล้มเหลว <span className="font-mono tabular-nums">{liveRun.failedCount}</span>
-                </>
-              ) : null}
-            </span>
-          ) : null}
+              : !syncError && liveRun?.status === "COMPLETED"
+                ? liveRun.runId !== progressRun?.runId
+                  ? `จบรอบการซิงก์ ${liveRun.runId} · ${formatSyncModeDisplay(liveRun)} · ประมวลผล ${liveRun.processedCount} / ${liveRun.totalQueued} · สำเร็จ ${liveRun.succeededCount} · ล้มเหลว ${liveRun.failedCount}`
+                  : liveRun.failedCount > 0
+                    ? `จบรอบการซิงก์โดยมีรายการล้มเหลว ${liveRun.failedCount} รายการ`
+                    : "จบรอบการซิงก์เรียบร้อยแล้ว"
+                : !progressRun && !syncError && !activeSyncQuery.isError
+                  ? "ไม่มีรอบซิงก์ที่กำลังทำงานหรือพักอยู่"
+                  : null}
         </p>
-        {activeSyncQuery.isError ? (
-          <p role="alert" className="mt-2 text-sm leading-normal text-critical-fg">
-            ตรวจสอบรอบปัจจุบันไม่ได้ กดรีเฟรชสถานะเพื่อตรวจสอบอีกครั้ง
-          </p>
+
+        {!isExecuting && !syncError && liveRun?.status === "COMPLETED" ? (
+          <div
+            className={`mt-2 flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 ${
+              liveRun.failedCount > 0
+                ? "border-paused-border bg-paused-bg text-paused-fg"
+                : "border-clean-border bg-clean-bg text-clean-fg"
+            }`}
+          >
+            <div className="flex items-start gap-2">
+              {liveRun.failedCount > 0 ? (
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              ) : (
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              )}
+              <p className="text-xs leading-relaxed">
+                {liveRun.failedCount > 0 ? (
+                  <>
+                    <strong className="font-semibold">
+                      จบรอบการซิงก์โดยมีรายการล้มเหลว {liveRun.failedCount} รายการ
+                    </strong>{" "}
+                    — ตรวจสอบรายการที่ดึงไม่สำเร็จและกดลองใหม่เฉพาะรายการที่ล้มเหลวได้ทันที
+                  </>
+                ) : (
+                  <>
+                    <strong className="font-semibold">จบรอบการซิงก์</strong>
+                    {liveRun.runId !== progressRun?.runId ? (
+                      <>
+                        {" "}
+                        · {formatSyncModeDisplay(liveRun)} · ประมวลผล{" "}
+                        <span className="font-mono tabular-nums">
+                          {liveRun.processedCount} / {liveRun.totalQueued}
+                        </span>{" "}
+                        · สำเร็จ{" "}
+                        <span className="font-mono tabular-nums">{liveRun.succeededCount}</span>
+                      </>
+                    ) : (
+                      <> — อัปเดตข้อมูลและประเมินเกณฑ์คุณภาพข้อมูลเรียบร้อยแล้ว</>
+                    )}
+                  </>
+                )}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {liveRun.failedCount > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setInspection({ runId: liveRun.runId, source: "current" })}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-paused-fg px-3 py-1.5 text-xs font-semibold text-white transition-colors duration-150 hover:opacity-90 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                >
+                  <span>ดูรายการล้มเหลวและลองใหม่</span>
+                  <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                </button>
+              ) : null}
+              {onNavigateDashboard ? (
+                <button
+                  type="button"
+                  onClick={onNavigateDashboard}
+                  className={
+                    liveRun.failedCount > 0
+                      ? "inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-paused-border bg-card px-3 py-1.5 text-xs font-medium text-paused-fg transition-colors duration-150 hover:bg-muted motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                      : "inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-colors duration-150 hover:bg-primary-hover motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  }
+                >
+                  <span>ดูแดชบอร์ดคุณภาพข้อมูล</span>
+                  <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                </button>
+              ) : null}
+              {onNavigateVolunteers ? (
+                <button
+                  type="button"
+                  onClick={onNavigateVolunteers}
+                  className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg border bg-card px-3 py-1.5 text-xs font-medium transition-colors duration-150 hover:bg-muted motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
+                    liveRun.failedCount > 0
+                      ? "border-paused-border text-paused-fg"
+                      : "border-clean-border text-clean-fg"
+                  }`}
+                >
+                  <span>ตรวจสอบรายชื่อ อสม.</span>
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+        {activeSyncErrorAdvice ? (
+          <PortalErrorAlert
+            variant="plain"
+            className="mt-2"
+            message={`ตรวจสอบรอบปัจจุบันไม่ได้ กดรีเฟรชสถานะเพื่อตรวจสอบอีกครั้ง${
+              activeSyncErrorAdvice.requiresReauth ? ` (${activeSyncErrorAdvice.titleTh})` : ""
+            }`}
+            requiresReauth={activeSyncErrorAdvice.requiresReauth}
+          />
         ) : null}
 
         {progressRun ? (
           <div className="mt-3 space-y-4">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded border border-primary/25 bg-primary-soft px-2 py-1 font-mono text-xs font-semibold wrap-anywhere text-primary-hover">
+              <span className="rounded border border-primary/25 bg-primary-soft px-2 py-1 text-xs font-semibold wrap-anywhere text-primary-hover">
                 {formatSyncModeDisplay(progressRun)}
               </span>
               <SyncStatusBadge status={progressRun.status} />
             </div>
             <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs leading-normal wrap-anywhere text-muted-foreground">
-              <span className="font-mono tabular-nums">{progressRun.runId}</span>
               <span>ผู้สั่งซิงก์ {progressRun.startedByEmail}</span>
               <span>อัปเดตล่าสุด {formatBangkokTimestamp(progressRun.heartbeatAtUtc)}</span>
               {isExecuting ? <span>ใช้เวลา {formatSeconds(elapsedSeconds)}</span> : null}
               {lookupsRefreshed !== null && progressRun.runId === liveRun?.runId ? (
                 <span>อัปเดต Profile Lookup {lookupsRefreshed} ชุด</span>
               ) : null}
+              <span className="font-mono tabular-nums">รหัสรอบ {progressRun.runId}</span>
             </p>
+            {isExecuting ? (
+              <p className="rounded-lg border border-info-border bg-info-bg px-3 py-2 text-xs leading-relaxed text-info-fg">
+                กรุณาเปิดหน้าต่างนี้ไว้ระหว่างซิงก์
+                {etaSeconds !== null ? ` (เหลืออีกประมาณ ${formatSeconds(etaSeconds)})` : ""} —
+                สามารถกด &ldquo;พักชั่วคราว (Pause)&rdquo; ได้ทุกเมื่อโดยไม่สูญเสียข้อมูล
+              </p>
+            ) : null}
             <div className="space-y-1.5">
               <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                 <span className="font-medium text-foreground">
@@ -625,7 +833,7 @@ export function ManualSyncConsole({ session, apiClient, dashboardRun }: ManualSy
                 className="h-2.5 w-full overflow-hidden rounded-full bg-muted"
               >
                 <div
-                  className="h-full rounded-full bg-primary transition-all duration-200 motion-reduce:transition-none"
+                  className="h-full rounded-full bg-primary transition-[width] duration-200 motion-reduce:transition-none"
                   style={{ width: `${progressPercent}%` }}
                 />
               </div>
@@ -638,24 +846,74 @@ export function ManualSyncConsole({ session, apiClient, dashboardRun }: ManualSy
                   {progressRun.succeededCount.toLocaleString("en-US")}
                 </dd>
               </div>
-              <div className="rounded-lg border border-info-border bg-info-bg p-3">
-                <dt className="text-xs font-medium text-info-fg">รอคิว</dt>
-                <dd className="mt-0.5 font-mono text-xl font-bold text-info-fg tabular-nums">
+              <div
+                className={`rounded-lg border p-3 ${
+                  progressRun.remainingPending > 0
+                    ? "border-info-border bg-info-bg"
+                    : "border-border bg-muted/40"
+                }`}
+              >
+                <dt
+                  className={`text-xs font-medium ${
+                    progressRun.remainingPending > 0 ? "text-info-fg" : "text-muted-foreground"
+                  }`}
+                >
+                  รอคิว
+                </dt>
+                <dd
+                  className={`mt-0.5 font-mono text-xl font-bold tabular-nums ${
+                    progressRun.remainingPending > 0 ? "text-info-fg" : "text-muted-foreground"
+                  }`}
+                >
                   {progressRun.remainingPending.toLocaleString("en-US")}
                 </dd>
               </div>
-              <div className="rounded-lg border border-critical-border bg-critical-bg p-3">
-                <dt className="text-xs font-medium text-critical-fg">ล้มเหลว</dt>
-                <dd className="mt-0.5 font-mono text-xl font-bold text-critical-fg tabular-nums">
+              <div
+                className={`rounded-lg border p-3 ${
+                  progressRun.failedCount > 0
+                    ? "border-critical-border bg-critical-bg"
+                    : "border-border bg-muted/40"
+                }`}
+              >
+                <dt
+                  className={`text-xs font-medium ${
+                    progressRun.failedCount > 0 ? "text-critical-fg" : "text-muted-foreground"
+                  }`}
+                >
+                  ล้มเหลว
+                </dt>
+                <dd
+                  className={`mt-0.5 font-mono text-xl font-bold tabular-nums ${
+                    progressRun.failedCount > 0 ? "text-critical-fg" : "text-muted-foreground"
+                  }`}
+                >
                   {progressRun.failedCount.toLocaleString("en-US")}
                 </dd>
               </div>
-              <div className="rounded-lg border border-missing-border bg-missing-bg p-3">
-                <dt className="flex items-start gap-1 text-xs font-medium text-missing-fg">
+              <div
+                className={`rounded-lg border p-3 ${
+                  progressRun.missingInSourceCount > 0
+                    ? "border-missing-border bg-missing-bg"
+                    : "border-border bg-muted/40"
+                }`}
+              >
+                <dt
+                  className={`flex items-start gap-1 text-xs font-medium ${
+                    progressRun.missingInSourceCount > 0
+                      ? "text-missing-fg"
+                      : "text-muted-foreground"
+                  }`}
+                >
                   <UserMinus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span>ไม่พบในต้นทาง</span>
                 </dt>
-                <dd className="mt-0.5 font-mono text-xl font-bold text-missing-fg tabular-nums">
+                <dd
+                  className={`mt-0.5 font-mono text-xl font-bold tabular-nums ${
+                    progressRun.missingInSourceCount > 0
+                      ? "text-missing-fg"
+                      : "text-muted-foreground"
+                  }`}
+                >
                   {progressRun.missingInSourceCount.toLocaleString("en-US")}
                 </dd>
               </div>
@@ -673,17 +931,6 @@ export function ManualSyncConsole({ session, apiClient, dashboardRun }: ManualSy
                 >
                   <PauseCircle className="size-4 shrink-0" aria-hidden="true" />
                   {isPausing ? "กำลังพัก..." : "พักชั่วคราว (Pause)"}
-                </button>
-              ) : null}
-
-              {canResumeRemoteRun && remoteActiveRun ? (
-                <button
-                  type="button"
-                  onClick={() => handleResumeRun(remoteActiveRun)}
-                  className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                >
-                  <Play className="size-4 shrink-0" aria-hidden="true" />
-                  ทำต่อ (Resume)
                 </button>
               ) : null}
 
@@ -717,13 +964,24 @@ export function ManualSyncConsole({ session, apiClient, dashboardRun }: ManualSy
 
       {/* 3. Sync Mode Launcher (3-Column Card Grid) */}
       <section aria-labelledby="sync-launcher-heading" className="space-y-3">
-        <h2 id="sync-launcher-heading" className="text-base font-semibold text-foreground">
-          เริ่มรอบซิงก์ใหม่
-        </h2>
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="sync-launcher-heading" className="text-base font-semibold text-foreground">
+            เริ่มรอบซิงก์ใหม่
+          </h2>
+          {canResumeRemoteRun ? (
+            <p className="text-xs font-medium text-paused-fg">
+              มีรอบซิงก์ค้างอยู่ด้านบน — แนะนำให้กด &ldquo;ทำต่อ (Resume)&rdquo; ก่อนเริ่มรอบใหม่
+            </p>
+          ) : null}
+        </div>
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
           {/* Card 1: Incremental Sync */}
-          <article className="flex flex-col justify-between rounded-xl border-2 border-primary bg-card p-5 shadow-[var(--shadow-card)]">
+          <article
+            className={`flex flex-col justify-between rounded-xl bg-card p-5 shadow-[var(--shadow-card)] ${
+              canResumeRemoteRun ? "border border-border" : "border-2 border-primary"
+            }`}
+          >
             <div className="space-y-2">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-foreground">
@@ -735,9 +993,8 @@ export function ManualSyncConsole({ session, apiClient, dashboardRun }: ManualSy
                 </span>
               </div>
               <p className="text-xs leading-relaxed text-muted-foreground">
-                ดึงรายชื่อปกติทั้งหมด (2 หน้า) + อัปเดต Profile Lookup 11 ชุด และซิงก์รายละเอียดเฉพาะคนใหม่ คนที่{" "}
-                <code className="font-mono">updatedAt</code> เปลี่ยน และคนที่ยังไม่เคยดึงรายละเอียด
-                (รอบแรกดึงครบทุกคนอัตโนมัติ)
+                ดึงรายชื่อปกติทั้งหมดจาก ThaiPHC อัปเดต Profile Lookup 11 ชุด และซิงก์รายละเอียดเฉพาะรายใหม่
+                รายการที่มีการเปลี่ยนแปลง และรายการที่ยังไม่เคยดึงรายละเอียด (รอบแรกดึงครบทุกคนอัตโนมัติ)
               </p>
             </div>
 
@@ -785,7 +1042,7 @@ export function ManualSyncConsole({ session, apiClient, dashboardRun }: ManualSy
                   onChange={(e) =>
                     setSelectedSubdistrict(e.target.value as SongSubdistrictInfo["code"])
                   }
-                  className="mt-1 block min-h-11 w-full rounded-lg border border-input bg-card px-3 py-2 text-xs font-medium text-foreground disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  className="mt-1 block min-h-11 w-full rounded-lg border border-input bg-card px-3 py-2 text-base font-medium text-foreground disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:text-sm"
                 >
                   {SONG_SUBDISTRICTS.map((sub) => (
                     <option key={sub.code} value={sub.code}>
@@ -837,7 +1094,10 @@ export function ManualSyncConsole({ session, apiClient, dashboardRun }: ManualSy
                 ref={fullRefreshTriggerRef}
                 type="button"
                 disabled={syncActionsDisabled}
-                onClick={() => setIsFullRefreshDialogOpen(true)}
+                onClick={(event) => {
+                  setFullRefreshReturnFocusEl(event.currentTarget);
+                  setIsFullRefreshDialogOpen(true);
+                }}
                 className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-input bg-card px-4 py-2.5 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
                 <RefreshCw className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
@@ -868,19 +1128,14 @@ export function ManualSyncConsole({ session, apiClient, dashboardRun }: ManualSy
           </p>
         ) : null}
         {syncRunsQuery.isError ? (
-          <div className="mt-3 rounded-lg border border-critical-border bg-critical-bg p-3">
-            <p role="alert" className="text-sm wrap-anywhere text-critical-fg">
-              ไม่สามารถโหลดประวัติการซิงก์ได้ · {syncRunsQuery.error.message}
-            </p>
-            <button
-              type="button"
-              disabled={syncRunsQuery.isFetching}
-              onClick={() => void syncRunsQuery.refetch()}
-              className="mt-2 min-h-11 rounded-lg border border-input bg-card px-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60"
-            >
-              โหลดประวัติอีกครั้ง
-            </button>
-          </div>
+          <PortalErrorAlert
+            className="mt-3"
+            heading="ไม่สามารถโหลดประวัติการซิงก์ได้"
+            error={syncRunsQuery.error}
+            retryLabel="โหลดประวัติอีกครั้ง"
+            retryDisabled={syncRunsQuery.isFetching}
+            onRetry={() => void syncRunsQuery.refetch()}
+          />
         ) : null}
         {syncRunsQuery.isSuccess && runs.length === 0 ? (
           <p className="mt-3 text-sm text-muted-foreground">ยังไม่มีประวัติการซิงก์ข้อมูล</p>
@@ -979,6 +1234,7 @@ export function ManualSyncConsole({ session, apiClient, dashboardRun }: ManualSy
       <FullRefreshConfirmDialog
         open={isFullRefreshDialogOpen}
         confirmDisabled={syncActionsDisabled}
+        returnFocusTo={fullRefreshReturnFocusEl}
         onCancel={cancelFullRefresh}
         onConfirm={() => {
           setIsFullRefreshDialogOpen(false);

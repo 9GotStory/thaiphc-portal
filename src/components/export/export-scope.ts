@@ -37,7 +37,13 @@ export function describeExportFilterScope(
     }
   }
   if (filters.severity) {
-    labels.push(`ระดับปัญหา: ${filters.severity}`);
+    const severityLabel =
+      filters.severity === "CRITICAL"
+        ? "CRITICAL · ข้อบกพร่องสำคัญ"
+        : filters.severity === "WARNING"
+          ? "WARNING · ข้อสังเกต"
+          : "CLEAN · ข้อมูลสมบูรณ์";
+    labels.push(`ระดับปัญหา: ${severityLabel}`);
   }
   if (filters.ruleCode) {
     const def = getQualityRuleDefinition(filters.ruleCode);
@@ -45,7 +51,9 @@ export function describeExportFilterScope(
   }
   if (filters.presenceStatus) {
     labels.push(
-      filters.presenceStatus === "MISSING_IN_SOURCE" ? "สถานะ: MISSING_IN_SOURCE" : "สถานะ: ACTIVE",
+      filters.presenceStatus === "MISSING_IN_SOURCE"
+        ? "สถานะ: ไม่พบในต้นทาง (Missing in Source)"
+        : "สถานะ: ปกติ (พบในต้นทาง)",
     );
   }
   if (filters.allowanceStatus) {

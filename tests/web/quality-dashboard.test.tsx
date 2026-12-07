@@ -15,7 +15,7 @@ import {
   createMockPortalApi,
   EMPTY_MOCK_DASHBOARD_SUMMARY,
 } from "../../src/api/mock-portal-api.ts";
-import type { PortalApiClient } from "../../src/api/portal-api-client.ts";
+import { PortalApiError, type PortalApiClient } from "../../src/api/portal-api-client.ts";
 
 function renderApp(apiClient: PortalApiClient) {
   const queryClient = new QueryClient({
@@ -215,7 +215,7 @@ describe("Seam 2 — Quality Dashboard UI via PortalApiClient (MockPortalApi)", 
     expect(
       await screen.findByRole("heading", { name: /ภาพรวมคุณภาพข้อมูล อสม\. — อ\.สอง \(5406\)/ }),
     ).toBeInTheDocument();
-    const startSyncCta = screen.getByRole("button", {
+    const startSyncCta = await screen.findByRole("button", {
       name: "ไปหน้า Manual Sync เพื่อเริ่มซิงก์",
     });
     expect(startSyncCta).toBeInTheDocument();
@@ -492,5 +492,96 @@ describe("Seam 2 — Quality Dashboard UI via PortalApiClient (MockPortalApi)", 
       "page",
     );
     expect(await screen.findByLabelText("หน่วยบริการ")).toHaveValue(UNASSIGNED_HEALTH_SERVICE_CODE);
+  });
+
+  it("shows a neutral empty-scope notice instead of a green passed banner when activeTotal is 0 under active filters", async () => {
+    const user = userEvent.setup();
+    const emptyScopedSummary: DashboardSummaryResponse = {
+      ...buildPopulatedDashboardSummary({
+        subdistrictCode: "540601",
+        healthServiceCode: "GA0006420",
+      }),
+      kpis: {
+        activeTotal: 0,
+        cleanCount: 0,
+        cleanPercent: 0,
+        criticalCount: 0,
+        criticalPercent: 0,
+        warningOnlyCount: 0,
+        warningOnlyPercent: 0,
+        missingInSourceCount: 0,
+      },
+      topMissingFields: [],
+    };
+    const api = createMockPortalApi({
+      dashboardSummary: (filters) =>
+        filters?.subdistrictCode === "540601" && filters?.healthServiceCode === "GA0006420"
+          ? emptyScopedSummary
+          : buildPopulatedDashboardSummary(filters),
+    });
+    renderApp(api);
+
+    await user.selectOptions(await screen.findByLabelText("กรองตามตำบล"), "540601");
+    await user.selectOptions(screen.getByLabelText("กรองตามหน่วยบริการ"), "GA0006420");
+    expect(window.location.search).toBe("");
+
+    const topFieldsSection = await screen.findByRole("region", {
+      name: /ฟิลด์ข้อมูลไม่สมบูรณ์สูงสุด/,
+    });
+    expect(
+      await within(topFieldsSection).findByText("ไม่พบ อสม. ปกติภายใต้ตัวกรองปัจจุบัน"),
+    ).toBeVisible();
+    expect(within(topFieldsSection).queryByText(/ผ่านเกณฑ์คุณภาพข้อมูล/)).not.toBeInTheDocument();
+
+    await user.click(within(topFieldsSection).getByRole("button", { name: "ล้างตัวกรอง" }));
+    expect(await screen.findByText("1,571")).toBeInTheDocument();
+  });
+
+  it("celebrates zero CRITICAL defects with a calm green hero card and drills into WARNING when activeTotal > 0", async () => {
+    const user = userEvent.setup();
+    const cleanCriticalSummary: DashboardSummaryResponse = {
+      ...buildPopulatedDashboardSummary(),
+      kpis: {
+        activeTotal: 1571,
+        cleanCount: 1560,
+        cleanPercent: 99.3,
+        criticalCount: 0,
+        criticalPercent: 0,
+        warningOnlyCount: 11,
+        warningOnlyPercent: 0.7,
+        missingInSourceCount: 0,
+      },
+      topMissingFields: [],
+    };
+    const api = createMockPortalApi({
+      dashboardSummary: cleanCriticalSummary,
+    });
+    const getVolunteers = vi.spyOn(api, "getVolunteers");
+
+    renderApp(api);
+
+    expect(await screen.findByText(/ไม่พบข้อบกพร่องสำคัญ/)).toBeInTheDocument();
+    expect(screen.getByText("CRITICAL (0 คน)")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /ตรวจรายการ Warning \(11\)/ }));
+    await waitFor(() =>
+      expect(getVolunteers).toHaveBeenCalledWith(expect.objectContaining({ severity: "WARNING" })),
+    );
+  });
+
+  it("offers an inline Cloudflare Access re-authentication button when a mid-session dashboard request rejects with 401 (including non-JSON HTTP_401)", async () => {
+    const api = createMockPortalApi();
+    vi.spyOn(api, "getDashboardSummary").mockRejectedValueOnce(
+      new PortalApiError(401, "HTTP_401", "Request failed with status 401"),
+    );
+
+    renderApp(api);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/เซสชัน Cloudflare Access หมดอายุ/);
+    expect(alert).not.toHaveTextContent(/ระบบต้นทาง ThaiPHC/);
+    expect(
+      screen.getByRole("button", { name: /เข้าสู่ระบบผ่าน Cloudflare Access อีกครั้ง/ }),
+    ).toBeInTheDocument();
   });
 });

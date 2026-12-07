@@ -1,7 +1,10 @@
-import { useEffect, type RefObject } from "react";
+import { useEffect, useLayoutEffect, type RefObject } from "react";
 
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+let activeScrollLocks = 0;
+let savedRootOverflow = "";
 
 export interface UseDialogFocusTrapOptions {
   containerRef: RefObject<HTMLElement | null>;
@@ -10,12 +13,13 @@ export interface UseDialogFocusTrapOptions {
   onEscape: () => void;
   escapeDisabled?: boolean;
   enabled?: boolean;
+  lockScroll?: boolean;
 }
 
 /**
- * Shared WCAG 2.2 AA dialog focus management: moves initial focus inside the dialog,
- * traps Tab / Shift+Tab cycling, closes on Escape (unless guarded), and restores focus
- * to the triggering control when unmounted.
+ * Shared WCAG 2.2 AA dialog focus management: locks root scroll (ref-counted for nested dialogs),
+ * moves initial focus inside the dialog, traps Tab / Shift+Tab cycling, closes on Escape
+ * (unless guarded), and restores focus to the triggering control when unmounted.
  */
 export function useDialogFocusTrap({
   containerRef,
@@ -24,7 +28,26 @@ export function useDialogFocusTrap({
   onEscape,
   escapeDisabled = false,
   enabled = true,
+  lockScroll = true,
 }: UseDialogFocusTrapOptions): void {
+  useLayoutEffect(() => {
+    if (!lockScroll) {
+      return;
+    }
+    const root = document.documentElement;
+    if (activeScrollLocks === 0) {
+      savedRootOverflow = root.style.overflow;
+      root.style.overflow = "hidden";
+    }
+    activeScrollLocks += 1;
+    return () => {
+      activeScrollLocks = Math.max(0, activeScrollLocks - 1);
+      if (activeScrollLocks === 0) {
+        root.style.overflow = savedRootOverflow;
+      }
+    };
+  }, [lockScroll]);
+
   useEffect(() => {
     initialFocusRef.current?.focus();
 

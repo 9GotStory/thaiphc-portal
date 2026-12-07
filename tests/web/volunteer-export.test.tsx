@@ -932,17 +932,28 @@ describe("Seam 2 — Dual-Mode Export Modal UI (Volunteer Audit Workspace & Qual
     expect(safeWb.worksheets.map((ws) => ws.name)).toEqual([SAFE_HANDOFF_SHEET_NAME]);
     expect(collectAllWorkbookText(safeWb)).not.toContain(RAW_CITIZEN_ID);
 
-    // Switch to Full Audit Export -> reveals crimson Audit Log sensitivity notice + layout choices
+    // Switch to Full Audit Export -> reveals crimson Audit Log sensitivity notice + layout choices + required PDPA checkbox
     await user.click(fullRadio);
     expect(fullRadio).toBeChecked();
     expect(dialog).toHaveTextContent("Audit Log");
     expect(dialog).toHaveTextContent("EXPORT_FULL");
     expect(within(dialog).getByRole("radio", { name: /ครบทั้ง 6 ส่วน/ })).toBeChecked();
+    const fullConfirmButton = within(dialog).getByRole("button", {
+      name: /ยืนยันดาวน์โหลด Full Audit/,
+    });
+    expect(fullConfirmButton).toBeDisabled();
     expect(exportCalls).toHaveLength(1);
     expect(capturedBlobs).toHaveLength(1);
 
+    // Check internal-use PDPA acknowledgement -> enables Full Audit Export
+    const pdpaCheckbox = within(dialog).getByRole("checkbox", {
+      name: /ยืนยันว่าไฟล์ฉบับเต็มนี้ใช้ตรวจสอบภายใน สสอ\./,
+    });
+    await user.click(pdpaCheckbox);
+    expect(fullConfirmButton).toBeEnabled();
+
     // Trigger Full Audit Export (multi_sheet) -> generates real 8-sheet .xlsx Blob
-    await user.click(within(dialog).getByRole("button", { name: /ยืนยันดาวน์โหลด Full Audit/ }));
+    await user.click(fullConfirmButton);
     await waitFor(() => {
       expect(exportCalls).toHaveLength(2);
     });
@@ -1138,11 +1149,19 @@ describe("Seam 2 — Dual-Mode Export Modal UI (Volunteer Audit Workspace & Qual
     expect(fullMode).toHaveFocus();
     await user.click(within(dialog).getByRole("radio", { name: /ตารางตรวจสอบฉบับเต็ม/ }));
     const confirm = within(dialog).getByRole("button", { name: /ยืนยันดาวน์โหลด Full Audit/ });
+    expect(confirm).toBeDisabled();
     expect(confirm).toHaveAccessibleDescription(
       /ผู้รับ District Operator \(สสอ\.\).*ข้อมูลส่วนบุคคลอ่อนไหว.*EXPORT_FULL.*1 คน.*540601 บ้านหนุน.*GA0006419 รพ\.สต\.บ้านหนุน/,
     );
     expect(exportRequest).not.toHaveBeenCalled();
     expect(capturedBlobs).toHaveLength(0);
+
+    await user.click(
+      within(dialog).getByRole("checkbox", {
+        name: /ยืนยันว่าไฟล์ฉบับเต็มนี้ใช้ตรวจสอบภายใน สสอ\./,
+      }),
+    );
+    expect(confirm).toBeEnabled();
 
     await user.click(confirm);
     expect(exportRequest).toHaveBeenCalledExactlyOnceWith("full", filters);
