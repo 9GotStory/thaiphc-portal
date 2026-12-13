@@ -15,7 +15,12 @@ Canonical Layer 2 project rules for the Song District (`Geographic Scope (54 / 5
 - `shared/` — Runtime-agnostic API contracts and domain types (`contracts.ts`).
 - `migrations/` — Forward-only Cloudflare D1 SQL migrations (`0001_*.sql`–`0004_*.sql`).
 - `tests/` — Seam 1 Worker + Miniflare D1 suites (`tests/worker/`) and Seam 2 React UI + `PortalApiClient` + `.xlsx` suites (`tests/web/`).
-- `docs/` — ADRs ([docs/adr/](./docs/adr/)), repository agent metadata ([docs/agents/](./docs/agents/)), SDLC & environment promotion ([docs/sdlc-workflow.md](./docs/sdlc-workflow.md)), and operational runbooks ([docs/deployment-runbook.md](./docs/deployment-runbook.md), [docs/gate0-staging-runbook.md](./docs/gate0-staging-runbook.md)).
+- `docs/` — ADRs ([docs/adr/](./docs/adr/)), repository agent metadata ([docs/agents/](./docs/agents/)), read-on-demand execution workflow ([docs/agent-workflow.md](./docs/agent-workflow.md)), SDLC & environment promotion ([docs/sdlc-workflow.md](./docs/sdlc-workflow.md)), and operational runbooks ([docs/deployment-runbook.md](./docs/deployment-runbook.md), [docs/gate0-staging-runbook.md](./docs/gate0-staging-runbook.md)).
+
+## Quick Routing
+
+- **Task-proportional execution & Frontend Design Overlay (Layer 3):** Read [docs/agent-workflow.md](./docs/agent-workflow.md) on demand for the 6-task Proportional Discovery Matrix, Non-Negotiable ThaiPHC Delivery Invariants, impact-driven UI Tier `None / 1 / 2 / 3` selection (skip UI tools on non-UI work; require explicit PO Design Approval before new UI surfaces, major redesigns, or deviations from `DESIGN.md`), Advisory-only Global Design Hooks, Cross-Agent Skill Compatibility, PDPA Artifact Policy, Graceful Degradation, and optional host-level Global Skills bootstrap.
+- **Dev → Staging → Production promotion & rollback:** Read [docs/sdlc-workflow.md](./docs/sdlc-workflow.md) (and [docs/deployment-runbook.md](./docs/deployment-runbook.md)) for environment isolation, D1 migrations, Staging UAT sign-off, the Production Go-Live Hard Gate, SemVer release tagging, hotfix flow, and emergency rollback.
 
 ## Hard Guardrails
 
