@@ -1,6 +1,6 @@
 # Page Override: Manual Sync Console (`manual-sync`)
 
-> Active Design System: [DESIGN.md](../../../DESIGN.md) (`.impeccable/design.json`). Legacy baseline reference: [MASTER.md](../MASTER.md).
+> Active Design System: [DESIGN.md](../../DESIGN.md) | Domain Vocabulary: [GLOSSARY.md](../../GLOSSARY.md)
 
 ## Purpose
 

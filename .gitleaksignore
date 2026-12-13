@@ -1,0 +1,16 @@
+# Deterministic synthetic TEST_SYNC_ENC_KEY fixtures in Seam 1 Worker tests
+# (5 tests/worker/*.test.ts files; covers raw + base64-decoded detections for both gitleaks git and gitleaks dir)
+
+# gitleaks git fingerprints (historical commits introducing the synthetic test keys)
+a88c20cb144bf85a363b696df000991d61b24d63:tests/worker/manual-sync.test.ts:generic-api-key:34
+d2e7aab707c469f59d8f7f4e014730328557fbea:tests/worker/quality-and-dashboard.test.ts:generic-api-key:17
+9dde943dc859ae42c292fc822be3ddf43d9bbdda:tests/worker/volunteer-audit-list.test.ts:generic-api-key:13
+725a586664caaf0502c211632e2a413fc09d2c54:tests/worker/volunteer-detail-and-notes.test.ts:generic-api-key:14
+7c702d5a92c9cf9eabd3245615a1a7e8c1730358:tests/worker/volunteer-export.test.ts:generic-api-key:13
+
+# gitleaks dir fingerprints (working-tree scans of the same 5 synthetic test fixtures)
+tests/worker/manual-sync.test.ts:generic-api-key:34
+tests/worker/quality-and-dashboard.test.ts:generic-api-key:17
+tests/worker/volunteer-audit-list.test.ts:generic-api-key:13
+tests/worker/volunteer-detail-and-notes.test.ts:generic-api-key:14
+tests/worker/volunteer-export.test.ts:generic-api-key:13

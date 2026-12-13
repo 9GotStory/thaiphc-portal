@@ -156,7 +156,7 @@ ThaiPHC Portal is designed as a calm, clinical, scannable public-health ledger f
 
 The interface stays intentionally light-mode primary (`color-scheme: light`) for extended daytime office legibility across bright clinic and district workstations. Surfaces rely on crisp `1px` hairlines and cool slate tonal separation so that genuinely urgent signals—allowance-blocking `Critical` `Quality Defect`s, unassigned health-service records, `Missing in Source` preservation notices, and high-sensitivity `Full Audit Export` or `PII_REVEAL` boundaries—command attention immediately without competing with chrome.
 
-Decorative gradients, glassmorphism, emojis used as UI icons, one-sided accent stripes on rounded cards, and color-only status indicators are explicitly rejected. Companion domain architecture and page-level guidance live in [MASTER.md](./design-system/thaiphc-d1-portal/MASTER.md) and [GLOSSARY.md](./GLOSSARY.md).
+Decorative gradients, glassmorphism, emojis used as UI icons, one-sided accent stripes on rounded cards, and color-only status indicators are explicitly rejected. Companion workspace screen specs live under [docs/design/](./docs/design/) ([quality-dashboard.md](./docs/design/quality-dashboard.md), [volunteer-audit.md](./docs/design/volunteer-audit.md), [manual-sync.md](./docs/design/manual-sync.md)), alongside domain terminology in [GLOSSARY.md](./GLOSSARY.md).
 
 **Key Characteristics:**
 

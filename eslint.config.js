@@ -6,7 +6,14 @@ import tseslint from "typescript-eslint";
 
 export default tseslint.config(
   {
-    ignores: ["dist/**", ".wrangler/**", "node_modules/**", "coverage/**"],
+    ignores: [
+      "dist/**",
+      ".wrangler/**",
+      "node_modules/**",
+      "coverage/**",
+      ".impeccable/**",
+      ".scratch/**",
+    ],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

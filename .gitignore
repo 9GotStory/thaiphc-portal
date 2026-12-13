@@ -4,20 +4,15 @@ dist/
 .dev.vars
 .dev.vars.*
 !.dev.vars.example
+.env
+.env.*
+!.env.example
 coverage/
 *.tsbuildinfo
+playwright-report/
+test-results/
+.DS_Store
 
-# Impeccable: track shared project artifacts (PRODUCT.md, DESIGN.md,
-# .impeccable/config.json, .impeccable/design.json, .impeccable/surfaces/,
-# .impeccable/live/config.json, .impeccable/critique/ignore.md)
-# and ignore ephemeral runtime state, caches, and local overrides.
-.impeccable/*
-!.impeccable/config.json
-!.impeccable/design.json
-!.impeccable/surfaces/
-!.impeccable/live/
-.impeccable/live/*
-!.impeccable/live/config.json
-!.impeccable/critique/
-.impeccable/critique/*
-!.impeccable/critique/ignore.md
+# Agent runtime & offline-fallback scratch artifacts (ADR-0004)
+.impeccable/
+.scratch/

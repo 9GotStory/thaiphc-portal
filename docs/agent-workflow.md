@@ -51,7 +51,7 @@ Frontend design rigor is **decoupled from task type**. Select **None / Tier 1 / 
 | --- | --- | --- |
 | **None** | Backend, Worker, D1 `migrations/`, `shared/`, docs, governance, or non-UI tasks | **Skip all frontend design skills completely.** |
 | **Tier 1** | Low-impact or localized UI tweak (copy, spacing, state fix, single control) | Read [DESIGN.md](../DESIGN.md) → `impeccable` (scoped polish/fix) → targeted real-browser verification with `playwright-cli` (synthetic `54 / 5406` data). |
-| **Tier 2** | Moderate-impact UI (new UI surface, component flow, or multi-state workspace change) | Read [DESIGN.md](../DESIGN.md), [PRODUCT.md](../PRODUCT.md), and workspace screen specs → **Mandatory PO Design Approval Gate** (before implementing any new UI surface or deviation from `DESIGN.md`/screen specs) → implement & craft (`impeccable`) → static audit (`web-design-guidelines`) → responsive desktop/tablet/mobile browser check (`1440px`, `768px`, `375px`) with `playwright-cli` (synthetic `54 / 5406` data). |
+| **Tier 2** | Moderate-impact UI (new UI surface, component flow, or multi-state workspace change) | Read [DESIGN.md](../DESIGN.md), [PRODUCT.md](../PRODUCT.md), and workspace screen specs under [docs/design/](./design/) → **Mandatory PO Design Approval Gate** (before implementing any new UI surface or deviation from `DESIGN.md`/screen specs) → implement & craft (`impeccable`) → static audit (`web-design-guidelines`) → responsive desktop/tablet/mobile browser check (`1440px`, `768px`, `375px`) with `playwright-cli` (synthetic `54 / 5406` data). |
 | **Tier 3** | High-impact UI (major multi-surface redesign or new visual direction) | `frontend-design` (creative direction) → `impeccable` (visual system & Open `DESIGN.md` Spec proposal) → **Mandatory PO Design Approval Gate** → implement → static audit (`web-design-guidelines`) → full-flow responsive desktop/tablet/mobile browser check (`1440px`, `768px`, `375px`) with `playwright-cli` (synthetic `54 / 5406` data). |
 
 ### Frontend Verification Checklist (Tier 1–3)
@@ -94,7 +94,7 @@ Shared workflows rely strictly on **Core skills active across Claude Code, Codex
 ### Product, Design & Screen Spec Authority
 
 - **Committed SSOT:** Honor committed [DESIGN.md](../DESIGN.md) ("The Clinical Ledger") and [PRODUCT.md](../PRODUCT.md) alongside [GLOSSARY.md](../GLOSSARY.md) and [docs/adr/](./adr/). Never silently overwrite existing design tokens, weaken accessibility/PDPA rules, or fabricate unconfirmed product/brand context (for example, no official MOPH or สสอ.สอง graphic emblem asset is committed — never invent one).
-- **Workspace Screen Specs:** Consult the active workspace screen specs (`quality-dashboard`, `volunteer-audit`, `manual-sync`) before modifying a workspace and obtain PO approval before deviating from them.
+- **Workspace Screen Specs:** Consult the active workspace screen specs under [docs/design/](./design/) ([quality-dashboard.md](./design/quality-dashboard.md), [volunteer-audit.md](./design/volunteer-audit.md), [manual-sync.md](./design/manual-sync.md)) before modifying a workspace and obtain PO approval before deviating from them.
 - **`.impeccable/` Runtime Artifacts:** The entire `.impeccable/` directory must remain ignored across Git (`.gitignore`), Prettier (`.prettierignore`), and ESLint (`eslint.config.js`). Do not commit `.impeccable/` runtime artifacts or enable shared Impeccable Live Mode config in Git unless explicitly approved via an ADR (`ADR-0004`).
 
 ### PDPA Artifact Policy (Non-Negotiable)

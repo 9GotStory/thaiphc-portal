@@ -1,6 +1,6 @@
 # Page Override: Volunteer Audit Workspace (`volunteer-audit`)
 
-> Active Design System: [DESIGN.md](../../../DESIGN.md) (`.impeccable/design.json`). Legacy baseline reference: [MASTER.md](../MASTER.md).
+> Active Design System: [DESIGN.md](../../DESIGN.md) | Domain Vocabulary: [GLOSSARY.md](../../GLOSSARY.md)
 
 ## Purpose
 Enable `District Operator` officers to filter, inspect, annotate, and export any slice of the ~1,571 `Volunteer Profile` records while keeping sensitive identifiers masked by default and surfacing exact missing/malformed fields inline across all 6 sections.

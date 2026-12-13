@@ -4,7 +4,7 @@ Canonical Layer 2 project rules for the Song District (`Geographic Scope (54 / 5
 
 ## Domain Documentation
 
-- Read [GLOSSARY.md](./GLOSSARY.md), relevant ADRs under [docs/adr/](./docs/adr/) (`0001`–`0004`), [DESIGN.md](./DESIGN.md), and [PRODUCT.md](./PRODUCT.md) before planning or editing code.
+- Read [GLOSSARY.md](./GLOSSARY.md), relevant ADRs under [docs/adr/](./docs/adr/) (`0001`–`0004`), [DESIGN.md](./DESIGN.md), workspace screen specs under [docs/design/](./docs/design/), and [PRODUCT.md](./PRODUCT.md) before planning or editing code.
 - Use exact `GLOSSARY.md` vocabulary (`ThaiPHC`, `Geographic Scope (54 / 5406)`, `Volunteer Profile`, `Profile Lookup`, `District Operator`, `Manual Sync`, `Sync Mode`, `Sync Queue`, `Missing in Source`, `Quality Rule`, `Quality Defect`, `Tracking Note`, `Safe Handoff Export`, `Full Audit Export`) and avoid `_Avoid_` synonyms.
 - Flag any conflict with existing ADRs (`0001`–`0004`) explicitly instead of silently overriding them.
 
@@ -15,7 +15,7 @@ Canonical Layer 2 project rules for the Song District (`Geographic Scope (54 / 5
 - `shared/` — Runtime-agnostic API contracts and domain types (`contracts.ts`).
 - `migrations/` — Forward-only Cloudflare D1 SQL migrations (`0001_*.sql`–`0004_*.sql`).
 - `tests/` — Seam 1 Worker + Miniflare D1 suites (`tests/worker/`) and Seam 2 React UI + `PortalApiClient` + `.xlsx` suites (`tests/web/`).
-- `docs/` — ADRs ([docs/adr/](./docs/adr/)), repository agent metadata ([docs/agents/](./docs/agents/)), read-on-demand execution workflow ([docs/agent-workflow.md](./docs/agent-workflow.md)), SDLC & environment promotion ([docs/sdlc-workflow.md](./docs/sdlc-workflow.md)), and operational runbooks ([docs/deployment-runbook.md](./docs/deployment-runbook.md), [docs/gate0-staging-runbook.md](./docs/gate0-staging-runbook.md)).
+- `docs/` — ADRs ([docs/adr/](./docs/adr/)), workspace screen specs ([docs/design/](./docs/design/)), repository agent metadata ([docs/agents/](./docs/agents/)), read-on-demand execution workflow ([docs/agent-workflow.md](./docs/agent-workflow.md)), SDLC & environment promotion ([docs/sdlc-workflow.md](./docs/sdlc-workflow.md)), and operational runbooks ([docs/deployment-runbook.md](./docs/deployment-runbook.md), [docs/gate0-staging-runbook.md](./docs/gate0-staging-runbook.md)).
 
 ## Quick Routing
 
