@@ -1,25 +1,74 @@
 # Agent Rules — ThaiPHC Portal (`thaiphc-portal`)
 
+Canonical Layer 2 project rules for the Song District (`Geographic Scope (54 / 5406)`) `Volunteer Profile` data quality audit portal (`9GotStory/thaiphc-portal`), built with React 19 + TypeScript + Tailwind CSS v4 + TanStack Query on Cloudflare Workers (Hono) + Cloudflare D1.
+
 ## Domain Documentation
 
-- Read [GLOSSARY.md](./GLOSSARY.md) and relevant ADRs under [docs/adr/](./docs/adr/) before planning or editing code.
-- Use exact glossary vocabulary (`Volunteer Profile`, `Profile Lookup`, `District Operator`, `Manual Sync`, `Quality Rule`, `Quality Defect`, `Tracking Note`, `Missing in Source`, `Safe Handoff Export`, `Full Audit Export`).
-- Flag any conflict with existing ADRs (`0001`–`0003`) explicitly instead of silently overriding them.
+- Read [GLOSSARY.md](./GLOSSARY.md), relevant ADRs under [docs/adr/](./docs/adr/) (`0001`–`0004`), [DESIGN.md](./DESIGN.md), and [PRODUCT.md](./PRODUCT.md) before planning or editing code.
+- Use exact `GLOSSARY.md` vocabulary (`ThaiPHC`, `Geographic Scope (54 / 5406)`, `Volunteer Profile`, `Profile Lookup`, `District Operator`, `Manual Sync`, `Sync Mode`, `Sync Queue`, `Missing in Source`, `Quality Rule`, `Quality Defect`, `Tracking Note`, `Safe Handoff Export`, `Full Audit Export`) and avoid `_Avoid_` synonyms.
+- Flag any conflict with existing ADRs (`0001`–`0004`) explicitly instead of silently overriding them.
 
-## SDLC & Matt Pocock Skills Workflow
+## Repository Map
 
-Follow [docs/sdlc-workflow.md](./docs/sdlc-workflow.md) for all changes across **dev → staging → production**:
+- `src/` — React 19 SPA (`api/`, `components/`, `lib/`, Tailwind CSS v4, TanStack Query, and client-side `.xlsx` export generation via `write-excel-file`).
+- `worker/` — Cloudflare Worker Hono API (`app.ts`, `env.ts`, `auth/`, `audit/`, `dashboard/`, `gate0/`, `http/`, `privacy/`, `quality/`, `sync/`, `upstream/`, `volunteers/`).
+- `shared/` — Runtime-agnostic API contracts and domain types (`contracts.ts`).
+- `migrations/` — Forward-only Cloudflare D1 SQL migrations (`0001_*.sql`–`0004_*.sql`).
+- `tests/` — Seam 1 Worker + Miniflare D1 suites (`tests/worker/`) and Seam 2 React UI + `PortalApiClient` + `.xlsx` suites (`tests/web/`).
+- `docs/` — ADRs ([docs/adr/](./docs/adr/)), repository agent metadata ([docs/agents/](./docs/agents/)), SDLC & environment promotion ([docs/sdlc-workflow.md](./docs/sdlc-workflow.md)), and operational runbooks ([docs/deployment-runbook.md](./docs/deployment-runbook.md), [docs/gate0-staging-runbook.md](./docs/gate0-staging-runbook.md)).
 
-1. **Plan & Spec:** `/grill-with-docs` (`grilling` + `domain-modeling`) → `/to-spec` → `/to-tickets` (vertical tracer-bullet slices in `.scratch/<feature>/`).
-2. **Build (`dev`):** Branch from `main` (`feat/<slug>` or `fix/<slug>`). Implement via `/implement` + `/tdd` at Seam 1 (Worker + Miniflare D1) and Seam 2 (React UI + `PortalApiClient`). Use `/diagnosing-bugs` for hard bugs. Never edit already-applied SQL migrations in `migrations/`.
-3. **Verify & Review:** Run `npm run check` (Node.js 26) and `/code-review` (Standards + Spec) against `main` before promoting.
-4. **Promote (`staging`):** Apply migrations (`npm run db:migrate:staging`) then deploy (`npm run deploy:staging`) to `https://thaiphc-staging.9tk.workers.dev` for UAT.
-5. **Release (`production`):** **STOP until explicit operator Go-Live approval.** Deploy to `https://thaiphc.9tk.workers.dev` **only from clean `main`** (`npm run db:migrate:prod` if needed → `npm run deploy:prod` → SemVer tag `vX.Y.Z` → push `main` and tags).
+## Hard Guardrails
 
-## Non-Negotiable Safety Guardrails
+- **Single instruction source & Claude adapter contract:** `AGENTS.md` is the canonical single source of truth for Project Rules across **Claude Code**, **Codex CLI**, and **Antigravity**; [CLAUDE.md](./CLAUDE.md) must remain strictly a single-line `@AGENTS.md` import. Whenever `setup-matt-pocock-skills` or rule updates run, they **must edit only `AGENTS.md` and `docs/agents/` — never `CLAUDE.md`**.
+- **Global-First / Zero-Bundled Skills invariant:** Rely on host-level Global Skills rather than bundling `.agents/skills/`, `.claude/skills/`, `skills-lock.json`, project hooks, or vendor directories inside the repository.
+- **Non-Negotiable ThaiPHC Safety Guardrails:**
+  - Never deploy to Production, mutate Production D1, or modify Production secrets without explicit user approval.
+  - Never print, log, or commit raw ThaiPHC credentials, `CF_ACCESS_AUD`, `SYNC_SESSION_ENC_KEY`, JWTs, or unmasked PII.
+  - Keep `APP_ENV="production"` and `GATE0_PROBE_ENABLED="false"` on the top-level Production environment in [wrangler.jsonc](./wrangler.jsonc).
+  - Preserve strictly read-only upstream `ThaiPHC` egress ([ADR-0002](./docs/adr/0002-chunked-manual-sync-and-worker-secrets-auth.md)) and fixed `Geographic Scope (54 / 5406)`.
+  - Preserve Cloudflare Access Email OTP authentication, default UI masking, audited `PII_REVEAL` / `EXPORT_SAFE` / `EXPORT_FULL` logging, and dual-mode PDPA export ([ADR-0003](./docs/adr/0003-cloudflare-access-otp-and-dual-mode-pdpa-export.md)).
+  - Never modify sibling project `../thaiphc-data-connector/` when working on `thaiphc-portal/` ([ADR-0001](./docs/adr/0001-separate-cloudflare-d1-portal-from-gas-connector.md)).
 
-- Never deploy to Production, mutate Production D1, or modify Production secrets without explicit user approval.
-- Never print, log, or commit raw ThaiPHC credentials, `CF_ACCESS_AUD`, `SYNC_SESSION_ENC_KEY`, JWTs, or unmasked PII.
-- Keep `APP_ENV="production"` and `GATE0_PROBE_ENABLED="false"` on the top-level Production environment in [wrangler.jsonc](./wrangler.jsonc).
-- Never modify sibling project `../thaiphc-data-connector/` when working on `thaiphc-portal/`.
-- Operational runbook: [docs/deployment-runbook.md](./docs/deployment-runbook.md).
+## Offline Verification Gate (Required)
+
+Run the offline verification gate on **Node.js 26 (`>=26 <27`)** before reporting any task complete:
+
+```bash
+npm run check
+```
+
+`npm run check` runs:
+
+1. `npm run typecheck` (`tsc -b --noEmit` across `tsconfig.app.json`, `tsconfig.worker.json`, `tsconfig.node.json`)
+2. `npm run lint` (`eslint .`)
+3. `npm run format:check` (`prettier --check .`)
+4. `npm run test` (Vitest **Seam 1** `tests/worker/` — Hono Worker + Miniflare D1, and **Seam 2** `tests/web/` — React UI + `PortalApiClient` + real `.xlsx` generation)
+5. `npm run build` (`vite build`)
+
+All checks must pass **100% offline** with zero Cloudflare credentials, `.dev.vars`, AI agents, or Global Skills.
+
+## Multi-Agent & Worktree Safety
+
+- **Local D1 state** lives in `.wrangler/state` inside each git worktree so parallel agents do not collide on database state.
+- **Dev server ports:** assign a unique `PORT` when running concurrent Vite or Wrangler dev servers across worktrees.
+- **Browser UI checks:** use external `playwright-cli` only (with synthetic `54 / 5406` data); never add `@playwright/test` to `package.json`.
+- **One Issue per Session:** implement one ticket per dedicated session on a fresh branch from `main`, verified with Two-Axis `/code-review` (Standards + Spec) against `main`.
+
+## Database & Deployment Rules
+
+- **Forward-only additive SQL migrations:** add new sequential SQL files in `migrations/` (`0005_*.sql`, etc.) and **never edit already-applied migrations**. Test locally with `npm run db:migrate:local`.
+- **Dev → Staging → Production promotion & rollback:** follow [docs/sdlc-workflow.md](./docs/sdlc-workflow.md) and [docs/deployment-runbook.md](./docs/deployment-runbook.md). Deploy to Production **only from clean `main`** after explicit operator Go-Live approval.
+
+## Agent skills
+
+### Issue tracker
+
+Single-repo GitHub Issues on `9GotStory/thaiphc-portal` via `gh` CLI with mandatory Target Repository verification, explicit `--repo 9GotStory/thaiphc-portal`, native `--parent` / `--blocked-by` edges, and `.scratch/` strictly as Offline Fallback only. See [docs/agents/issue-tracker.md](./docs/agents/issue-tracker.md).
+
+### Triage labels
+
+Five canonical Matt Pocock triage roles (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`) with remote label safety (no automatic remote creation during bootstrap). See [docs/agents/triage-labels.md](./docs/agents/triage-labels.md).
+
+### Domain docs
+
+Single-context layout ([GLOSSARY.md](./GLOSSARY.md), [docs/adr/](./docs/adr/), [DESIGN.md](./DESIGN.md), [PRODUCT.md](./PRODUCT.md)), exact `GLOSSARY.md` vocabulary usage, and explicit ADR conflict flagging. See [docs/agents/domain.md](./docs/agents/domain.md).
