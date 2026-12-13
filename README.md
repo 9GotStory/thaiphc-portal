@@ -153,7 +153,7 @@ thaiphc-portal/
 ├── tests/
 │   ├── worker/          # Seam 1: Hono Worker + real Miniflare D1 migrations + mocked upstream fetch
 │   └── web/             # Seam 2: React UI + PortalApiClient mock + real .xlsx verification
-├── docs/                # ADRs, SDLC workflow, Staging/Production deployment runbooks
+├── docs/                # ADRs, agent workflow & metadata, SDLC workflow, Staging/Production deployment runbooks
 ├── GLOSSARY.md          # Domain language & terminology
 └── wrangler.jsonc       # Cloudflare Workers & D1 config (production + staging)
 ```
@@ -241,10 +241,15 @@ thaiphc-portal/
 ## เอกสารที่เกี่ยวข้อง (Documentation)
 
 - [GLOSSARY.md](./GLOSSARY.md) — คำศัพท์โดเมนมาตรฐานของระบบ
-- [docs/sdlc-workflow.md](./docs/sdlc-workflow.md) — กระบวนการพัฒนา การทดสอบ และ Promotion (`dev` → `staging` → `production`)
+- [PRODUCT.md](./PRODUCT.md) — เป้าหมายผลิตภัณฑ์ กลุ่มผู้ใช้งาน ความสามารถ และข้อจำกัดด้าน PDPA
+- [DESIGN.md](./DESIGN.md) — ระบบออกแบบหน้าจอ (Open `DESIGN.md` Spec — "The Clinical Ledger")
+- [AGENTS.md](./AGENTS.md) — กฎกลางสำหรับ AI Coding Agents (Layer 2 SSOT — Claude Code, Codex CLI, Antigravity)
+- [docs/agent-workflow.md](./docs/agent-workflow.md) — คู่มือเวิร์กโฟลว์การทำงานตามขนาดงานและ Frontend Design Overlay (Layer 3 Read-on-Demand)
+- [docs/sdlc-workflow.md](./docs/sdlc-workflow.md) — กระบวนการ Promotion (`dev` → `staging` → `production`), UAT, Release และ Rollback
 - [docs/deployment-runbook.md](./docs/deployment-runbook.md) — คู่มือการตั้งค่า D1, Cloudflare Access Email OTP, Secrets, UAT Checklist และการ Rollback
 - [docs/gate0-staging-runbook.md](./docs/gate0-staging-runbook.md) — คู่มือการทดสอบ Gate 0 Egress Probe บน Staging
 - Architecture Decision Records (ADRs):
   - [ADR-0001: Separate Cloudflare Workers + D1 Portal from GAS Sheet Connector](./docs/adr/0001-separate-cloudflare-d1-portal-from-gas-connector.md)
   - [ADR-0002: Two-Phase Chunked Manual Sync with Worker Secrets Authentication](./docs/adr/0002-chunked-manual-sync-and-worker-secrets-auth.md)
   - [ADR-0003: Cloudflare Access Email OTP and Dual-Mode PDPA Export](./docs/adr/0003-cloudflare-access-otp-and-dual-mode-pdpa-export.md)
+  - [ADR-0004: Adopt Global-First Multi-Agent and Frontend Design Baseline](./docs/adr/0004-global-first-multi-agent-and-frontend-design-baseline.md)

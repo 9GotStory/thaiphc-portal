@@ -54,6 +54,6 @@ npm run deploy:staging
    curl -i https://thaiphc-staging.9tk.workers.dev/api/me
    ```
 4. Navigate to the **ซิงก์ข้อมูล ThaiPHC** tab and click **รัน Gate 0 Egress Probe**.
-5. Record the result in `.scratch/thaiphc-d1-portal/issues/01-gate0-foundation-auth-egress-probe.md`:
+5. Record the redacted Gate 0 verification evidence (zero PII, tokens, or credentials) in the active GitHub Issue on `9GotStory/thaiphc-portal` (see [docs/agents/issue-tracker.md](./agents/issue-tracker.md)):
    - **GO (`GO_CANDIDATE`):** `login` HTTP 200 (with `expiresInSeconds`), `assignments` HTTP 200 (`inScopeCount > 0`, `outOfScopeCount === 0`), `singleProfile` HTTP 200 (`withinGeographicScope5406 === true`, `hasCoreIdentity === true`), `subrequestCount === 3`, total latency comfortable for 20-item chunking -> **Ticket `02` is unblocked.**
    - **NO-GO (`NO_GO`):** If Cloudflare Workers egress IPs receive `HTTP_403` / WAF challenge, `REDIRECT_REJECTED`, or `NETWORK_ERROR`, **halt before Ticket `02`** and document the status code and latency findings to revisit architecture.

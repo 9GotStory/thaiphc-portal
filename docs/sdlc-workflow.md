@@ -1,18 +1,22 @@
 # SDLC & Environment Promotion Workflow — ThaiPHC Portal
 
-This document defines the mandatory Software Development Life Cycle (SDLC) for **`thaiphc-portal`** (`9GotStory/thaiphc-portal`), combining the **Matt Pocock Skills Workflow** with strict **Dev → Staging → Production** environment promotion on Cloudflare Workers + Cloudflare D1.
+This document defines the mandatory operational **Dev → Staging → Production** environment promotion, UAT sign-off, release tagging, and rollback workflow for **`thaiphc-portal`** (`9GotStory/thaiphc-portal`) on Cloudflare Workers + Cloudflare D1.
+
+- **Agent Execution & Frontend Design Workflow (Layer 3):** See [docs/agent-workflow.md](./agent-workflow.md) for task-proportional discovery, TDD at Seam 1/2, the 3-Tier UI Overlay + Mandatory PO Design Approval Gate, PDPA Artifact Policy, and Two-Axis `/code-review`.
+- **Issue Tracking (`9GotStory/thaiphc-portal`):** Active specs and vertical-slice tickets live in GitHub Issues (`--repo 9GotStory/thaiphc-portal`); see [docs/agents/issue-tracker.md](./agents/issue-tracker.md) (`.scratch/` is strictly Offline Fallback only).
 
 ---
 
 ## 1. Environment Matrix
 
 | Stage | Branch / Ref | Runtime / URL | D1 Database | `APP_ENV` | `GATE0_PROBE_ENABLED` | Auth Mode |
-|---|---|---|---|---|---|---|
-| **Dev (Local)** | `feat/<slug>`, `fix/<slug>` | `http://localhost:5173` / `wrangler dev` | Local Miniflare D1 (`npm run db:migrate:local`) | `local` | `true` (optional) | Local-dev bypass allowed **only** on loopback + `APP_ENV=local` without Access vars |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Dev (Local)** | `feat/<slug>`, `fix/<slug>`, `docs/<slug>`, `chore/<slug>` | `http://localhost:5173` / `wrangler dev` | Local Miniflare D1 (`npm run db:migrate:local`) | `local` | `true` (optional) | Local-dev bypass allowed **only** on loopback + `APP_ENV=local` without Access vars |
 | **Staging** | `feat/<slug>`, `fix/<slug>` (UAT candidate) | `https://thaiphc-staging.9tk.workers.dev` (`thaiphc-staging`) | `thaiphc-d1-portal-db-staging` | `staging` | `true` | Cloudflare Access Email OTP (Staging AUD) |
 | **Production** | `main` + SemVer tag (`vX.Y.Z`) | `https://thaiphc.9tk.workers.dev` (`thaiphc`) | `thaiphc-portal-db-prod` | `production` | `false` (hard-locked) | Cloudflare Access Email OTP (Production AUD, separate app) |
 
 ### Isolation Invariants (Non-Negotiable)
+
 - **Zero Cross-Environment Sharing:** Production and Staging never share a D1 database, Cloudflare Access Application/AUD, or `SYNC_SESSION_ENC_KEY`.
 - **Zero Upstream Writes (`ADR-0002`):** ThaiPHC egress is strictly read-only across all environments.
 - **Zero Auto-Deletion:** Disappeared volunteers transition to `MISSING_IN_SOURCE`; D1 rows and `tracking_notes` are never dropped on deploy or rollback.
@@ -20,45 +24,34 @@ This document defines the mandatory Software Development Life Cycle (SDLC) for *
 
 ---
 
-## 2. End-to-End Workflow (Matt Pocock Skills + SDLC Gates)
+## 2. Environment Promotion Pipeline (`dev` → `staging` → `production`)
 
-Every feature, enhancement, or bugfix follows this exact sequence:
+Follow [docs/agent-workflow.md](./agent-workflow.md) and [docs/agents/issue-tracker.md](./agents/issue-tracker.md) for task-proportional discovery, GitHub Issue slicing, TDD, UI Tier / PO Design Approval, and Two-Axis `/code-review`. Every candidate change must satisfy the promotion readiness gates below before advancing to Staging and Production:
 
-### Phase 1 — Discovery, Domain Modeling & Spec (Pre-Code)
-1. **Align on requirements & domain language (`/grill-with-docs`):**
-   - Run `/grill-with-docs` (invokes `grilling` + `domain-modeling`) to stress-test edge cases, security/PDPA implications, and design choices before writing code.
-   - Update [GLOSSARY.md](../GLOSSARY.md) whenever new domain terms are introduced, and record architectural decisions in `docs/adr/` (never silently contradict an existing ADR).
-2. **Synthesize the spec (`/to-spec`):**
-   - Produce `.scratch/<feature-slug>/spec.md` with Problem Statement, Solution, User Stories, Implementation Decisions, Testing Decisions, and Out of Scope.
-   - Agree on the **highest testing seams** before coding:
-     - **Seam 1 (Backend):** Hono Worker + real Miniflare D1 migrations + mocked upstream `fetch` (`tests/worker/`).
-     - **Seam 2 (Frontend):** React UI + `PortalApiClient` mock + real client-side `.xlsx` generation (`tests/web/`).
-3. **Slice into vertical tracer-bullet tickets (`/to-tickets`):**
-   - Break the spec into numbered vertical-slice tickets under `.scratch/<feature-slug>/issues/<NN>-<slug>.md` with explicit `Blocked by:` edges and `Status: ready-for-agent`.
-   - Prefer narrow end-to-end slices (schema + API + UI + tests) over horizontal layer slices. Use expand-contract only for wide mechanical refactors.
+### Stage 1 — Local Branch, Migrations & Promotion Readiness (`dev`)
 
-### Phase 2 — Local Development (`dev`)
-1. **Create a working branch from `main`:**
+1. **Create a fresh working branch from clean `main` (One Issue per Session):**
    ```bash
    git checkout main && git pull --ff-only
-   git checkout -b feat/<slug>   # or fix/<slug>
+   git checkout -b feat/<slug>   # or fix/<slug>, docs/<slug>, chore/<slug>
    ```
    Never develop new features or untested fixes directly on `main`.
-2. **Implement ticket-by-ticket (`/implement` + `/tdd`):**
-   - Pick an unblocked frontier ticket, state its title, and implement using **TDD (`tdd`)** (red → green → refactor) at the pre-agreed seams.
-   - For hard bugs or performance regressions, run **`/diagnosing-bugs`** first (reproduce → isolate → root cause → write failing regression test → fix).
-   - For module interface improvements, use **`/codebase-design`**.
-   - If schema changes are needed, add a **new sequential SQL file** in `migrations/` (`0005_*.sql`, etc.) — **never edit already-applied migration files**. Test locally with `npm run db:migrate:local`.
-3. **Verify locally & run two-axis code review (`/code-review`):**
-   - Run the full verification gate:
+2. **Apply forward-only D1 schema migrations locally (when schema changes are included):**
+   - Add a **new sequential SQL file** in `migrations/` (`0005_*.sql`, etc.) — **never edit already-applied migration files** (`0001`–`0004`).
+   - Test locally against Miniflare D1 with `npm run db:migrate:local`.
+3. **Pass the Offline Verification Gate & Two-Axis `/code-review`:**
+   - Run the full offline verification gate on **Node.js 26 (`>=26 <27`)**:
      ```bash
      npm run check
      ```
-     (`typecheck` + `eslint` + `prettier --check` + all Worker/Web Vitest suites + `vite build` on Node.js 26).
-   - Run **`/code-review`** against `main` (parallel **Standards** + **Spec** review sub-agents) and resolve blocking findings before promoting to Staging.
-   - Commit clean, atomic changes to the feature/fix branch.
+     (`typecheck` + `lint` + `format:check` + Seam 1 Worker/Miniflare D1 & Seam 2 React/`PortalApiClient`/`.xlsx` Vitest suites + `vite build`).
+   - Complete **Two-Axis `/code-review`** (Standards + Spec) against `main` per [docs/agent-workflow.md](./agent-workflow.md) and resolve all blocking findings before promoting to Staging or merging.
+   - Commit clean, atomic, issue-scoped changes to the working branch.
 
-### Phase 3 — Staging Promotion & UAT (`staging`)
+### Stage 2 — Staging Promotion & UAT (`staging`)
+
+*(Governance/documentation-only changes do not require Staging or Production deployment unless explicitly requested by the operator.)*
+
 1. **Apply any new SQL migrations to Staging D1 first:**
    ```bash
    npm run db:migrate:staging
@@ -74,7 +67,8 @@ Every feature, enhancement, or bugfix follows this exact sequence:
    - Spot-check Staging D1 `audit_logs` and confirm `sync_sessions` count returns to `0` after sync completion.
    - Fix any UAT issues on the branch, re-run `npm run check`, and re-deploy to Staging until UAT passes cleanly.
 
-### Phase 4 — Production Promotion (`production`)
+### Stage 3 — Production Promotion (`production`)
+
 > **Hard Gate:** Production deployment requires **explicit approval** from the responsible Song district operator. Passing tests or Staging UAT alone does **not** authorize deploying to Production.
 
 1. **Merge approved branch to `main` and push:**
@@ -112,7 +106,7 @@ Every feature, enhancement, or bugfix follows this exact sequence:
   ```
   Rolling back Worker code preserves all D1 tables, `osm_profiles`, `quality_defects`, `tracking_notes`, and `audit_logs`.
 - **Forward-Only D1 Migrations:** Never drop or destructively alter production columns during a hotfix rollback; keep schema migrations additive and backwards-compatible with the previous Worker version whenever possible.
-- **Hotfix Branch Flow:** Branch `fix/<incident-slug>` from `main` → reproduce with regression test (`/diagnosing-bugs` + `/tdd`) → verify on `staging` → merge to `main` → deploy `production` → tag `vX.Y.(Z+1)`.
+- **Hotfix Branch Flow:** Branch `fix/<incident-slug>` from `main` → reproduce with a failing regression test per [docs/agent-workflow.md](./agent-workflow.md) → pass `npm run check` → verify on `staging` → merge to `main` → obtain explicit Production approval → deploy `production` → tag `vX.Y.(Z+1)`.
 
 ---
 
