@@ -153,7 +153,7 @@ thaiphc-portal/
 ├── tests/
 │   ├── worker/          # Seam 1: Hono Worker + real Miniflare D1 migrations + mocked upstream fetch
 │   └── web/             # Seam 2: React UI + PortalApiClient mock + real .xlsx verification
-├── docs/                # ADRs, agent workflow & metadata, SDLC workflow, Staging/Production deployment runbooks
+├── docs/                # ADRs, workspace screen specs (design/), agent workflow & metadata, SDLC workflow, deployment runbooks
 ├── GLOSSARY.md          # Domain language & terminology
 └── wrangler.jsonc       # Cloudflare Workers & D1 config (production + staging)
 ```
@@ -242,7 +242,7 @@ thaiphc-portal/
 
 - [GLOSSARY.md](./GLOSSARY.md) — คำศัพท์โดเมนมาตรฐานของระบบ
 - [PRODUCT.md](./PRODUCT.md) — เป้าหมายผลิตภัณฑ์ กลุ่มผู้ใช้งาน ความสามารถ และข้อจำกัดด้าน PDPA
-- [DESIGN.md](./DESIGN.md) — ระบบออกแบบหน้าจอ (Open `DESIGN.md` Spec — "The Clinical Ledger")
+- [DESIGN.md](./DESIGN.md) — ระบบออกแบบหน้าจอ (Open `DESIGN.md` Spec — "The Clinical Ledger") พร้อมสเปกรายหน้าภายใต้ [docs/design/](./docs/design/) ([quality-dashboard.md](./docs/design/quality-dashboard.md), [volunteer-audit.md](./docs/design/volunteer-audit.md), [manual-sync.md](./docs/design/manual-sync.md))
 - [AGENTS.md](./AGENTS.md) — กฎกลางสำหรับ AI Coding Agents (Layer 2 SSOT — Claude Code, Codex CLI, Antigravity)
 - [docs/agent-workflow.md](./docs/agent-workflow.md) — คู่มือเวิร์กโฟลว์การทำงานตามขนาดงานและ Frontend Design Overlay (Layer 3 Read-on-Demand)
 - [docs/sdlc-workflow.md](./docs/sdlc-workflow.md) — กระบวนการ Promotion (`dev` → `staging` → `production`), UAT, Release และ Rollback

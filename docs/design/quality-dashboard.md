@@ -1,6 +1,6 @@
 # Page Override: Quality Dashboard (`quality-dashboard`)
 
-> Active Design System: [DESIGN.md](../../../DESIGN.md) (`.impeccable/design.json`). Legacy baseline reference: [MASTER.md](../MASTER.md).
+> Active Design System: [DESIGN.md](../../DESIGN.md) | Domain Vocabulary: [GLOSSARY.md](../../GLOSSARY.md)
 
 ## Purpose
 Give `District Operator` officers an immediate, scannable picture of Song district (`54 / 5406`) data quality right after login or after a `Manual Sync`, enabling 1-click drill-down into the Volunteer Audit Workspace filtered to any subdistrict, health service, or missing field.
@@ -31,7 +31,7 @@ Place `รอบซิงก์ที่จบล่าสุด` inline inside 
 
 ### 4. Main Analytical Split (`grid-cols-1 xl:grid-cols-12 gap-5`)
 - **Left (`xl:col-span-7`) — Top Missing / Malformed Fields Ranking (`Horizontal Bar Chart`):**
-  - Displays top `10–15` open `Quality Rule` defects sorted descending by affected volunteer count (per `ui-ux-pro-max` chart rule: horizontal bars for `≤ 15` categories, sorted descending).
+  - Displays top `10–15` open `Quality Rule` defects as horizontal bars (`≤ 15` categories), sorted descending by affected volunteer count.
   - Each row is a full-width keyboard-focusable button showing:
     - Severity pill (`CRITICAL` / `WARNING`) + Thai field label (e.g., `รหัสไปรษณีย์`, `เบอร์โทรศัพท์`, `สังกัดหน่วยบริการ`, `หมู่เลือด`)
     - Horizontal fill bar (`bg-critical-fg/80` for Critical, `bg-warning-fg/80` for Warning on `bg-muted` track)
