@@ -92,6 +92,25 @@ describe("Seam 1 — Masking numbers typed into a Tracking Note", () => {
       `เลข 5 ${MASKED_ID}`,
     ],
     ["two of them", "1540600001234 1-5406-00001-23-4", `${MASKED_ID} ${MASKED_ID}`],
+    ["dots", "1.5406.00001.23.4", MASKED_ID],
+    ["slashes", "1/5406/00001/23/4", MASKED_ID],
+    ["Thai digits with dots", "๑.๕๔๐๖.๐๐๐๐๑.๒๓.๔", MASKED_ID],
+    ["dots with spaces after them", "1. 5406. 00001. 23. 4", MASKED_ID],
+    ["mixed dashes, dots and slashes", "1-5406.00001/23-4", MASKED_ID],
+    ["unusual groups after a slash", "12/154 0600001231", `12/${MASKED_ID}`],
+    ["unusual groups before a slash", "1540600 001231/2", `${MASKED_ID}/2`],
+    ["dots, after a list number", "ข้อ 1.1.5406.00001.23.4", `ข้อ 1.${MASKED_ID}`],
+    [
+      "slashes, joined to a phone number",
+      "1/5406/00001/23/4/0812345678",
+      `${MASKED_ID}/0812345678`,
+    ],
+    ["a dash to a phone number", "1540600001234-0812345678", `${MASKED_ID}-0812345678`],
+    [
+      "dots, beside a date and after a phone number and a slash",
+      "27/12/2569 081-234-5678/1.5406.00001.23.4.",
+      `27/12/2569 081-234-5678/${MASKED_ID}.`,
+    ],
   ])("masks a citizen ID written with %s", async (_label, noteText, expected) => {
     await storeNote(noteText);
     expect(await readMaskedNote()).toBe(expected);
@@ -105,6 +124,9 @@ describe("Seam 1 — Masking numbers typed into a Tracking Note", () => {
     ["when the stored value has dashes", "012-3-45678-9", "0123456789"],
     ["beside a phone number", STORED_ACCOUNT, "0123456789 0812345678"],
     ["when it is shorter than 10 digits", "3456789", "345-6789"],
+    ["with dots", STORED_ACCOUNT, "012.3.45678.9"],
+    ["with slashes, in unusual groups", STORED_ACCOUNT, "01234/56789"],
+    ["when it is shorter than 10 digits, with a dot", "3456789", "345.6789"],
   ])("masks the stored bank account %s", async (_label, bankAccount, typed) => {
     await storeNote(`บัญชี ${typed}`, bankAccount);
     expect(await readMaskedNote()).toBe(
@@ -113,12 +135,55 @@ describe("Seam 1 — Masking numbers typed into a Tracking Note", () => {
   });
 
   it.each([
+    ["before a phone number", "0123456789-0812345678", "xxx-x-xx678-9-0812345678"],
+    ["after a phone number", "0812345678-0123456789", "0812345678-xxx-x-xx678-9"],
+    ["in groups", "081-234-5678-012-3-45678-9", "081-234-5678-xxx-x-xx678-9"],
+    ["with slashes", "0812345678/012/3/45678/9", "0812345678/xxx-x-xx678-9"],
+    ["with dots, after a list number", "2.012.3.45678.9", "2.xxx-x-xx678-9"],
+  ])(
+    "masks the stored bank account when it is joined to another number, %s",
+    async (_label, typed, expected) => {
+      await storeNote(typed);
+      expect(await readMaskedNote()).toBe(expected);
+    },
+  );
+
+  it.each([
     ["10 digits", "1234567890", "xxx-x-xx789-0"],
     ["10 digits with dashes", "123-4-56789-0", "xxx-x-xx789-0"],
+    ["10 digits with dots, grouped like an account", "123.4.56789.0", "xxx-x-xx789-0"],
     ["12 digits starting with 0", "020123456789", "xxx-x-xx678-9"],
     ["12 digits starting with 0, in groups", "020 123 456 789", "xxx-x-xx678-9"],
     ["12 digits that start like a spaced phone number", "08 1234 5678 90", "xxx-x-xx789-0"],
     ["15 digits", "123456789012345", "xxx-x-xx234-5"],
+    ["groups before a slash", "234 567 8901/0812345678", "xxx-x-xx890-1/0812345678"],
+    [
+      "12 digits in groups before a slash",
+      "020 123 456 789/0812345678",
+      "xxx-x-xx678-9/0812345678",
+    ],
+    ["12 digits with dashes after a list number", "3.449-030-856-831", "3.xxx-x-xx683-1"],
+    ["groups before what is not a date", "23456 789 45/12/2569", "xxx-x-xx894-5/12/2569"],
+    ["short groups between slashes", "1/12345 67890/2", "1/xxx-x-xx789-0/2"],
+    ["groups after a slash", "0812345678/234 567 8901", "0812345678/xxx-x-xx890-1"],
+    [
+      "10 digits with dots, joined to a phone number",
+      "234.5.67890.1-0812345678",
+      "xxx-x-xx890-1-0812345678",
+    ],
+    [
+      "10 digits before a phone number with dots",
+      "2345678901 081.234.5678",
+      "xxx-x-xx890-1 081.234.5678",
+    ],
+    ["10 digits before a date", "2345678901 27/12/2569", "xxx-x-xx890-1 27/12/2569"],
+    ["10 digits after a date", "27/12/2569 2345678901", "27/12/2569 xxx-x-xx890-1"],
+    ["10 digits with dots before a date", "234.5.67890.1 27/12/2569", "xxx-x-xx890-1 27/12/2569"],
+    [
+      "10 digits with dots before a phone number with dots",
+      "234.5.67890.1 081.234.5678",
+      "xxx-x-xx890-1 081.234.5678",
+    ],
     ["a phone number beside it", "081-234-5678 123-4-56789-0", "081-234-5678 xxx-x-xx789-0"],
   ])("masks another number of %s", async (_label, noteText, expected) => {
     await storeNote(noteText);
@@ -145,6 +210,18 @@ describe("Seam 1 — Masking numbers typed into a Tracking Note", () => {
     ["a number after a date", "27-12-2569 0812345678"],
     ["dates, times and short numbers", "นัด 27-12-2569 14:30 น. บ้านเลขที่ 123 หมู่ 4 จ.แพร่ 54120"],
     ["an ISO date and time", "2026-12-27 10:30"],
+    ["a phone number with dots", "โทร 081.234.5678"],
+    ["phone numbers joined by a slash", "0812345678/0898765432 หรือ 054-591234/101"],
+    ["dates and times with slashes and dots", "27/12/2569 14.30 น. และ 27/12/69 08.30-16.30 น."],
+    ["ranges of dates", "27-28/12/2569 หรือ 27/12/2569-5/1/2570"],
+    ["house and document numbers", "บ้านเลขที่ 123/45 หนังสือ พร 0033.301/12345 ลว. 27/12/2569"],
+    ["an amount of money", "ค้างจ่าย 12345678.50 บาท"],
+    ["a landline with spaces after a date", "27/12/2569 054 591234"],
+    ["a landline with spaces after a house number", "บ้านเลขที่ 123/4 054 591234"],
+    ["a date joined to a phone number", "0812345678-27/12/2569 และ 27/12/2569-0812345678"],
+    ["a house number, postal code and date", "123/4 54120 5 หรือ ครั้งที่ 1/2569 54120 27/1/2570"],
+    ["a landline with spaces between both", "123/45 054 591 234 27/12/2569 14.30 น."],
+    ["a landline with spaces before a time", "054 591234 14.30 น."],
   ])("leaves %s readable", async (_label, noteText) => {
     await storeNote(noteText);
     expect(await readMaskedNote()).toBe(noteText);

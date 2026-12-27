@@ -77,8 +77,9 @@ Enable `District Operator` officers to filter, inspect, annotate, and export any
 | `Full Audit Export` | full |
 
 - The Worker masks the text on output, so notes written before this rule are masked too. The stored text and its earlier versions do not change.
-- It masks 13-digit numbers, the bank account stored for that volunteer, and other numbers of 10 digits or more that do not look like a Thai phone number (9–10 digits starting with 0). Thai digits, and dashes or spaces between digits, make no difference. A line break ends a number.
+- It masks 13-digit numbers, the bank account stored for that volunteer, and other numbers of 10 digits or more that do not look like a Thai phone number (9–10 digits starting with 0). Thai digits, and dashes or spaces between digits, make no difference. Dots or slashes between digits count only in the stored account, and in the usual groups of a citizen ID (`1.5406.00001.23.4`) or bank account (`123.4.56789.0`), because dates, times, and house and document numbers use them too. A line break ends a number.
 - A 13-digit number becomes `1-5406-xxxxx-xx-x`, and any other becomes `xxx-x-xx123-4`, as elsewhere in the portal.
-- Phone numbers and dates stay readable, also beside another number. Digits that are left beside each other, with only spaces or dashes between them, count as one number.
+- Phone numbers and dates stay readable, also beside another number. Digits that are left beside each other, with only spaces or dashes between them, count as one number. A time with a two-digit hour (`14.30`), and a house number with one or two digits after the slash before a landline (`123/4 054 591234`), are kept apart from the numbers beside them. Other house numbers and times are not, so `123/456 054 591234` hides the landline.
 - Digits such as `123 0812345678` can be a house number and a phone number, or a citizen ID in unusual groups. They are masked only when the last digit is a valid citizen ID check digit.
+- A landline written with a space (`054 591234`) is masked when only a space separates it from another bare number, as in `หมู่ 4 054 591234`, because the digits can also be an account.
 - **Known limitation:** a 10-digit account that starts with 0, and is not the volunteer's stored account, looks like a phone number and is not masked.
