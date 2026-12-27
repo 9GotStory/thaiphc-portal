@@ -15,6 +15,7 @@ Canonical Layer 2 project rules for the Song District (`Geographic Scope (54 / 5
 - `shared/` — Runtime-agnostic API contracts and domain types (`contracts.ts`).
 - `migrations/` — Forward-only Cloudflare D1 SQL migrations (`0001_*.sql`–`0004_*.sql`).
 - `tests/` — Seam 1 Worker + Miniflare D1 suites (`tests/worker/`) and Seam 2 React UI + `PortalApiClient` + `.xlsx` suites (`tests/web/`).
+- `.github/` — CI workflow (`workflows/ci.yml`: check gate, dependency audit, secret scan), Dependabot, and the PR template. See [docs/sdlc-workflow.md](./docs/sdlc-workflow.md).
 - `docs/` — ADRs ([docs/adr/](./docs/adr/)), workspace screen specs ([docs/design/](./docs/design/)), repository agent metadata ([docs/agents/](./docs/agents/)), read-on-demand execution workflow ([docs/agent-workflow.md](./docs/agent-workflow.md)), SDLC & environment promotion ([docs/sdlc-workflow.md](./docs/sdlc-workflow.md)), and operational runbooks ([docs/deployment-runbook.md](./docs/deployment-runbook.md), [docs/gate0-staging-runbook.md](./docs/gate0-staging-runbook.md)).
 
 ## Quick Routing
