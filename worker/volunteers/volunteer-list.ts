@@ -25,8 +25,11 @@ import {
   normalizeVillageNoKey,
   OPEN_DEFECT_COUNTS_JOIN,
 } from "../quality/profile-sql.ts";
+import { recordCitizenIdSearch } from "./citizen-id-search.ts";
 import {
   buildVolunteerWhereClause,
+  isValidHealthServiceFilter,
+  isValidVillageFilter,
   toAppliedFiltersSummary,
   validateVolunteerFilterQuery,
   VOLUNTEER_AUDIT_ORDER_BY_SQL,
@@ -179,9 +182,12 @@ function compareVillageOptions(
 
 export async function listVolunteerAuditRows(
   db: D1Database,
-  rawQuery: RawVolunteerListQueryParams = {},
+  rawQuery: RawVolunteerListQueryParams,
+  actorEmail: string,
+  now: () => number = Date.now,
 ): Promise<VolunteerListResponse> {
   const query = validateVolunteerListQuery(rawQuery);
+  await recordCitizenIdSearch(db, query, actorEmail, now());
   const { whereSql, params } = buildVolunteerWhereClause(query);
   const offset = (query.page - 1) * query.pageSize;
 
@@ -351,6 +357,8 @@ export async function listVolunteerAuditRows(
     const vKey = normalizeVillageNoKey(v.village_no);
     if (subCode && vKey) {
       villageBySubdistrictNoMap.set(`${subCode}:${vKey}`, v);
+    }
+    if (subCode && vKey && isValidVillageFilter(vKey)) {
       villageOptionMap.set(`${subCode}:${vKey}`, {
         subdistrictCode: subCode,
         villageNo: vKey,
@@ -362,7 +370,7 @@ export async function listVolunteerAuditRows(
 
   for (const obs of observedVillagesRes.results) {
     const vKey = normalizeVillageNoKey(obs.village_no);
-    if (!vKey) {
+    if (!vKey || !isValidVillageFilter(vKey)) {
       continue;
     }
     const mapKey = `${obs.subdistrict_id}:${vKey}`;
@@ -431,11 +439,11 @@ export async function listVolunteerAuditRows(
     };
   });
 
-  // Health service filter options
+  // Offer only codes that the filter accepts
   const healthServices = buildHealthServiceFilterOptions(
     lookupHealthServicesRes.results,
     distinctHealthServicesRes.results,
-  );
+  ).filter((option) => isValidHealthServiceFilter(option.code));
 
   const villages = Array.from(villageOptionMap.values()).sort(compareVillageOptions);
 

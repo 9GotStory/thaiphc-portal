@@ -1,7 +1,6 @@
 import type { D1Database, D1PreparedStatement } from "@cloudflare/workers-types";
 import type { AuditActionType } from "../../shared/contracts.ts";
-
-const REPEAT_VIEW_WINDOW_MS = 10 * 60 * 1000;
+import { REPEAT_ACCESS_WINDOW_MS } from "../audit/audit-log.ts";
 
 /**
  * Records a Profile View, unless this operator's last recorded view of this profile is under
@@ -14,7 +13,7 @@ export function buildProfileViewStatement(
   nowMs: number,
 ): D1PreparedStatement {
   const actionType = "PROFILE_VIEW" satisfies AuditActionType;
-  const windowStartUtc = new Date(nowMs - REPEAT_VIEW_WINDOW_MS).toISOString();
+  const windowStartUtc = new Date(nowMs - REPEAT_ACCESS_WINDOW_MS).toISOString();
 
   return db
     .prepare(

@@ -37,6 +37,7 @@ import {
   normalizeVillageNoKey,
   OPEN_DEFECT_COUNTS_JOIN,
 } from "../quality/profile-sql.ts";
+import { recordCitizenIdSearch } from "./citizen-id-search.ts";
 import {
   buildVolunteerWhereClause,
   toAppliedFiltersSummary,
@@ -443,9 +444,11 @@ export async function exportVolunteers(
 ): Promise<VolunteerExportResponse> {
   const mode = validateExportMode(rawQuery.mode);
   const query = validateVolunteerFilterQuery(rawQuery);
+  const exportedAtMs = nowFn();
+  await recordCitizenIdSearch(db, query, actorEmail, exportedAtMs);
   const { whereSql, params } = buildVolunteerWhereClause(query);
   const appliedFilters = toAppliedFiltersSummary(query);
-  const exportedAtUtc = new Date(nowFn()).toISOString();
+  const exportedAtUtc = new Date(exportedAtMs).toISOString();
 
   // Only include OPEN_DEFECT_COUNTS_JOIN inside the child-table subquery when filtering by severity,
   // avoiding redundant full-table quality_defects scans across child queries on D1 Free Plan.

@@ -1,11 +1,12 @@
 import { keepPreviousData, useIsMutating, useQuery } from "@tanstack/react-query";
 import { Database, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type {
-  VolunteerAuditListItem,
-  VolunteerExportFilters,
-  VolunteerListFilters,
-  VolunteerPageSize,
+import {
+  parseCompleteCitizenId,
+  type VolunteerAuditListItem,
+  type VolunteerExportFilters,
+  type VolunteerListFilters,
+  type VolunteerPageSize,
 } from "../../shared/contracts.ts";
 import type { PortalApiClient } from "../api/portal-api-client.ts";
 import type {
@@ -118,10 +119,14 @@ export function VolunteerAuditWorkspace({
 
   const scopeKey = JSON.stringify(scopeFilters);
   const queryFilters: VolunteerListFilters = { ...scopeFilters, page, pageSize };
+  // The Worker records each citizen ID search, so only the operator may repeat one.
+  const canRefetchByItself = parseCompleteCitizenId(debouncedSearch) === null;
   const volunteersQuery = useQuery({
     queryKey: ["volunteers-audit", queryFilters],
     queryFn: async () => ({ result: await apiClient.getVolunteers(queryFilters), scopeKey }),
     placeholderData: keepPreviousData,
+    refetchOnWindowFocus: canRefetchByItself,
+    refetchOnReconnect: canRefetchByItself,
   });
 
   function handleInspectVolunteer(volunteer: VolunteerAuditListItem) {

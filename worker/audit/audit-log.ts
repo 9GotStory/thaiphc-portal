@@ -1,6 +1,9 @@
 import type { D1Database, D1PreparedStatement } from "@cloudflare/workers-types";
 import type { AuditActionType } from "../../shared/contracts.ts";
 
+/** An operator reaching the same volunteer again within this time counts as one access. */
+export const REPEAT_ACCESS_WINDOW_MS = 10 * 60 * 1000;
+
 export interface AuditLogInput {
   actorEmail: string;
   actionType: AuditActionType;

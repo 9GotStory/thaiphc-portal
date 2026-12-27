@@ -123,7 +123,7 @@ export function VolunteerFilterBar({
       aria-label="ตัวกรองและค้นหารายชื่อ อสม."
       className="space-y-3 rounded-xl border border-border bg-card p-3 shadow-[var(--shadow-card)] sm:p-4"
     >
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))]">
+      <div className="grid grid-cols-2 items-start gap-3 sm:grid-cols-3 lg:grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))]">
         <div className="col-span-full min-w-0 lg:col-span-1">
           <label htmlFor="volunteer-search-input" className="mb-1 block text-sm font-medium">
             ค้นหา อสม.
@@ -144,9 +144,6 @@ export function VolunteerFilterBar({
               autoComplete="off"
               className={`${SELECT_CLASS} pl-9 pr-11 placeholder:text-muted-foreground`}
             />
-            <span id="volunteer-search-hint" className="sr-only">
-              ค้นหาได้ด้วยชื่อ เลขบัตร หรือรหัส อสม.
-            </span>
             {draft.searchText.length > 0 ? (
               <button
                 type="button"
@@ -161,6 +158,9 @@ export function VolunteerFilterBar({
               </button>
             ) : null}
           </div>
+          <p id="volunteer-search-hint" className="mt-1 text-xs text-muted-foreground">
+            เลขบัตรประชาชนต้องพิมพ์ครบ 13 หลัก
+          </p>
         </div>
 
         <div className={LABEL_CLASS}>

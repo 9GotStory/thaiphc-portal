@@ -7,6 +7,7 @@ export type AuditActionType =
   | "SYNC_START"
   | "SYNC_COMPLETE"
   | "PROFILE_VIEW"
+  | "CITIZEN_ID_SEARCH"
   | "PII_REVEAL"
   | "EXPORT_SAFE"
   | "EXPORT_FULL"
@@ -646,6 +647,17 @@ export interface VolunteerAuditDrilldownFilter {
   severity?: VolunteerSeverityFilter;
   ruleCode?: QualityRuleCode;
   presenceStatus?: PresenceStatus;
+}
+
+export const MAX_VOLUNTEER_SEARCH_LENGTH = 100;
+
+/**
+ * Returns the 13 digits when the search text is a complete citizen ID, with or without dashes
+ * or spaces. Anything less is not treated as a citizen ID, so it cannot be used to guess one.
+ */
+export function parseCompleteCitizenId(searchText: string): string | null {
+  const compact = searchText.replace(/[-\s]/g, "");
+  return /^\d{13}$/.test(compact) ? compact : null;
 }
 
 export interface VolunteerListFilters {
