@@ -50,7 +50,7 @@ Unlike `ThaiPHC` (the upstream operational registry, which lacks district-wide c
   - Zero PII or upstream tokens in browser storage (`localStorage`, `sessionStorage`, or portal cookies); ThaiPHC credentials remain in Cloudflare Worker Secrets with AES-256-GCM encrypted ephemeral sync sessions.
   - Immutable `audit_logs` for sync runs, `PII_REVEAL`, `NOTE_UPSERT`, `EXPORT_SAFE`, and `EXPORT_FULL`.
   - Production hard-locks: `APP_ENV="production"` and `GATE0_PROBE_ENABLED="false"` in `wrangler.jsonc`.
-- **Canonical domain terminology:** Must use exact terms from `GLOSSARY.md` (`ThaiPHC`, `Geographic Scope (54 / 5406)`, `Volunteer Profile`, `Profile Lookup`, `District Operator`, `Manual Sync`, `Sync Mode`, `Sync Queue`, `Missing in Source`, `Quality Rule`, `Quality Defect`, `Tracking Note`, `Safe Handoff Export`, `Full Audit Export`).
+- **Canonical domain terminology:** Must use exact terms from `GLOSSARY.md` (`ThaiPHC`, `Geographic Scope (54 / 5406)`, `Volunteer Profile`, `Profile Lookup`, `District Operator`, `Profile View`, `Manual Sync`, `Sync Mode`, `Sync Queue`, `Missing in Source`, `Quality Rule`, `Quality Defect`, `Tracking Note`, `Safe Handoff Export`, `Full Audit Export`).
 - **Primary language:** Thai (`lang="th"`) operational UI paired with canonical `GLOSSARY.md` terms and standardized status codes.
 
 ## Brand Commitments
@@ -60,7 +60,7 @@ Unlike `ThaiPHC` (the upstream operational registry, which lacks district-wide c
 
 ## Evidence on Hand
 
-- **Domain & architecture specifications:** `GLOSSARY.md`, `README.md`, `docs/adr/0001-separate-cloudflare-d1-portal-from-gas-connector.md`, `docs/adr/0002-chunked-manual-sync-and-worker-secrets-auth.md`, `docs/adr/0003-cloudflare-access-otp-and-dual-mode-pdpa-export.md`.
+- **Domain & architecture specifications:** `GLOSSARY.md`, `README.md`, `docs/adr/0001-separate-cloudflare-d1-portal-from-gas-connector.md`, `docs/adr/0002-chunked-manual-sync-and-worker-secrets-auth.md`, `docs/adr/0003-cloudflare-access-otp-and-dual-mode-pdpa-export.md`, `docs/adr/0004-global-first-multi-agent-and-frontend-design-baseline.md`, `docs/adr/0005-audit-log-integrity-boundary.md`.
 - **Operational & workflow docs:** `docs/sdlc-workflow.md`, `docs/deployment-runbook.md`, `docs/gate0-staging-runbook.md`.
 - **Contracts & rules source of truth:** `shared/contracts.ts` (geographic scope constants, 27 `Quality Rule` definitions, API contracts).
 - **Environments:** Configured Cloudflare Workers + D1 environments for `staging` (`thaiphc-staging.9tk.workers.dev`) and `production` (`thaiphc.9tk.workers.dev`) in `wrangler.jsonc`.

@@ -61,7 +61,7 @@ All checks must pass **100% offline** with zero Cloudflare credentials, `.dev.va
 
 ## Database & Deployment Rules
 
-- **Forward-only additive SQL migrations:** add new sequential SQL files in `migrations/` (`0005_*.sql`, etc.) and **never edit already-applied migrations**. Test locally with `npm run db:migrate:local`.
+- **Forward-only additive SQL migrations:** add new sequential SQL files in `migrations/` (`0005_*.sql`, etc.) and **never edit already-applied migrations**. The only approved exception to "additive" is the one-time `audit_logs` rebuild in [ADR-0005](./docs/adr/0005-audit-log-integrity-boundary.md). Test locally with `npm run db:migrate:local`.
 - **Dev → Staging → Production promotion & rollback:** follow [docs/sdlc-workflow.md](./docs/sdlc-workflow.md) and [docs/deployment-runbook.md](./docs/deployment-runbook.md). Deploy to Production **only from clean `main`** after explicit operator Go-Live approval.
 
 ## Agent skills

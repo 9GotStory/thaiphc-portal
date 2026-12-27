@@ -27,7 +27,7 @@ An authorized Song district public health officer (เจ้าหน้าท�
 _Avoid_: Admin user, staff account, viewer
 
 **Profile View**:
-A District Operator opening one Volunteer Profile to read its six sections, recorded as an auditable access event even when citizen ID and bank account stay masked.
+A District Operator opening one Volunteer Profile to read its six sections, recorded as an auditable access event even when citizen ID and bank account stay masked; reopening the same profile shortly afterwards counts as the same view.
 _Avoid_: Page hit, detail fetch, PII reveal
 
 ### Synchronization
@@ -63,7 +63,7 @@ An internal follow-up annotation recorded by a District Operator against a Volun
 _Avoid_: Comment, ticket note, remark field
 
 **Safe Handoff Export**:
-A privacy-reduced workbook generated for subdistrict health facilities (รพ.สต.) that masks citizen IDs (including any written inside a Tracking Note), omits bank and family details, and lists each volunteer's open Quality Defects for upstream correction in ThaiPHC.
+A privacy-reduced workbook generated for subdistrict health facilities (รพ.สต.) that masks citizen IDs, omits bank and family details, masks citizen IDs and bank accounts written inside a Tracking Note, and lists each volunteer's open Quality Defects for upstream correction in ThaiPHC.
 _Avoid_: Masked sheet, public export, sanitized dump
 
 **Full Audit Export**:

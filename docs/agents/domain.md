@@ -23,7 +23,8 @@ Single-context layout for `thaiphc-portal`:
 │       ├── 0001-separate-cloudflare-d1-portal-from-gas-connector.md
 │       ├── 0002-chunked-manual-sync-and-worker-secrets-auth.md
 │       ├── 0003-cloudflare-access-otp-and-dual-mode-pdpa-export.md
-│       └── 0004-global-first-multi-agent-and-frontend-design-baseline.md
+│       ├── 0004-global-first-multi-agent-and-frontend-design-baseline.md
+│       └── 0005-audit-log-integrity-boundary.md
 ├── shared/
 ├── src/
 └── worker/
@@ -38,6 +39,7 @@ When your output names a domain concept (in an issue title, PR body, design prop
 - `Volunteer Profile`
 - `Profile Lookup`
 - `District Operator`
+- `Profile View`
 - `Manual Sync`
 - `Sync Mode` (`Incremental Sync`, `Subdistrict Refresh`, `Full Refresh`)
 - `Sync Queue`
