@@ -11,9 +11,13 @@ export interface TrackingNoteDbRow {
   follow_up_status: string;
   note_text: string;
   author_email: string;
+  original_author_email: string | null;
   created_at_utc: string;
   updated_at_utc: string;
 }
+
+export const TRACKING_NOTE_COLUMNS = `id, osm_id, follow_up_status, note_text, author_email,
+  original_author_email, created_at_utc, updated_at_utc`;
 
 export interface FullNameSource {
   full_name: string | null;
@@ -63,6 +67,7 @@ export function mapTrackingNoteRow(row: TrackingNoteDbRow): TrackingNoteItem {
     followUpStatus,
     noteText: row.note_text,
     authorEmail: row.author_email,
+    originalAuthorEmail: row.original_author_email,
     createdAtUtc: row.created_at_utc,
     updatedAtUtc: row.updated_at_utc,
   };

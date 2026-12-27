@@ -6,7 +6,11 @@ import {
   type TrackingNoteMutationResponse,
 } from "../../shared/contracts.ts";
 import { buildAuditLogStatement } from "../audit/audit-log.ts";
-import { mapTrackingNoteRow, type TrackingNoteDbRow } from "./volunteer-helpers.ts";
+import {
+  TRACKING_NOTE_COLUMNS,
+  mapTrackingNoteRow,
+  type TrackingNoteDbRow,
+} from "./volunteer-helpers.ts";
 import { VolunteerQueryError } from "./volunteer-list.ts";
 
 const MAX_NOTE_TEXT_LENGTH = 2000;
@@ -137,11 +141,12 @@ export async function createTrackingNote(
     db
       .prepare(
         `INSERT INTO tracking_notes (
-           osm_id, follow_up_status, note_text, author_email, created_at_utc, updated_at_utc
-         ) VALUES (?, ?, ?, ?, ?, ?)
-         RETURNING id, osm_id, follow_up_status, note_text, author_email, created_at_utc, updated_at_utc`,
+           osm_id, follow_up_status, note_text, author_email, original_author_email,
+           created_at_utc, updated_at_utc
+         ) VALUES (?, ?, ?, ?, ?, ?, ?)
+         RETURNING ${TRACKING_NOTE_COLUMNS}`,
       )
-      .bind(osmId, input.followUpStatus, input.noteText, actorEmail, nowIso, nowIso),
+      .bind(osmId, input.followUpStatus, input.noteText, actorEmail, actorEmail, nowIso, nowIso),
     db
       .prepare(
         `INSERT INTO audit_logs (actor_email, action_type, target_id, metadata_json, created_at_utc)
@@ -188,7 +193,7 @@ export async function updateTrackingNote(
 
   const existing = await db
     .prepare(
-      `SELECT id, osm_id, follow_up_status, note_text, author_email, created_at_utc, updated_at_utc
+      `SELECT ${TRACKING_NOTE_COLUMNS}
        FROM tracking_notes
        WHERE id = ? AND osm_id = ?`,
     )
@@ -208,6 +213,7 @@ export async function updateTrackingNote(
   const nextText = input.noteText ?? existingMapped.noteText;
   const nowIso = new Date(now()).toISOString();
 
+  // A trigger on tracking_notes stores the replaced version within this same transaction.
   await db.batch([
     db
       .prepare(
@@ -231,12 +237,10 @@ export async function updateTrackingNote(
 
   return {
     note: {
-      id: existingMapped.id,
-      osmId: existingMapped.osmId,
+      ...existingMapped,
       followUpStatus: nextStatus,
       noteText: nextText,
       authorEmail: actorEmail,
-      createdAtUtc: existingMapped.createdAtUtc,
       updatedAtUtc: nowIso,
     },
   };

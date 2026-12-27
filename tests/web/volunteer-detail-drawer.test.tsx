@@ -819,6 +819,7 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
       followUpStatus: "NOTIFIED_FACILITY",
       noteText: "บันทึกเดิมที่บันทึกแล้ว",
       authorEmail: "qa@example.test",
+      originalAuthorEmail: "qa@example.test",
       createdAtUtc: "2026-11-26T09:00:00.000Z",
       updatedAtUtc: "2026-11-26T09:00:00.000Z",
     };
@@ -865,6 +866,53 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
     expect(updateTrackingNote).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    {
+      label: "names the writer, the last editor and the Thai edit date of an edited note",
+      originalAuthorEmail: "writer@example.test",
+      // 00:30 on 27 December in Thailand
+      updatedAtUtc: "2026-12-26T17:30:00.000Z",
+      expected: "เขียนโดย writer@example.test · แก้ไขล่าสุดโดย editor@example.test · 27 ธ.ค. 2569",
+    },
+    {
+      label: "names only the last editor when the writer is not known",
+      originalAuthorEmail: null,
+      updatedAtUtc: "2026-12-26T17:30:00.000Z",
+      expected: "แก้ไขล่าสุดโดย editor@example.test · 27 ธ.ค. 2569",
+    },
+    {
+      label: "leaves the line of a note that was never edited as it was",
+      originalAuthorEmail: "editor@example.test",
+      updatedAtUtc: "2026-12-25T03:00:00.000Z",
+      expected: "editor@example.testอัปเดต 25/12/2569 10:00",
+    },
+  ])("$label", async ({ originalAuthorEmail, updatedAtUtc, expected }) => {
+    const user = userEvent.setup();
+    const note: TrackingNoteItem = {
+      id: 1,
+      osmId: MOCK_LIST_ITEM.osmId,
+      followUpStatus: "NOTIFIED_FACILITY",
+      noteText: "ขอเบอร์โทรใหม่แล้ว",
+      authorEmail: "editor@example.test",
+      originalAuthorEmail,
+      createdAtUtc: "2026-12-25T03:00:00.000Z",
+      updatedAtUtc,
+    };
+    renderApp(
+      createMockPortalApi({
+        volunteers: MOCK_LIST_RESPONSE,
+        volunteerDetails: {
+          [MOCK_LIST_ITEM.osmId]: { ...makeMockDetail(), trackingNotes: [note] },
+        },
+      }),
+    );
+    await user.click(await screen.findByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ }));
+    await user.click(await screen.findByRole("button", { name: /เปิดโปรไฟล์ นายสมชาย ใจดี/ }));
+
+    const line = (await screen.findByText(note.noteText)).nextElementSibling;
+    expect(line?.textContent).toBe(expected);
+  });
+
   it("protects a draft when browser Back skips the volunteer list entry", async () => {
     const user = userEvent.setup();
     renderApp(
@@ -906,6 +954,7 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
       followUpStatus: "NOTIFIED_FACILITY",
       noteText: "บันทึกสำหรับแก้ไข",
       authorEmail: "qa@example.test",
+      originalAuthorEmail: "qa@example.test",
       createdAtUtc: "2026-11-26T09:00:00.000Z",
       updatedAtUtc: "2026-11-26T09:00:00.000Z",
     };
@@ -1114,6 +1163,9 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
       await within(dialog).findByText("รพ.สต. แก้ไขใน ThaiPHC แล้ว รอซิงก์ยืนยัน"),
     ).toBeInTheDocument();
     expect(within(dialog).getByText("บันทึกการแก้ไขสำเร็จ")).toHaveRole("status");
+    expect(dialog).toHaveTextContent(
+      "เขียนโดย officer.song@moph.go.th · แก้ไขล่าสุดโดย officer.song@moph.go.th",
+    );
 
     // Close drawer -> table row & hasNote filter immediately show the saved note
     await user.keyboard("{Escape}");

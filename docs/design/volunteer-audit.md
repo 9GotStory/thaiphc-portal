@@ -52,7 +52,10 @@ Enable `District Operator` officers to filter, inspect, annotate, and export any
   - All lookup UUIDs/codes render as resolved Thai labels (with raw code tooltip/subtitle where helpful).
 - **Internal `Tracking Note` section follows the profile sections.**
   - Quick follow-up status selector (`ยังไม่ติดตาม`, `แจ้ง รพ.สต. แล้ว`, `รพ.สต. กำลังแก้ไข`, `รอซิงก์ยืนยัน`) + textarea + `บันทึกโน้ต` button.
-  - Displays chronological note history with `author_email` and timestamp, explicitly labeled *"บันทึกภายใน สสอ. — ไม่ส่งกลับไปยัง ThaiPHC"*.
+  - Displays chronological note history, explicitly labeled *"บันทึกภายใน สสอ. — ไม่ส่งกลับไปยัง ThaiPHC"*.
+  - A note that was never edited shows its author's email and timestamp. An edited note shows `เขียนโดย ก · แก้ไขล่าสุดโดย ข · 27 ธ.ค. 2569` instead, with emails for ก and ข and the Thai date of the last edit, also when both are the same person.
+  - If the original author is not known, because the note was edited before earlier versions were kept, show only `แก้ไขล่าสุดโดย ข · 27 ธ.ค. 2569`. Never present the last editor as the original author.
+  - Earlier text is not shown on screen. A Cloudflare account administrator reads it with the query in Section 7 of the deployment runbook.
 
 ### 4. Dual-Mode Excel Export Modal
 - Shows the current filter scope and matching count in people (`142 คน — ต.บ้านกลาง, เฉพาะ CRITICAL`). The count covers every matching page. Confirmation stays disabled until the count for the current scope is ready, including during the search debounce.

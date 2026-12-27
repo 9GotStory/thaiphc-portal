@@ -42,6 +42,16 @@ export function formatBangkokTimestamp(
   }).format(date);
 }
 
+/** Thai calendar date with a short month name (`27 ธ.ค. 2569`). */
+export function formatBangkokDate(isoUtc: string): string {
+  return new Intl.DateTimeFormat("th-TH", {
+    timeZone: "Asia/Bangkok",
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  }).format(new Date(isoUtc));
+}
+
 /**
  * Thai time from which a retry succeeds: `เวลา 14:30 น.`, or `พรุ่งนี้เวลา 10:00 น.` when that is
  * after midnight in Thailand. This wording suits limits of up to 24 hours; a longer one needs a

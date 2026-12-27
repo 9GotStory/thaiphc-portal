@@ -38,7 +38,7 @@ Proportional shortcuts scale **discovery ceremony** only — they **never** rela
 2. **Offline Verification Gate:** `npm run check` (`typecheck` + `lint` + `format:check` + Seam 1 & Seam 2 Vitest suites + `vite build`) must exit `0` **100% offline** on Node.js 26 (`>=26 <27`).
 3. **Two-Axis `/code-review` (Standards + Spec) against `main`:** Verify changes against both repository standards (`AGENTS.md`, `GLOSSARY.md`, `ADR-0001`–`0005`, `DESIGN.md`, `PRODUCT.md`) and the originating GitHub Issue acceptance criteria before merging.
 4. **Synthetic-Data-Only Browser QA:** All `playwright-cli` and local UI verification sessions MUST run solely against synthetic `Geographic Scope (54 / 5406)` data — never live `ThaiPHC` volunteer records.
-5. **Forward-Only Additive `migrations/`:** Add new sequential SQL files (`0006_*.sql`, etc.), **never edit already-applied migrations** (`0001`–`0005`), and verify locally with `npm run db:migrate:local`.
+5. **Forward-Only Additive `migrations/`:** Add new sequential SQL files (`0007_*.sql`, etc.), **never edit already-applied migrations** (`0001`–`0006`), and verify locally with `npm run db:migrate:local`.
 6. **Zero Unmasked PII & Core Safety Boundaries:** Never print, log, or commit raw ThaiPHC credentials, `CF_ACCESS_AUD`, `SYNC_SESSION_ENC_KEY`, JWTs, or unmasked citizen IDs/bank accounts; preserve read-only upstream `ThaiPHC` egress (`ADR-0002`), fixed `Geographic Scope (54 / 5406)`, `Missing in Source` preservation, Cloudflare Access Email OTP + dual-mode PDPA export (`ADR-0003`), sibling isolation from `../thaiphc-data-connector/` (`ADR-0001`), and Production locks (`APP_ENV="production"`, `GATE0_PROBE_ENABLED="false"` in `wrangler.jsonc`).
 
 ---
