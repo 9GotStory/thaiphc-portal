@@ -14,7 +14,7 @@ export function runIsUnchangedSince(status: SyncRunStatus, heartbeatAtUtc: strin
   return { sql: "status = ? AND heartbeat_at_utc = ?", params: [status, heartbeatAtUtc] };
 }
 
-/** Planning can still fail, and a retry still counts its queue, after another request paused the run. */
+/** Planning can still fail after another request paused the run. */
 export const RUN_HAS_NOT_ENDED: SyncRunGuard = {
   sql: "status IN ('RUNNING', 'PAUSED')",
   params: [],
@@ -70,8 +70,44 @@ export function buildSyncRunAuditStatement(
     );
 }
 
+/**
+ * Records that the failed volunteers of a run are queued again, and how many. Put it in the same
+ * batch as that change, before it and with the same guard.
+ */
+export function buildSyncRetryStatement(
+  db: D1Database,
+  runId: string,
+  guard: SyncRunGuard,
+  retry: { operatorEmail: string; createdAtUtc: string },
+): D1PreparedStatement {
+  return db
+    .prepare(
+      `INSERT INTO audit_logs (actor_email, action_type, target_id, metadata_json, created_at_utc)
+       SELECT ?, ?, run_id,
+         json_object(
+           'syncMode', sync_mode,
+           'targetSubdistrictCode', target_subdistrict_code,
+           'retryFailed', json('true'),
+           'requeuedCount', (
+             SELECT COUNT(*) FROM sync_queue q
+             WHERE q.run_id = sync_runs.run_id AND q.status = 'FAILED'
+           )
+         ),
+         ?
+       FROM sync_runs
+       WHERE run_id = ? AND ${guard.sql}`,
+    )
+    .bind(
+      retry.operatorEmail,
+      "SYNC_START" satisfies AuditActionType,
+      retry.createdAtUtc,
+      runId,
+      ...guard.params,
+    );
+}
+
 /** What the operator who took over a stale run did with it. */
-export type SyncTakeoverOutcome = "EXPIRED" | "CONTINUED" | "RETRIED";
+type SyncTakeoverOutcome = "EXPIRED" | "CONTINUED" | "RETRIED";
 
 export function buildSyncTakeoverStatement(
   db: D1Database,

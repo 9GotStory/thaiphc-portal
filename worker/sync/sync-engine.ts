@@ -32,13 +32,13 @@ import {
   type SyncSessionTokens,
 } from "./session-crypto.ts";
 import {
+  buildSyncRetryStatement,
   buildSyncRunAuditStatement,
   buildSyncTakeoverStatement,
   RUN_HAS_NOT_ENDED,
   RUN_IS_RUNNING,
   runIsUnchangedSince,
   type SyncRunGuard,
-  type SyncTakeoverOutcome,
 } from "./sync-audit.ts";
 import {
   buildLookupUpsertStatements,
@@ -490,19 +490,21 @@ async function expireSilentRun(
   ]);
 }
 
-/** Renews a stale lock and records who took it over. Changes nothing if another request was first. */
+/**
+ * Renews a stale lock so that a step can continue the run, and records who took it over. Changes
+ * nothing if another request was first.
+ */
 async function takeOverStaleRun(
   db: D1Database,
   runRow: SyncRunDbRow,
   operatorEmail: string,
-  outcome: SyncTakeoverOutcome,
   nowIso: string,
 ): Promise<D1Result> {
   const guard = runIsUnchangedSince("RUNNING", runRow.heartbeat_at_utc);
   const [, lockResult] = await db.batch([
     buildSyncTakeoverStatement(db, runRow.run_id, guard, {
       operatorEmail,
-      outcome,
+      outcome: "CONTINUED",
       createdAtUtc: nowIso,
     }),
     db
@@ -996,6 +998,92 @@ export async function listSyncRunFailures(
   return { runId, failures };
 }
 
+async function hasFailedItems(db: D1Database, runId: string): Promise<boolean> {
+  const failedItem = await db
+    .prepare("SELECT 1 FROM sync_queue WHERE run_id = ? AND status = 'FAILED' LIMIT 1")
+    .bind(runId)
+    .first();
+  return failedItem !== null;
+}
+
+function noFailedItemsError(runId: string): SyncEngineError {
+  return new SyncEngineError(
+    400,
+    "NO_FAILED_ITEMS",
+    `Sync run "${runId}" has no failed queue items to retry.`,
+  );
+}
+
+/**
+ * Takes the lock, queues the failed volunteers again and records both, all in one batch: no other
+ * request can see the run RUNNING before its queue is ready. Returns how many were queued again.
+ * Changes nothing and returns 0 if another request changed the run or its failed items first.
+ */
+async function requeueFailedItems(
+  db: D1Database,
+  runRow: SyncRunDbRow,
+  operatorEmail: string,
+  nowIso: string,
+): Promise<number> {
+  const runId = runRow.run_id;
+  const unchanged = runIsUnchangedSince(runRow.status, runRow.heartbeat_at_utc);
+  const guard: SyncRunGuard = {
+    sql: `${unchanged.sql} AND EXISTS (
+      SELECT 1 FROM sync_queue q WHERE q.run_id = sync_runs.run_id AND q.status = 'FAILED'
+    )`,
+    params: unchanged.params,
+  };
+  const auditStmts = [
+    buildSyncRetryStatement(db, runId, guard, { operatorEmail, createdAtUtc: nowIso }),
+  ];
+  if (runRow.status === "RUNNING") {
+    auditStmts.unshift(
+      buildSyncTakeoverStatement(db, runId, guard, {
+        operatorEmail,
+        outcome: "RETRIED",
+        createdAtUtc: nowIso,
+      }),
+    );
+  }
+
+  try {
+    const results = await db.batch([
+      ...auditStmts,
+      // Counts the failed items as pending already: the next statement makes them so
+      db
+        .prepare(
+          `UPDATE sync_runs
+           SET status = 'RUNNING', heartbeat_at_utc = ?, finished_at_utc = NULL, error_summary = NULL,
+               processed_count = (SELECT COUNT(*) FROM sync_queue WHERE run_id = ? AND status = 'DONE'),
+               succeeded_count = (SELECT COUNT(*) FROM sync_queue WHERE run_id = ? AND status = 'DONE'),
+               failed_count = 0
+           WHERE run_id = ? AND ${guard.sql}`,
+        )
+        .bind(nowIso, runId, runId, runId, ...guard.params),
+      // The guard no longer holds after the change above, so this checks the state it leaves
+      db
+        .prepare(
+          `UPDATE sync_queue
+           SET status = 'PENDING', last_error_code = NULL, processed_at_utc = NULL
+           WHERE run_id = ? AND status = 'FAILED'
+             AND EXISTS (
+               SELECT 1 FROM sync_runs r
+               WHERE r.run_id = sync_queue.run_id AND r.status = 'RUNNING'
+                 AND r.heartbeat_at_utc = ? AND r.failed_count = 0
+             )`,
+        )
+        .bind(runId, nowIso),
+    ]);
+    return results.at(-1)?.meta.changes ?? 0;
+  } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      await throwRunningLockConflict(db);
+    }
+    throw error;
+  }
+}
+
+/** Queues the failed volunteers of a run again. Returns a run that was paused meanwhile as it is. */
 export async function retryFailedSyncRun(
   db: D1Database,
   runId: string,
@@ -1025,87 +1113,27 @@ export async function retryFailedSyncRun(
 
   await expireStaleOrThrowLockConflict(db, operatorEmail, nowMs, nowIso, runId);
 
-  const failedCountRow = await db
-    .prepare("SELECT COUNT(*) AS cnt FROM sync_queue WHERE run_id = ? AND status = 'FAILED'")
-    .bind(runId)
-    .first<{ cnt: number }>();
-
-  const requeuedCount = failedCountRow?.cnt ?? 0;
-  if (requeuedCount === 0) {
-    throw new SyncEngineError(
-      400,
-      "NO_FAILED_ITEMS",
-      `Sync run "${runId}" has no failed queue items to retry.`,
-    );
+  if (!(await hasFailedItems(db, runId))) {
+    throw noFailedItemsError(runId);
   }
 
-  // Acquire Single Active Sync Lock atomically with CAS on expected status (+ heartbeat if stale)
-  try {
-    const lockResult =
-      runRow.status === "RUNNING"
-        ? await takeOverStaleRun(db, runRow, operatorEmail, "RETRIED", nowIso)
-        : await db
-            .prepare(
-              `UPDATE sync_runs
-               SET status = 'RUNNING', heartbeat_at_utc = ?, finished_at_utc = NULL, error_summary = NULL
-               WHERE run_id = ? AND status = ?`,
-            )
-            .bind(nowIso, runId, runRow.status)
-            .run();
+  const requeuedCount = await requeueFailedItems(db, runRow, operatorEmail, nowIso);
 
-    if ((lockResult.meta.changes ?? 0) !== 1) {
-      await throwRunningLockConflict(db);
-    }
-  } catch (error) {
-    if (isUniqueConstraintError(error)) {
-      await throwRunningLockConflict(db);
-    }
-    throw error;
-  }
-
-  await db.batch([
-    db
-      .prepare(
-        `UPDATE sync_queue
-         SET status = 'PENDING', last_error_code = NULL, processed_at_utc = NULL
-         WHERE run_id = ? AND status = 'FAILED'`,
-      )
-      .bind(runId),
-    db
-      .prepare(
-        `UPDATE sync_runs
-         SET processed_count = (SELECT COUNT(*) FROM sync_queue WHERE run_id = ? AND status != 'PENDING'),
-             succeeded_count = (SELECT COUNT(*) FROM sync_queue WHERE run_id = ? AND status = 'DONE'),
-             failed_count = (SELECT COUNT(*) FROM sync_queue WHERE run_id = ? AND status = 'FAILED'),
-             heartbeat_at_utc = ?
-         WHERE run_id = ? AND ${RUN_HAS_NOT_ENDED.sql}`,
-      )
-      .bind(runId, runId, runId, nowIso, runId, ...RUN_HAS_NOT_ENDED.params),
-    buildAuditLogStatement(db, {
-      actorEmail: operatorEmail,
-      actionType: "SYNC_START",
-      targetId: runId,
-      metadata: {
-        syncMode: runRow.sync_mode,
-        targetSubdistrictCode: runRow.target_subdistrict_code,
-        retryFailed: true,
-        requeuedCount,
-      },
-      createdAtUtc: nowIso,
-    }),
-  ]);
-
-  const updatedRow = await db
-    .prepare("SELECT * FROM sync_runs WHERE run_id = ?")
-    .bind(runId)
-    .first<SyncRunDbRow>();
-
+  const updatedRow = await loadSyncRunRow(db, runId);
   if (!updatedRow) {
     throw new SyncEngineError(
       500,
       "SYNC_RUN_READBACK_FAILED",
       "Updated sync run could not be loaded after re-queueing failed items.",
     );
+  }
+
+  // Another request changed the run first, so nothing was queued again. A paused run stays paused.
+  if (requeuedCount === 0 && updatedRow.status !== "PAUSED") {
+    if (updatedRow.status !== "RUNNING" && !(await hasFailedItems(db, runId))) {
+      throw noFailedItemsError(runId);
+    }
+    await throwRunningLockConflict(db);
   }
 
   return {
@@ -1206,13 +1234,7 @@ export async function stepManualSync(
     }
   } else if (isStale) {
     // Atomic CAS takeover of a stale lock: prevents two operators from double-stepping the same chunk
-    const takeoverResult = await takeOverStaleRun(
-      db,
-      runRow,
-      operatorEmail,
-      "CONTINUED",
-      stepStartIso,
-    );
+    const takeoverResult = await takeOverStaleRun(db, runRow, operatorEmail, stepStartIso);
     if ((takeoverResult.meta.changes ?? 0) !== 1) {
       const currentRow = await loadSyncRunRow(db, runId);
       if (currentRow?.status === "PAUSED") {
