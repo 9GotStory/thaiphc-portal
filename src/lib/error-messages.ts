@@ -108,7 +108,11 @@ export function describePortalUnknownError(
   error: unknown,
   fallbackMessage?: string | null,
 ): PortalErrorAlertAdvice {
-  if (error instanceof PortalApiError && error.retryAtUtc) {
+  if (
+    error instanceof PortalApiError &&
+    error.code === "ACTION_LIMIT_REACHED" &&
+    error.retryAtUtc
+  ) {
     return {
       // The wording the Product Owner approved, so nothing is added to it.
       titleTh: `ใช้ครบจำนวนที่กำหนดแล้ว ลองใหม่ได้เวลา ${formatBangkokRetryTime(error.retryAtUtc)} น.`,
