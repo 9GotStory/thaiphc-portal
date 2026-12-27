@@ -5,7 +5,7 @@ How engineering skills consume `9GotStory/thaiphc-portal` domain, architectural,
 ## Before exploring, read these
 
 - **[GLOSSARY.md](../../GLOSSARY.md)** at the repo root — authoritative ThaiPHC public-health domain vocabulary (kept strictly scoped to domain terms, never mixed with agent-governance terminology).
-- **[docs/adr/](../adr/)** — Architecture Decision Records (`0001`–`0004`); read every ADR touching the area you are about to work in.
+- **[docs/adr/](../adr/)** — Architecture Decision Records (`0001`–`0005`); read every ADR touching the area you are about to work in.
 - **[DESIGN.md](../../DESIGN.md)** — project-level visual, typography, color, layout, and interaction design system (required for UI work).
 - **[PRODUCT.md](../../PRODUCT.md)** — product purpose, users (`District Operator`, downstream `รพ.สต.` recipients), capabilities, and compliance constraints.
 
@@ -52,6 +52,6 @@ If a domain concept is not in `GLOSSARY.md` yet, either reconsider whether you a
 
 ## Flag ADR conflicts
 
-If your proposal or output contradicts an existing ADR (`0001`–`0004`), surface the conflict explicitly instead of silently overriding it:
+If your proposal or output contradicts an existing ADR (`0001`–`0005`), surface the conflict explicitly instead of silently overriding it:
 
 > _Contradicts ADR-0002 (read-only two-phase chunked Manual Sync with Worker Secrets), but worth reopening because..._
