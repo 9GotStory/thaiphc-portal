@@ -1,0 +1,35 @@
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+      include: scope
+    # An empty list stops Dependabot from creating its own labels.
+    labels: []
+    # Minor and patch updates share one pull request. Each major update gets its own.
+    # So does write-excel-file: it writes the exports, and its patch releases have
+    # changed types and cell output.
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+        exclude-patterns: [write-excel-file]
+    ignore:
+      # The type definitions follow the Node.js major version in `engines.node`.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+      include: scope
+    labels: []
+    groups:
+      github-actions:
+        patterns: ["*"]

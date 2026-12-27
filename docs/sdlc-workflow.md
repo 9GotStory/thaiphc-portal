@@ -48,6 +48,23 @@ Follow [docs/agent-workflow.md](./agent-workflow.md) and [docs/agents/issue-trac
    - Complete **Two-Axis `/code-review`** (Standards + Spec) against `main` per [docs/agent-workflow.md](./agent-workflow.md) and resolve all blocking findings before promoting to Staging or merging.
    - Commit clean, atomic, issue-scoped changes to the working branch.
 
+### Continuous Integration (every pull request and every push to `main`)
+
+[.github/workflows/ci.yml](../.github/workflows/ci.yml) runs three jobs on GitHub Actions. It uses no secrets and no Cloudflare credentials, and it never deploys. It repeats the local gate on a clean machine; it does not replace it.
+
+| Job | Fails when |
+| --- | --- |
+| **Check gate** | `npm ci` or `npm run check` fails on the Node.js version in `package.json` |
+| **Dependency audit** | A **high** or **critical** advisory has a fix that `npm audit fix` can apply, or no audit report is returned |
+| **Secret scan** | `gitleaks` finds a secret in any commit reachable from the checked-out one, or in the files |
+
+- **Why the audit does not fail on everything:** a run that fails on an advisory with no compatible fix would block all work, including unrelated fixes. Those advisories, and all moderate and low ones, appear as warnings on the run. If a warning concerns a production dependency (`npm audit --omit=dev`), open an issue for it.
+- **Never use `npm audit fix --force`:** it downgrades ExcelJS to `1.7.0`.
+- **After changing dependencies, run `npm ci` before `npm run check`:** `tsc -b` keeps its cache in `node_modules/.tmp`, and can pass on the old types until `npm ci` clears it.
+- **`write-excel-file` is pinned to `4.1.1`:** it writes the exports, and `4.1.23` breaks the typecheck. Update it on its own, and compare the exported workbooks.
+- **Dependabot** ([.github/dependabot.yml](../.github/dependabot.yml)) opens weekly pull requests for npm and GitHub Actions. It does not update the `gitleaks` version in the workflow; change the version and checksum there together.
+- **Required before merge:** the Product Owner turns this on in the repository settings. Until then a failing run is shown but does not stop a merge.
+
 ### Stage 2 — Staging Promotion & UAT (`staging`)
 
 *(Governance/documentation-only changes do not require Staging or Production deployment unless explicitly requested by the operator.)*
