@@ -79,5 +79,6 @@ Enable `District Operator` officers to filter, inspect, annotate, and export any
 - The Worker masks the text on output, so notes written before this rule are masked too. The stored text and its earlier versions do not change.
 - It masks 13-digit numbers, the bank account stored for that volunteer, and other numbers of 10 digits or more that do not look like a Thai phone number (9–10 digits starting with 0). Thai digits, and dashes or spaces between digits, make no difference. A line break ends a number.
 - A 13-digit number becomes `1-5406-xxxxx-xx-x`, and any other becomes `xxx-x-xx123-4`, as elsewhere in the portal.
-- Phone numbers stay readable, also beside another number. When digits separated only by spaces can be read in more than one way, they are masked.
+- Phone numbers and dates stay readable, also beside another number. Digits that are left beside each other, with only spaces or dashes between them, count as one number.
+- Digits such as `123 0812345678` can be a house number and a phone number, or a citizen ID in unusual groups. They are masked only when the last digit is a valid citizen ID check digit.
 - **Known limitation:** a 10-digit account that starts with 0, and is not the volunteer's stored account, looks like a phone number and is not masked.

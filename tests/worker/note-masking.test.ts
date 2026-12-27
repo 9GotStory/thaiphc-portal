@@ -80,6 +80,17 @@ describe("Seam 1 — Masking numbers typed into a Tracking Note", () => {
       `081 234 5678 ${MASKED_ID}`,
     ],
     ["a short number before it", "หมู่ 3 1540600001234", `หมู่ 3 ${MASKED_ID}`],
+    ["unusual groups after a short number", "หมู่ 5 154 0600001 234", "หมู่ xxx-x-xx123-4"],
+    [
+      "unusual groups after a phone number",
+      "081 234 5678 154 0600001 234",
+      "081 234 5678 1-5406-xxxxx-xx-x",
+    ],
+    [
+      "a valid check digit, although its end looks like a phone number",
+      "เลข 5 154 0600001231",
+      `เลข 5 ${MASKED_ID}`,
+    ],
     ["two of them", "1540600001234 1-5406-00001-23-4", `${MASKED_ID} ${MASKED_ID}`],
   ])("masks a citizen ID written with %s", async (_label, noteText, expected) => {
     await storeNote(noteText);
@@ -106,6 +117,7 @@ describe("Seam 1 — Masking numbers typed into a Tracking Note", () => {
     ["10 digits with dashes", "123-4-56789-0", "xxx-x-xx789-0"],
     ["12 digits starting with 0", "020123456789", "xxx-x-xx678-9"],
     ["12 digits starting with 0, in groups", "020 123 456 789", "xxx-x-xx678-9"],
+    ["12 digits that start like a spaced phone number", "08 1234 5678 90", "xxx-x-xx789-0"],
     ["15 digits", "123456789012345", "xxx-x-xx234-5"],
     ["a phone number beside it", "081-234-5678 123-4-56789-0", "081-234-5678 xxx-x-xx789-0"],
   ])("masks another number of %s", async (_label, noteText, expected) => {
@@ -126,12 +138,28 @@ describe("Seam 1 — Masking numbers typed into a Tracking Note", () => {
     ["two landlines", "054-591234 054-123-456"],
     ["one number per line", "0812345678\n0898765432"],
     ["a number after a house or postal code", "หมู่ 5 0812345678 สอง 54120 081-234-5678"],
+    ["a number beside others that make 13 digits", "บ้านเลขที่ 123 0812345678 100 บาท"],
+    ["a landline beside an emergency number", "โทร 054-591234 1669"],
+    ["two numbers in groups of 4, 3 and 3", "0812-345-678 0898-765-432"],
+    ["two landlines with spaces", "054 591234 054 591235"],
     ["a number after a date", "27-12-2569 0812345678"],
     ["dates, times and short numbers", "นัด 27-12-2569 14:30 น. บ้านเลขที่ 123 หมู่ 4 จ.แพร่ 54120"],
     ["an ISO date and time", "2026-12-27 10:30"],
   ])("leaves %s readable", async (_label, noteText) => {
     await storeNote(noteText);
     expect(await readMaskedNote()).toBe(noteText);
+  });
+
+  it.each([
+    ["phone numbers", `${"0812345678-".repeat(170)}1540600001234`],
+    ["zeros", `${"0".repeat(1900)}-1`],
+    ["single digits", "0 ".repeat(1000)],
+    ["gaps", `1${" -".repeat(990)}1`],
+  ])("reads the longest allowed note quickly when it is full of %s", async (_label, noteText) => {
+    await storeNote(noteText);
+    const startedAt = performance.now();
+    await readMaskedNote();
+    expect(performance.now() - startedAt).toBeLessThan(2000);
   });
 
   it("masks only the list and the Safe Handoff Export, and changes nothing that is stored", async () => {

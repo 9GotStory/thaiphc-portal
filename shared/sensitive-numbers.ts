@@ -6,40 +6,140 @@ export interface SensitiveNumber {
   digits: string;
 }
 
+/** Digits with nothing between them. A number is one group or several, with dashes or spaces. */
+interface DigitGroup {
+  start: number;
+  digits: string;
+  /** Joined to the group before it by a dash and no space, so it probably continues that number. */
+  afterDash: boolean;
+}
+
 const CITIZEN_ID_DIGITS = 13;
 const MIN_LONG_NUMBER_DIGITS = 10;
 /** A shorter stored value is a placeholder, and would match ordinary numbers in a note. */
 const MIN_STORED_ACCOUNT_DIGITS = 6;
 
-// A number does not start or end inside a longer one, or at a dash that continues it.
-const START = String.raw`(?<!\d)(?<!\d-)`;
-const END = String.raw`(?!-?\d)`;
-
-const MOBILE = String.raw`0[689](?:\d[ -]?\d{3}[ -]?\d{4}|\d[ -]?\d{4}[ -]?\d{3}|[ -]?\d{4}[ -]?\d{4})`;
-// Not with spaces: the start of a 12-digit account in groups of three would look the same.
-const LANDLINE = String.raw`0[2-7]\d?-?\d{3}-?\d{3,4}`;
-const PHONE = String.raw`(?:0\d{8,9}|${MOBILE}|${LANDLINE})`;
-const DATE = String.raw`(?:\d{1,2}-(?:0?[1-9]|1[0-2])-(?:19|2[0456])\d\d|(?:19|2[05])\d\d-(?:0[1-9]|1[0-2])-\d\d)`;
-
-const DIGIT_RUN = /\d(?:[ -]*\d)*/g;
-const CITIZEN_ID = new RegExp(
-  String.raw`${START}(?:\d{13}|\d[ -]+\d{4}[ -]+\d{5}[ -]+\d\d[ -]+\d)${END}`,
-  "g",
-);
-const PHONES_OR_DATE = new RegExp(`${START}(?:${PHONE}(?:[ -]*${PHONE})*|${DATE})${END}`, "g");
-const UNBROKEN_LONG_NUMBER = new RegExp(String.raw`${START}\d{10,}${END}`, "g");
-const PHONE_LENGTH_FROM_ZERO = /^0\d{9}$/;
+/** Group lengths, as in the printed form `1-5406-00001-23-4`. */
+const CITIZEN_ID_SHAPES = new Set(["13", "1-4-5-2-1"]);
+const MOBILE_SHAPES = new Set(["3-3-4", "3-4-3", "3-7", "4-3-3", "4-6", "6-4", "2-4-4", "2-8"]);
+const LANDLINE_SHAPES = new Set(["3-6", "3-3-3", "2-3-4", "2-7"]);
+const DATE_RE =
+  /^(?:\d{1,2}-(?:0?[1-9]|1[0-2])-(?:19|2[0456])\d\d|(?:19|2[05])\d\d-(?:0[1-9]|1[0-2])-\d\d)$/;
 
 /** Uses ASCII digits, dashes and spaces, and keeps every character at the same position. */
 function normalizeNumberText(text: string): string {
   return text
     .replace(/[๐-๙]/g, (digit) => String(digit.charCodeAt(0) - "๐".charCodeAt(0)))
     .replace(/[\u2010-\u2015\u2212\ufe58\ufe63\uff0d]/g, "-")
-    .replace(/[^\S\r\n]|[\u00ad\u200b-\u200d\u2060]/g, " ");
+    .replace(/[^\S\r\n]|[\u00ad\u200b-\u200f\u2060]/g, " ");
 }
 
 function toDigits(text: string): string {
   return text.replace(/\D/g, "");
+}
+
+function joinDigits(groups: readonly DigitGroup[]): string {
+  return groups.map((group) => group.digits).join("");
+}
+
+function shapeOf(groups: readonly DigitGroup[]): string {
+  return groups.map((group) => group.digits.length).join("-");
+}
+
+function hasSpaces(groups: readonly DigitGroup[]): boolean {
+  return groups.slice(1).some((group) => !group.afterDash);
+}
+
+/** Splits the text into runs of digit groups that only dashes and spaces separate. */
+function findDigitRuns(normalizedText: string): DigitGroup[][] {
+  const runs: DigitGroup[][] = [];
+  let previousEnd = -1;
+  for (const { 0: digits, index: start } of normalizedText.matchAll(/\d+/g)) {
+    const gap = previousEnd < 0 ? null : normalizedText.slice(previousEnd, start);
+    if (gap !== null && /^[ -]+$/.test(gap)) {
+      runs.at(-1)!.push({ start, digits, afterDash: !gap.includes(" ") });
+    } else {
+      runs.push([{ start, digits, afterDash: false }]);
+    }
+    previousEnd = start + digits.length;
+  }
+  return runs;
+}
+
+function isCitizenId(groups: readonly DigitGroup[]): boolean {
+  return CITIZEN_ID_SHAPES.has(shapeOf(groups));
+}
+
+/** The last digit of a citizen ID is calculated from the others. */
+function hasCitizenIdCheckDigit(groups: readonly DigitGroup[]): boolean {
+  const digits = joinDigits(groups);
+  if (digits.length !== CITIZEN_ID_DIGITS || digits.startsWith("0")) {
+    return false;
+  }
+  const values = Array.from(digits, Number);
+  const sum = values.slice(0, -1).reduce((total, value, index) => total + value * (13 - index), 0);
+  return (11 - (sum % 11)) % 10 === values.at(-1);
+}
+
+function isPhoneNumber(groups: readonly DigitGroup[]): boolean {
+  if (groups.length === 1) {
+    return /^0\d{8,9}$/.test(groups[0]!.digits);
+  }
+  const digits = joinDigits(groups);
+  const shape = shapeOf(groups);
+  return (
+    (/^0[689]\d{8}$/.test(digits) && MOBILE_SHAPES.has(shape)) ||
+    (/^0[2-7]\d{7}$/.test(digits) && LANDLINE_SHAPES.has(shape))
+  );
+}
+
+function isDate(groups: readonly DigitGroup[]): boolean {
+  return !hasSpaces(groups) && DATE_RE.test(groups.map((group) => group.digits).join("-"));
+}
+
+function isPhoneNumberOrDate(groups: readonly DigitGroup[]): boolean {
+  return isPhoneNumber(groups) || isDate(groups);
+}
+
+/**
+ * Clear also beside other digits. The start of an account written in groups with spaces can look
+ * like a landline or like `08 1234 5678`, so those count only when no other digits are left over.
+ */
+function isClearPhoneNumberOrDate(groups: readonly DigitGroup[]): boolean {
+  return isPhoneNumberOrDate(groups) && (!hasSpaces(groups) || /^0[689]\d/.test(groups[0]!.digits));
+}
+
+/** The groups from `from` that match, as an end index, or null. No pattern has more digits. */
+function matchFrom(
+  groups: readonly DigitGroup[],
+  from: number,
+  maxDigits: number,
+  matches: (candidate: readonly DigitGroup[]) => boolean,
+): number | null {
+  let digitCount = 0;
+  for (let to = from + 1; to <= groups.length; to += 1) {
+    digitCount += groups[to - 1]!.digits.length;
+    if (digitCount > maxDigits) {
+      return null;
+    }
+    if (matches(groups.slice(from, to))) {
+      return to;
+    }
+  }
+  return null;
+}
+
+/** Whether the groups are phone numbers and dates from start to end, with nothing left over. */
+function isOnlyPhoneNumbersAndDates(groups: readonly DigitGroup[]): boolean {
+  let position = 0;
+  while (position < groups.length) {
+    const end = matchFrom(groups, position, MIN_LONG_NUMBER_DIGITS, isPhoneNumberOrDate);
+    if (end === null) {
+      return false;
+    }
+    position = end;
+  }
+  return true;
 }
 
 /**
@@ -48,52 +148,66 @@ function toDigits(text: string): string {
  * not look like a Thai phone number (9–10 digits starting with 0). Thai digits, dashes and
  * spaces are understood; a line break ends a number.
  *
- * Numbers with only spaces between them can be read in more than one way. The order below decides:
- * phone numbers and dates are set aside when they are clear, and what is left counts as one number.
+ * Numbers with only spaces between them can be read in more than one way. Clear phone numbers and
+ * dates are set aside, and the digits that are left beside each other count as one number.
  */
 export function findSensitiveNumbers(
   text: string,
   storedBankAccount: string | null,
 ): SensitiveNumber[] {
   const found: SensitiveNumber[] = [];
-  let remaining = normalizeNumberText(text);
 
-  /** Takes matches out of the text, so that later steps see only what is left. */
-  function take(
-    pattern: RegExp,
-    {
-      sensitive = true,
-      when = () => true,
-    }: {
-      sensitive?: boolean;
-      when?: (digits: string) => boolean;
-    } = {},
-  ): void {
-    remaining = remaining.replace(pattern, (match: string, start: number) => {
-      const digits = toDigits(match);
-      if (!when(digits)) {
-        return match;
-      }
-      if (sensitive) {
-        found.push({ start, end: start + match.length, digits });
-      }
-      return "\n".repeat(match.length);
+  function hide(groups: readonly DigitGroup[]): void {
+    const last = groups.at(-1)!;
+    found.push({
+      start: groups[0]!.start,
+      end: last.start + last.digits.length,
+      digits: joinDigits(groups),
     });
   }
 
-  take(DIGIT_RUN, { when: (digits) => digits.length === CITIZEN_ID_DIGITS });
-  const accountDigits = toDigits(normalizeNumberText(storedBankAccount ?? ""));
-  if (accountDigits.length >= MIN_STORED_ACCOUNT_DIGITS) {
-    const typedAccount = Array.from(accountDigits).join("[ -]*");
-    take(new RegExp(String.raw`(?<!\d)${typedAccount}(?!\d)`, "g"));
+  /** Passes each match to `onMatch` and returns the pieces of the run that are left. */
+  function cutOut(
+    run: readonly DigitGroup[],
+    maxDigits: number,
+    matches: (candidate: readonly DigitGroup[]) => boolean,
+    onMatch: (groups: readonly DigitGroup[]) => void = () => {},
+  ): DigitGroup[][] {
+    const left: DigitGroup[][] = [];
+    let leftFrom = 0;
+    let position = 0;
+    while (position < run.length) {
+      const startsNumber = position === leftFrom || !run[position]!.afterDash;
+      const end = startsNumber ? matchFrom(run, position, maxDigits, matches) : null;
+      if (end === null || run[end]?.afterDash) {
+        position += 1;
+        continue;
+      }
+      onMatch(run.slice(position, end));
+      left.push(run.slice(leftFrom, position));
+      position = end;
+      leftFrom = end;
+    }
+    left.push(run.slice(leftFrom));
+    return left.filter((piece) => piece.length > 0);
   }
-  take(CITIZEN_ID);
-  take(PHONES_OR_DATE, { sensitive: false });
-  take(UNBROKEN_LONG_NUMBER);
-  take(DIGIT_RUN, {
-    when: (digits) =>
-      digits.length >= MIN_LONG_NUMBER_DIGITS && !PHONE_LENGTH_FROM_ZERO.test(digits),
-  });
+
+  const account = toDigits(normalizeNumberText(storedBankAccount ?? ""));
+  const isStoredAccount = (groups: readonly DigitGroup[]) =>
+    account.length >= MIN_STORED_ACCOUNT_DIGITS && joinDigits(groups) === account;
+
+  findDigitRuns(normalizeNumberText(text))
+    .flatMap((run) => cutOut(run, account.length, isStoredAccount, hide))
+    .flatMap((run) => cutOut(run, CITIZEN_ID_DIGITS, isCitizenId, hide))
+    .filter((run) => !isOnlyPhoneNumbersAndDates(run))
+    .flatMap((run) => cutOut(run, CITIZEN_ID_DIGITS, hasCitizenIdCheckDigit, hide))
+    .flatMap((run) => cutOut(run, MIN_LONG_NUMBER_DIGITS, isClearPhoneNumberOrDate))
+    .forEach((run) => {
+      const digits = joinDigits(run);
+      if (digits.length >= MIN_LONG_NUMBER_DIGITS && !/^0\d{9}$/.test(digits)) {
+        hide(run);
+      }
+    });
 
   return found.sort((a, b) => a.start - b.start);
 }
@@ -111,7 +225,11 @@ export function mayContainSensitiveNumber(text: string, bankAccountMasked: strin
   if (lastFourDigits.length !== 4) {
     return false;
   }
-  const typedEnding = Array.from(lastFourDigits).join("[ -]*");
-  const sixDigitsOrMore = String.raw`\d[ -]*\d[ -]*${typedEnding}(?!\d)`;
-  return new RegExp(sixDigitsOrMore).test(normalizeNumberText(text));
+  return findDigitRuns(normalizeNumberText(text)).some((run) =>
+    run.some((_group, index) => {
+      // Six digits or more, of which the last four are enough to compare.
+      const upToHere = joinDigits(run.slice(Math.max(0, index - 5), index + 1));
+      return upToHere.length >= MIN_STORED_ACCOUNT_DIGITS && upToHere.endsWith(lastFourDigits);
+    }),
+  );
 }
