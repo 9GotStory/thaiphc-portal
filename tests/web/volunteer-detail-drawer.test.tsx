@@ -13,13 +13,14 @@ import {
 } from "../../shared/contracts.ts";
 import { App } from "../../src/App.tsx";
 import { createMockPortalApi } from "../../src/api/mock-portal-api.ts";
-import type { PortalApiClient } from "../../src/api/portal-api-client.ts";
+import { PortalApiError, type PortalApiClient } from "../../src/api/portal-api-client.ts";
 
-function renderApp(apiClient: PortalApiClient) {
+function renderApp(apiClient: PortalApiClient, staleTime = 0) {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: {
         retry: false,
+        staleTime,
       },
     },
   });
@@ -690,7 +691,7 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
 
     window.history.forward();
     const reopenedDialog = await screen.findByRole("dialog", { name: /นายสมชาย ใจดี/ });
-    expect(reopenedDialog).toHaveTextContent("1-5406-xxxxx-xx-x");
+    await waitFor(() => expect(reopenedDialog).toHaveTextContent("1-5406-xxxxx-xx-x"));
     expect(reopenedDialog).not.toHaveTextContent(RAW_CITIZEN);
     expect(reopenedDialog).not.toHaveTextContent(RAW_SPOUSE_CITIZEN);
     expect(reopenedDialog).not.toHaveTextContent(RAW_CHILD_CITIZEN);
@@ -897,6 +898,31 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
     expect(await screen.findByText("โหลดข้อมูลล่าสุดไม่สำเร็จ")).toBeVisible();
     expect(screen.getByText("บันทึกการแก้ไขสำเร็จ")).toBeVisible();
     expect(screen.getByLabelText("รายละเอียดบันทึกติดตาม")).toHaveValue("ร่างบันทึกใหม่ที่ยังเขียนอยู่");
+  });
+
+  it("asks for the profile again on every opening, and shows an error instead of an earlier copy when it is withheld", async () => {
+    const user = userEvent.setup();
+    const api = createMockPortalApi({
+      volunteers: MOCK_LIST_RESPONSE,
+      volunteerDetails: { "osm-drawer-01": makeMockDetail() },
+    });
+    const getVolunteerDetail = api.getVolunteerDetail;
+    vi.spyOn(api, "getVolunteerDetail")
+      .mockImplementationOnce(getVolunteerDetail)
+      .mockRejectedValueOnce(new PortalApiError(500, "HTTP_500", "Request failed with status 500"));
+    // The shipped portal treats data as fresh for a minute, which must not skip a Profile View.
+    renderApp(api, 60_000);
+    await user.click(await screen.findByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ }));
+    const openButton = await screen.findByRole("button", { name: /เปิดโปรไฟล์ นายสมชาย ใจดี/ });
+    await user.click(openButton);
+    expect(await screen.findByText("somchai@example.test")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "ปิดหน้าต่างรายละเอียด อสม." }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    await user.click(openButton);
+
+    expect(await screen.findByText("ไม่สามารถโหลดระเบียน อสม. ได้")).toBeVisible();
+    expect(screen.queryByText("somchai@example.test")).not.toBeInTheDocument();
   });
 
   it.each([

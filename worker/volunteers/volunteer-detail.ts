@@ -33,6 +33,7 @@ import {
   trimOrNull,
   type TrackingNoteDbRow,
 } from "./volunteer-helpers.ts";
+import { buildProfileViewStatement } from "./profile-view.ts";
 import { VolunteerQueryError } from "./volunteer-list.ts";
 
 interface ProfileDetailRow {
@@ -368,9 +369,12 @@ function mapFamilyMember(row: FamilyRow, lookups: LookupMaps): VolunteerFamilyMe
   };
 }
 
+/** Returns one Volunteer Profile, and records the Profile View before returning it. */
 export async function getVolunteerProfileDetail(
   db: D1Database,
   rawOsmId: string,
+  actorEmail: string,
+  now: () => number = Date.now,
 ): Promise<VolunteerProfileDetailResponse> {
   const osmId = rawOsmId.trim();
   if (!osmId) {
@@ -435,7 +439,8 @@ export async function getVolunteerProfileDetail(
   const defectRows = (volunteerBatch[8]?.results ?? []) as unknown as DefectRow[];
   const noteRows = (volunteerBatch[9]?.results ?? []) as unknown as TrackingNoteDbRow[];
 
-  // Batch 2: All 11 Profile Lookup tables in 1 atomic D1 batch (1 D1 subrequest)
+  // Batch 2: All 11 Profile Lookup tables + the Profile View audit entry in 1 atomic D1 batch (1 D1 subrequest)
+  // If the entry cannot be written, the batch throws and the profile is not returned.
   const lookupBatch = await db.batch([
     db.prepare(
       "SELECT code, name_th, district_code, district_name_th, province_code, province_name_th FROM lookup_subdistricts",
@@ -452,6 +457,7 @@ export async function getVolunteerProfileDetail(
     db.prepare("SELECT code, name_th FROM lookup_special_skills"),
     db.prepare("SELECT code, name_th FROM lookup_club_positions"),
     db.prepare("SELECT code, name_th FROM lookup_training_courses"),
+    buildProfileViewStatement(db, osmId, actorEmail, now()),
   ]);
 
   const subdistrictLookupRows = (lookupBatch[0]?.results ??

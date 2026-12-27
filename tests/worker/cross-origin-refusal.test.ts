@@ -139,7 +139,7 @@ describe("Seam 1 — requests from other websites", () => {
     expect(
       (await send({ method: "POST", path: `/api/volunteers/${OSM_ID}/notes`, body: NOTE })).status,
     ).toBe(201);
-    expect(await countWrites()).toEqual({ audit_logs: 2, tracking_notes: 1, sync_runs: 0 });
+    expect(await countWrites()).toEqual({ audit_logs: 3, tracking_notes: 1, sync_runs: 0 });
   });
 
   it.each([

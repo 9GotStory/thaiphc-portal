@@ -167,8 +167,14 @@ export function createApp(deps?: AppDependencies): Hono<AppBindings> {
   });
 
   app.get("/api/volunteers/:osmId", async (c) => {
+    const operator = c.get("operator");
     try {
-      const detail = await getVolunteerProfileDetail(c.env.DB, c.req.param("osmId"));
+      const detail = await getVolunteerProfileDetail(
+        c.env.DB,
+        c.req.param("osmId"),
+        operator.email,
+        nowFn,
+      );
       return c.json(detail, 200);
     } catch (error) {
       return mapVolunteerError(c, error);

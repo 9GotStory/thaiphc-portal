@@ -6,6 +6,7 @@ export type AuthMode = "cloudflare_access" | "local_dev";
 export type AuditActionType =
   | "SYNC_START"
   | "SYNC_COMPLETE"
+  | "PROFILE_VIEW"
   | "PII_REVEAL"
   | "EXPORT_SAFE"
   | "EXPORT_FULL"

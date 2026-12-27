@@ -244,6 +244,8 @@ export function VolunteerDetailDrawer({
   const detailQuery = useQuery({
     queryKey: ["volunteer-detail", osmId],
     queryFn: () => apiClient.getVolunteerDetail(osmId),
+    // Drop the profile on close: each opening must reach the Worker, which records the Profile View.
+    gcTime: 0,
   });
 
   async function confirmPiiReveal() {
