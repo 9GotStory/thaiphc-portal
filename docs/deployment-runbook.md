@@ -264,12 +264,13 @@ Complete every check on the deployed **Staging** Worker (`thaiphc-staging`) and 
 - [ ] **Multi-Filter Audit List & Default Masking:** Combinable filters (subdistrict, village, health service, severity, `Quality Rule`, `MISSING_IN_SOURCE`, allowance status, `hasNote`, debounced search) and server-side pagination work cleanly; `citizen_id` renders masked (`1-5406-xxxxx-xx-x`) by default.
 - [ ] **Citizen ID Search:** A complete citizen ID finds its volunteer with and without dashes; 12 digits and the masked form find nobody. The Section 7 query shows who searched and which volunteer was found, or that none was found, and no digits.
 - [ ] **6-Section Drawer & Audited PII Reveal:** All 6 ThaiPHC tabs display resolved Thai lookup labels and inline defect highlights; clicking **แสดงข้อมูลเต็ม** reveals unmasked `citizen_id`, `bank_account_number`, and spouse/children `citizen_id` for that single volunteer only, records `PII_REVEAL` in `audit_logs`, and automatically re-masks when the drawer closes.
+- [ ] **Reveal Limit:** For one operator, the 61st **แสดงข้อมูลเต็ม** within an hour shows `ใช้ครบจำนวนที่กำหนดแล้ว ลองใหม่ได้เวลา … น.` and no data. Another operator can still reveal, and browsing and searching still work.
 - [ ] **Recorded Profile Views:** Two operators open the same `Volunteer Profile`, and one reopens it within 10 minutes. The Section 7 query lists each operator once.
 - [ ] **Internal `Tracking Note` Persistence:** Creating and editing a `Tracking Note` records `NOTE_UPSERT` in `audit_logs`, displays immediately in the table, survives subsequent `Manual Sync` runs, and never transmits data back to ThaiPHC.
 
 ### 5.4 Dual-Mode Client-Side Excel Export & Security Hygiene
 - [ ] **`Safe Handoff Export` (for รพ.สต.):** Downloads `.xlsx` in browser containing masked `citizen_id`, Thai missing-fields summary, latest `Tracking Note`, plain-text (`@`) identifier columns, formula-injection neutralization, and **strictly zero** raw citizen IDs, bank account numbers, spouse, or children data; writes `EXPORT_SAFE` to `audit_logs`.
-- [ ] **`Full Audit Export` (for สสอ.):** Downloads `.xlsx` in both 8-sheet 6-section and 1-sheet audit layouts with leading zeros preserved as text (`@`) and formula neutralization; writes `EXPORT_FULL` to `audit_logs`.
+- [ ] **`Full Audit Export` (for สสอ.):** Downloads `.xlsx` in both 8-sheet 6-section and 1-sheet audit layouts with leading zeros preserved as text (`@`) and formula neutralization; writes `EXPORT_FULL` to `audit_logs`. The 11th export within 24 hours shows the limit message and downloads nothing, while `Safe Handoff Export` still works.
 - [ ] **Browser & Storage Hygiene:** DevTools confirms zero entries in `localStorage`, `sessionStorage`, or portal-set cookies, zero console errors, and zero leaked ThaiPHC credentials, JWTs, or unmasked PII in logs or error banners.
 - [ ] **`thaiphc-data-connector` Untouched:** Confirm the existing GAS + Google Sheets connector remains completely unmodified and passing its own checks.
 
@@ -349,6 +350,8 @@ WHERE action_type = 'PII_REVEAL'
 GROUP BY day_th, actor_email
 ORDER BY day_th DESC, reveals DESC;"
 ```
+
+Each operator may make 60 reveals per hour and 10 `Full Audit Export` downloads in 24 hours, over rolling windows. The Worker counts these same rows, so a limit cannot be reset by hand; it ends by itself. A refused attempt adds no row. To change a limit, edit `ACTION_LIMITS` in `worker/audit/action-limits.ts` and release as usual.
 
 **Exports per operator per day** (`rows_exported` adds up the volunteers in every file):
 

@@ -30,6 +30,7 @@ import {
   type VolunteerSpecialSkillDetail,
   type VolunteerTrainingDetail,
 } from "../../shared/contracts.ts";
+import { assertActionAllowed, recordLimitedAction } from "../audit/action-limits.ts";
 import { writeAuditLog } from "../audit/audit-log.ts";
 import { maskThaiCitizenId } from "../privacy/pii-mask.ts";
 import {
@@ -445,6 +446,10 @@ export async function exportVolunteers(
   const mode = validateExportMode(rawQuery.mode);
   const query = validateVolunteerFilterQuery(rawQuery);
   const exportedAtMs = nowFn();
+  if (mode === "full") {
+    // Refuse early, before reading the profiles or recording a search that will show nothing.
+    await assertActionAllowed(db, actorEmail, "EXPORT_FULL", exportedAtMs);
+  }
   await recordCitizenIdSearch(db, query, actorEmail, exportedAtMs);
   const { whereSql, params } = buildVolunteerWhereClause(query);
   const appliedFilters = toAppliedFiltersSummary(query);
@@ -990,17 +995,20 @@ export async function exportVolunteers(
     };
   });
 
-  await writeAuditLog(db, {
-    actorEmail,
-    actionType: "EXPORT_FULL",
-    targetId: "volunteers:full",
-    metadata: {
-      mode: "full",
-      rowCount: items.length,
-      appliedFilters,
+  await recordLimitedAction(
+    db,
+    {
+      actorEmail,
+      actionType: "EXPORT_FULL",
+      targetId: "volunteers:full",
+      metadata: {
+        mode: "full",
+        rowCount: items.length,
+        appliedFilters,
+      },
     },
-    createdAtUtc: exportedAtUtc,
-  });
+    exportedAtMs,
+  );
 
   const response: FullAuditExportResponse = {
     mode: "full",

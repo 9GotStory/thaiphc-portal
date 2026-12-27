@@ -75,6 +75,8 @@ export interface ApiErrorResponse {
   error: {
     code: string;
     message: string;
+    /** Set when a limit was reached: the earliest time at which another attempt succeeds. */
+    retryAtUtc?: string;
   };
 }
 

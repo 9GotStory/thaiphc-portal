@@ -16,7 +16,7 @@ import {
 } from "../../shared/contracts.ts";
 import { App } from "../../src/App.tsx";
 import { createMockPortalApi } from "../../src/api/mock-portal-api.ts";
-import type { PortalApiClient } from "../../src/api/portal-api-client.ts";
+import { PortalApiError, type PortalApiClient } from "../../src/api/portal-api-client.ts";
 import {
   buildFullAuditWorkbookBlob,
   buildSafeHandoffWorkbookBlob,
@@ -1188,5 +1188,44 @@ describe("Seam 2 — Dual-Mode Export Modal UI (Volunteer Audit Workspace & Qual
     expect(trigger).toHaveFocus();
     await user.click(trigger);
     expect(screen.getByRole("radio", { name: /Safe Handoff Export/ })).toBeChecked();
+  });
+
+  it("shows when the next Full Audit Export is possible after the limit, and still offers Safe Handoff Export", async () => {
+    const user = userEvent.setup();
+    const api = createMockPortalApi();
+    vi.spyOn(api, "getDashboardSummary").mockResolvedValue(DASHBOARD_FOR_EXPORT);
+    const exportRequest = vi
+      .spyOn(api, "exportVolunteers")
+      .mockRejectedValueOnce(
+        new PortalApiError(
+          429,
+          "ACTION_LIMIT_REACHED",
+          "The EXPORT_FULL limit for this operator is used up.",
+          // Midnight in Thailand
+          { retryAtUtc: "2026-12-27T17:00:00.000Z" },
+        ),
+      )
+      .mockResolvedValueOnce(SAMPLE_SAFE_PAYLOAD);
+    URL.createObjectURL = vi.fn(() => "blob:synthetic-safe");
+    URL.revokeObjectURL = vi.fn();
+
+    renderApp(api);
+    const trigger = await screen.findByRole("button", { name: /^ส่งออก Excel/ });
+    await user.click(trigger);
+    const dialog = screen.getByRole("dialog", { name: /ส่งออกไฟล์ Excel/ });
+    await user.click(within(dialog).getByRole("radio", { name: /Full Audit Export/ }));
+    await user.click(within(dialog).getByRole("checkbox", { name: /ยืนยันว่าไฟล์ฉบับเต็มนี้/ }));
+    await user.click(within(dialog).getByRole("button", { name: /ยืนยันดาวน์โหลด Full Audit/ }));
+
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert.textContent).toBe("ใช้ครบจำนวนที่กำหนดแล้ว ลองใหม่ได้เวลา 00:00 น.");
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+    // One attempt sends one request: the workbook choice never reaches the Worker.
+    expect(exportRequest).toHaveBeenCalledTimes(1);
+
+    await user.click(within(dialog).getByRole("radio", { name: /Safe Handoff Export/ }));
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: /ดาวน์โหลด Safe Handoff/ }));
+    expect(await within(dialog).findByText(/ดาวน์โหลดไฟล์สำเร็จ/)).toBeVisible();
   });
 });
