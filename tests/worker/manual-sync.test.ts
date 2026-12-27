@@ -1,3 +1,4 @@
+import type { D1Database, D1PreparedStatement } from "@cloudflare/workers-types";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../../worker/app.ts";
 import type { WorkerEnv } from "../../worker/env.ts";
@@ -2706,6 +2707,55 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
         ]);
       },
     );
+
+    it("completes a run paused during planning on resume even if ThaiPHC listed no volunteers", async () => {
+      const portal = createSyncPortal(0);
+      const { post, plan } = portal;
+      actDuring(portal, ASSIGNMENTS_PATH, async (runId) => {
+        expect((await post(`${runId}/pause`)).status).toBe(200);
+      });
+
+      const runId = await plan();
+      expect(await readRunStatus(runId)).toBe("PAUSED");
+      const resumed = await post(`${runId}/step`);
+      expect(await resumed.json()).toMatchObject({ done: true, run: { status: "COMPLETED" } });
+      expect((await readEvents(runId)).map(([action]) => action)).toEqual([
+        "SYNC_PAUSE",
+        "SYNC_START",
+        "SYNC_COMPLETE",
+      ]);
+    });
+
+    it("does not say a run has ended when its slow planning finished just before it was expired", async () => {
+      const portal = createSyncPortal(3);
+      const { state, post, plan } = portal;
+      const harness = d1;
+      let early: Promise<Response> | undefined;
+      actDuring(portal, ASSIGNMENTS_PATH, async (runId) => {
+        state.nowMs += FIFTEEN_MINUTES_MS;
+        await new Promise<void>((stepIsExpiring) => {
+          // Only this step gets a database that holds its expiry until the plan is stored
+          const slowDb = {
+            prepare: (sql: string) => harness.db.prepare(sql),
+            batch: async (statements: D1PreparedStatement[]) => {
+              stepIsExpiring();
+              await expect.poll(() => countQueued(runId), { timeout: 5000 }).toBe(3);
+              return harness.db.batch(statements);
+            },
+          } as unknown as D1Database;
+          d1 = { ...harness, db: slowDb };
+          early = post(`${runId}/step`);
+          d1 = harness;
+        });
+      });
+
+      const runId = await plan();
+      const response = await early!;
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ error: { code: "SYNC_PLAN_NOT_READY" } });
+      expect(await readRunStatus(runId)).toBe("RUNNING");
+      expect((await post(`${runId}/step`)).status).toBe(200);
+    });
 
     it("marks a paused run as failed when its planning fails, because it has no queue to resume", async () => {
       const portal = createSyncPortal(3);

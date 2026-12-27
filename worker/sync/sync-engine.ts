@@ -199,12 +199,17 @@ function isRunStale(heartbeatAtUtc: string, nowMs: number): boolean {
   return nowMs - heartbeatMs >= SYNC_LOCK_TTL_MS;
 }
 
-/**
- * Whether the plan of a run has been stored: only that sets the source total. A plan for which
- * ThaiPHC listed no volunteers at all also counts as not stored; it has no queue to continue.
- */
-function isRunPlanned(row: SyncRunDbRow): boolean {
-  return row.total_in_source > 0;
+/** Whether the plan of a run has been stored. */
+async function isRunPlanned(db: D1Database, row: SyncRunDbRow): Promise<boolean> {
+  if (row.total_in_source > 0) {
+    return true;
+  }
+  // ThaiPHC may have listed no volunteers at all. SYNC_START is stored together with the plan.
+  const start = await db
+    .prepare("SELECT 1 FROM audit_logs WHERE action_type = ? AND target_id = ? LIMIT 1")
+    .bind("SYNC_START" satisfies AuditActionType, row.run_id)
+    .first();
+  return start !== null;
 }
 
 function planExpiredError(runId: string): SyncEngineError {
@@ -459,15 +464,15 @@ async function expireStaleOrThrowLockConflict(
   await expireSilentRun(db, activeRow, operatorEmail, nowIso);
 }
 
-/** Ends a silent run and records who did it. Changes nothing if another request was first. */
+/** Ends a silent run and records who did it. Returns false if another request changed it first. */
 async function expireSilentRun(
   db: D1Database,
   runRow: SyncRunDbRow,
   operatorEmail: string,
   nowIso: string,
-): Promise<void> {
+): Promise<boolean> {
   const guard = runIsUnchangedSince(runRow.status, runRow.heartbeat_at_utc);
-  await db.batch([
+  const [takeover] = await db.batch([
     buildSyncTakeoverStatement(db, runRow.run_id, guard, {
       operatorEmail,
       outcome: "EXPIRED",
@@ -475,6 +480,7 @@ async function expireSilentRun(
     }),
     ...buildFailRunStatements(db, runRow.run_id, guard, nowIso, "STALE_LOCK_EXPIRED"),
   ]);
+  return (takeover!.meta.changes ?? 0) > 0;
 }
 
 /** Renews a stale lock and records who took it over. Changes nothing if another request was first. */
@@ -1127,9 +1133,8 @@ export async function stepManualSync(
   const isStale = isRunStale(runRow.heartbeat_at_utc, stepStartMs);
 
   // Stepping an empty queue would complete the run before its plan is stored
-  if (!isRunPlanned(runRow)) {
-    if (isStale) {
-      await expireSilentRun(db, runRow, operatorEmail, stepStartIso);
+  if (!(await isRunPlanned(db, runRow))) {
+    if (isStale && (await expireSilentRun(db, runRow, operatorEmail, stepStartIso))) {
       throw planExpiredError(runId);
     }
     throw new SyncEngineError(
@@ -1138,6 +1143,9 @@ export async function stepManualSync(
       `Sync run "${runId}" is still being planned. Try again when its Sync Queue is ready.`,
     );
   }
+
+  // The heartbeat of the run while this step holds it
+  let heldSinceIso = runRow.heartbeat_at_utc;
 
   if (runRow.status === "PAUSED") {
     await expireStaleOrThrowLockConflict(db, operatorEmail, stepStartMs, stepStartIso, runId);
@@ -1153,6 +1161,7 @@ export async function stepManualSync(
       if ((resumeResult.meta.changes ?? 0) !== 1) {
         await throwRunningLockConflict(db);
       }
+      heldSinceIso = stepStartIso;
     } catch (error) {
       if (isUniqueConstraintError(error)) {
         await throwRunningLockConflict(db);
@@ -1171,6 +1180,7 @@ export async function stepManualSync(
     if ((takeoverResult.meta.changes ?? 0) !== 1) {
       await throwRunningLockConflict(db);
     }
+    heldSinceIso = stepStartIso;
   }
 
   const sessionRow = await db
@@ -1186,10 +1196,7 @@ export async function stepManualSync(
   let tokenRefreshed = false;
 
   // Someone else may pause and resume the run while this step waits for ThaiPHC. It is theirs then.
-  const runIsHeldByThisStep = runIsUnchangedSince(
-    "RUNNING",
-    runRow.status === "PAUSED" || isStale ? stepStartIso : runRow.heartbeat_at_utc,
-  );
+  const runIsHeldByThisStep = runIsUnchangedSince("RUNNING", heldSinceIso);
 
   async function pauseRunOnAuthFailure(error: unknown): Promise<void> {
     const nowIso = new Date(nowFn()).toISOString();
