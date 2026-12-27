@@ -139,7 +139,8 @@ flowchart LR
 thaiphc-portal/
 ├── migrations/          # Forward-only D1 SQL migrations (0001–0006)
 ├── shared/
-│   └── contracts.ts     # Shared TypeScript contracts, geographic scope, 27 Quality Rules
+│   ├── contracts.ts     # Shared TypeScript contracts, geographic scope, 27 Quality Rules
+│   └── sensitive-numbers.ts # Finds citizen IDs and bank accounts typed into free text
 ├── worker/
 │   ├── app.ts           # Hono API routes & middleware wiring
 │   ├── auth/            # Cloudflare Access JWT verification & middleware

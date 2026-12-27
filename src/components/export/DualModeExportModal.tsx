@@ -16,6 +16,7 @@ import type {
   VolunteerExportMode,
 } from "../../../shared/contracts.ts";
 import type { PortalApiClient } from "../../api/portal-api-client.ts";
+import { triggerBlobDownload } from "../../lib/blob-download.ts";
 import { formatNumber } from "../../lib/formatters.ts";
 import { useDialogFocusTrap } from "../../lib/use-dialog-focus-trap.ts";
 import { PortalErrorAlert } from "../PortalErrorAlert.tsx";
@@ -94,12 +95,8 @@ export function DualModeExportModal({
       setPhase({ status: "building" });
 
       // Code-split client-side .xlsx generation so initial SPA load pays zero workbook bundle cost
-      const {
-        buildExportFilename,
-        buildFullAuditWorkbookBlob,
-        buildSafeHandoffWorkbookBlob,
-        triggerBlobDownload,
-      } = await import("../../lib/excel-export.ts");
+      const { buildExportFilename, buildFullAuditWorkbookBlob, buildSafeHandoffWorkbookBlob } =
+        await import("../../lib/excel-export.ts");
 
       const blob =
         payload.mode === "safe"

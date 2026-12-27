@@ -37,6 +37,7 @@ import {
 import {
   TRACKING_NOTES_HEADING_ID,
   VolunteerTrackingNotesPanel,
+  type TrackingNotesPanelHandle,
 } from "./VolunteerTrackingNotesPanel.tsx";
 
 const SECTION_TO_TAB: Readonly<Record<QualityRuleSection, VolunteerDetailTabId>> = {
@@ -151,6 +152,7 @@ export function VolunteerDetailDrawer({
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const piiConfirmRef = useRef<HTMLDivElement | null>(null);
   const piiToggleButtonRef = useRef<HTMLButtonElement | null>(null);
+  const notesPanelRef = useRef<TrackingNotesPanelHandle | null>(null);
   const [activeTab, setActiveTab] = useState<VolunteerDetailTabId>("general_family");
   const [defectDestination, setDefectDestination] = useState<{ fieldName: string } | null>(null);
   const [resolvedExpanded, setResolvedExpanded] = useState(false);
@@ -286,6 +288,9 @@ export function VolunteerDetailDrawer({
       if (confirmingPiiReveal) {
         setConfirmingPiiReveal(false);
         piiToggleButtonRef.current?.focus();
+        return;
+      }
+      if (notesPanelRef.current?.dismissNumberWarning()) {
         return;
       }
       onClose();
@@ -909,7 +914,9 @@ export function VolunteerDetailDrawer({
 
               {/* Internal Tracking Notes Section */}
               <VolunteerTrackingNotesPanel
+                ref={notesPanelRef}
                 osmId={detail.osmId}
+                bankAccountMasked={detail.allowanceAndSystem.bankAccountNumberMasked}
                 notes={detail.trackingNotes}
                 apiClient={apiClient}
                 onDraftChange={handleNoteDraftChange}

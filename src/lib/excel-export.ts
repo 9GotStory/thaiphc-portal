@@ -813,17 +813,3 @@ export function buildExportFilename(
   const layoutSlug = layout === "multi_sheet" ? "full-6section" : "full-audit";
   return `thaiphc-${layoutSlug}-${scopePart}-${datePart}.xlsx`;
 }
-
-export function triggerBlobDownload(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.style.display = "none";
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-  window.setTimeout(() => {
-    URL.revokeObjectURL(url);
-  }, 1000);
-}

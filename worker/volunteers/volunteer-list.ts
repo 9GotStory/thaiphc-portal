@@ -2,14 +2,12 @@ import type { D1Database } from "@cloudflare/workers-types";
 import {
   ALLOWED_VOLUNTEER_PAGE_SIZES,
   getQualityRuleDefinition,
-  isValidTrackingFollowUpStatus,
   SONG_SUBDISTRICTS,
   UNASSIGNED_HEALTH_SERVICE_CODE,
   UNASSIGNED_HEALTH_SERVICE_LABEL_TH,
   type PresenceStatus,
   type QualityRuleCode,
   type QualitySeverity,
-  type TrackingFollowUpStatus,
   type VolunteerAuditListItem,
   type VolunteerLatestNotePreview,
   type VolunteerListDefectSummary,
@@ -37,9 +35,11 @@ import {
   type ValidatedVolunteerFilterQuery,
 } from "./volunteer-filters.ts";
 import {
+  buildMaskedLatestNotes,
   normalizeAllowanceStatus,
   resolveVolunteerFullName,
   trimOrNull,
+  type MaskableNoteDbRow,
 } from "./volunteer-helpers.ts";
 
 export { VolunteerQueryError };
@@ -78,15 +78,6 @@ interface OpenDefectDbRow {
   osm_id: string;
   rule_code: QualityRuleCode;
   severity: QualitySeverity;
-}
-
-interface LatestNoteDbRow {
-  id: number;
-  osm_id: string;
-  follow_up_status: string;
-  note_text: string;
-  author_email: string;
-  updated_at_utc: string;
 }
 
 interface LookupSubdistrictRow {
@@ -278,7 +269,7 @@ export async function listVolunteerAuditRows(
 
   // Fetch open defects & latest tracking notes strictly for the current page's osm_ids
   const defectsByOsmId = new Map<string, VolunteerListDefectSummary[]>();
-  const latestNoteByOsmId = new Map<string, VolunteerLatestNotePreview>();
+  let latestNoteByOsmId = new Map<string, VolunteerLatestNotePreview>();
 
   if (pageOsmIds.length > 0) {
     const placeholders = pageOsmIds.map(() => "?").join(", ");
@@ -297,13 +288,15 @@ export async function listVolunteerAuditRows(
         .all<OpenDefectDbRow>(),
       db
         .prepare(
-          `SELECT id, osm_id, follow_up_status, note_text, author_email, updated_at_utc
-           FROM tracking_notes
-           WHERE osm_id IN (${placeholders})
-           ORDER BY updated_at_utc DESC, id DESC`,
+          `SELECT tn.id, tn.osm_id, tn.follow_up_status, tn.note_text, tn.author_email,
+                  tn.updated_at_utc, p.bank_account_number
+           FROM tracking_notes tn
+           JOIN osm_profiles p ON p.osm_id = tn.osm_id
+           WHERE tn.osm_id IN (${placeholders})
+           ORDER BY tn.updated_at_utc DESC, tn.id DESC`,
         )
         .bind(...pageOsmIds)
-        .all<LatestNoteDbRow>(),
+        .all<MaskableNoteDbRow>(),
     ]);
 
     for (const defect of openDefectsRes.results) {
@@ -317,22 +310,7 @@ export async function listVolunteerAuditRows(
       defectsByOsmId.set(defect.osm_id, list);
     }
 
-    for (const note of notesRes.results) {
-      if (!latestNoteByOsmId.has(note.osm_id)) {
-        const followUpStatus: TrackingFollowUpStatus = isValidTrackingFollowUpStatus(
-          note.follow_up_status,
-        )
-          ? note.follow_up_status
-          : "NOT_STARTED";
-        latestNoteByOsmId.set(note.osm_id, {
-          id: note.id,
-          followUpStatus,
-          noteText: note.note_text,
-          authorEmail: note.author_email,
-          updatedAtUtc: note.updated_at_utc,
-        });
-      }
-    }
+    latestNoteByOsmId = buildMaskedLatestNotes(notesRes.results);
   }
 
   const subdistrictNameMap = new Map<string, string>(

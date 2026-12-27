@@ -3,7 +3,9 @@ import {
   type AllowanceStatusCode,
   type TrackingFollowUpStatus,
   type TrackingNoteItem,
+  type VolunteerLatestNotePreview,
 } from "../../shared/contracts.ts";
+import { maskNoteText } from "../privacy/pii-mask.ts";
 
 export interface TrackingNoteDbRow {
   id: number;
@@ -18,6 +20,20 @@ export interface TrackingNoteDbRow {
 
 export const TRACKING_NOTE_COLUMNS = `id, osm_id, follow_up_status, note_text, author_email,
   original_author_email, created_at_utc, updated_at_utc`;
+
+export interface LatestNoteDbRow {
+  id: number;
+  osm_id: string;
+  follow_up_status: string;
+  note_text: string;
+  author_email: string;
+  updated_at_utc: string;
+}
+
+/** Adds the account to compare with, so that a note cannot be masked without it. */
+export interface MaskableNoteDbRow extends LatestNoteDbRow {
+  bank_account_number: string | null;
+}
 
 export interface FullNameSource {
   full_name: string | null;
@@ -57,14 +73,45 @@ export function resolveVolunteerFullName(
   return combined.length > 0 ? combined : "ไม่ระบุชื่อ";
 }
 
+function normalizeFollowUpStatus(raw: string): TrackingFollowUpStatus {
+  return isValidTrackingFollowUpStatus(raw) ? raw : "NOT_STARTED";
+}
+
+/** Expects each volunteer's notes with the latest first. */
+function buildLatestNotes<Row extends LatestNoteDbRow>(
+  noteRows: readonly Row[],
+  toOutputText: (row: Row) => string,
+): Map<string, VolunteerLatestNotePreview> {
+  const latestNoteByOsmId = new Map<string, VolunteerLatestNotePreview>();
+  for (const note of noteRows) {
+    if (!latestNoteByOsmId.has(note.osm_id)) {
+      latestNoteByOsmId.set(note.osm_id, {
+        id: note.id,
+        followUpStatus: normalizeFollowUpStatus(note.follow_up_status),
+        noteText: toOutputText(note),
+        authorEmail: note.author_email,
+        updatedAtUtc: note.updated_at_utc,
+      });
+    }
+  }
+  return latestNoteByOsmId;
+}
+
+/** For the volunteer list and Safe Handoff Export. */
+export function buildMaskedLatestNotes(noteRows: readonly MaskableNoteDbRow[]) {
+  return buildLatestNotes(noteRows, (row) => maskNoteText(row.note_text, row.bank_account_number));
+}
+
+/** For Full Audit Export only. */
+export function buildFullLatestNotes(noteRows: readonly LatestNoteDbRow[]) {
+  return buildLatestNotes(noteRows, (row) => row.note_text);
+}
+
 export function mapTrackingNoteRow(row: TrackingNoteDbRow): TrackingNoteItem {
-  const followUpStatus: TrackingFollowUpStatus = isValidTrackingFollowUpStatus(row.follow_up_status)
-    ? row.follow_up_status
-    : "NOT_STARTED";
   return {
     id: row.id,
     osmId: row.osm_id,
-    followUpStatus,
+    followUpStatus: normalizeFollowUpStatus(row.follow_up_status),
     noteText: row.note_text,
     authorEmail: row.author_email,
     originalAuthorEmail: row.original_author_email,

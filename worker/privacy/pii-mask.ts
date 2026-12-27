@@ -1,3 +1,5 @@
+import { findSensitiveNumbers } from "../../shared/sensitive-numbers.ts";
+
 const THIRTEEN_DIGITS_RE = /^\d{13}$/;
 const DIGITS_ONLY_RE = /^\d{6,18}$/;
 const HAS_ANY_DIGIT_RE = /\d/;
@@ -40,4 +42,21 @@ export function maskBankAccountNumber(raw: string | null | undefined): string | 
     return `xxx-x-xx${last4.slice(0, 3)}-${last4[3]!}`;
   }
   return "xxx-x-xxxxx-x";
+}
+
+/**
+ * Masks citizen IDs and bank accounts typed into a Tracking Note, for output outside the
+ * Volunteer Profile and Full Audit Export. The stored text is never changed.
+ */
+export function maskNoteText(noteText: string, storedBankAccount: string | null): string {
+  let masked = "";
+  let position = 0;
+  for (const { start, end, digits } of findSensitiveNumbers(noteText, storedBankAccount)) {
+    const replacement = THIRTEEN_DIGITS_RE.test(digits)
+      ? maskThaiCitizenId(digits)
+      : maskBankAccountNumber(digits);
+    masked += noteText.slice(position, start) + (replacement ?? "");
+    position = end;
+  }
+  return masked + noteText.slice(position);
 }

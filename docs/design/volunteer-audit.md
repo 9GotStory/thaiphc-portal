@@ -26,7 +26,7 @@ Enable `District Operator` officers to filter, inspect, annotate, and export any
   4. `หน่วยบริการ` (Resolved Thai health service name, or crimson `ยังไม่ระบุ` badge if missing)
   5. `ระดับปัญหา` (`CRITICAL` / `WARNING` / `CLEAN` pill with count)
   6. `รายการข้อมูลไม่สมบูรณ์` (`flex flex-wrap gap-1` showing up to 3 Thai field chips + `+N อื่นๆ` badge)
-  7. `บันทึกติดตาม` (Latest `Tracking Note` status pill using the 4 color-coded status triads from `DESIGN.md`, or muted `—`)
+  7. `บันทึกติดตาม` (Latest `Tracking Note` status pill using the 4 color-coded status triads from `DESIGN.md`, or muted `—`) with its text. The Worker masks citizen IDs and bank accounts in the text (see Section 5).
   8. `จัดการ` with an `เปิดโปรไฟล์` button opening the Volunteer Profile drawer
 - Below 1024 CSS px (`< lg`), show the name, อสม. code, masked citizen ID with a lock icon, and Missing in Source badge together. Keep severity and the `เปิดโปรไฟล์` action visible alongside them. Status badges show an icon, monospace code, and Thai label. The compact list fits the viewport without horizontal scrolling. The profile button has a 44 px minimum height.
 
@@ -52,6 +52,8 @@ Enable `District Operator` officers to filter, inspect, annotate, and export any
   - All lookup UUIDs/codes render as resolved Thai labels (with raw code tooltip/subtitle where helpful).
 - **Internal `Tracking Note` section follows the profile sections.**
   - Quick follow-up status selector (`ยังไม่ติดตาม`, `แจ้ง รพ.สต. แล้ว`, `รพ.สต. กำลังแก้ไข`, `รอซิงก์ยืนยัน`) + textarea + `บันทึกโน้ต` button.
+  - Saving a note that may contain a citizen ID or bank account opens a warning under the text box, for new and edited notes: `โน้ตนี้อาจมีเลขบัตรประชาชนหรือเลขบัญชีธนาคาร`, followed by where the number is masked and where it is shown in full. It uses the Warning colors and does not block. `บันทึกต่อ` replaces the save button and saves the text as typed. `กลับไปแก้` takes the focus when the warning opens, and returns it to the text box. Escape closes the warning before it closes the profile. Changing the text closes the warning too. The typed text is kept in every case.
+  - The browser holds only the masked bank account, so a number of 6 digits or more that ends with the same four digits as the stored account also opens the warning.
   - Displays chronological note history, explicitly labeled *"บันทึกภายใน สสอ. — ไม่ส่งกลับไปยัง ThaiPHC"*.
   - A note that was never edited shows its author's email and timestamp. An edited note shows `เขียนโดย ก · แก้ไขล่าสุดโดย ข · 27 ธ.ค. 2569` instead, with emails for ก and ข and the Thai date of the last edit, also when both are the same person.
   - If the original author is not known, because the note was edited before earlier versions were kept, show only `แก้ไขล่าสุดโดย ข · 27 ธ.ค. 2569`. Never present the last editor as the original author.
@@ -64,3 +66,19 @@ Enable `District Operator` officers to filter, inspect, annotate, and export any
   2. **`Full Audit Export` (เฉพาะใช้งานภายใน สสอ.)** — Crimson accent (`--critical-bg`), `ShieldAlert` icon. Offers choice of *Filtered Audit Sheet (Unmasked)* or *Full 6-Section Multi-Sheet Workbook (8 ชีต)* with an explicit PDPA acknowledgment checkbox and notice *"ระบบจะบันทึกประวัติการส่งออกลง Audit Log"* (`cache: "no-store"`).
 - Shows file preparation, download errors, and the number of rows downloaded alongside the actions. On narrow screens the scope and mode cards scroll while the footer stays visible. Opening moves focus into the dialog and closing returns it to the export action.
 - Each operator may make 10 `Full Audit Export` downloads in 24 hours. Either workbook counts as one. After that, the alert above the actions shows the same limit message as a reveal, and `Safe Handoff Export` keeps working.
+
+### 5. Citizen IDs and bank accounts inside a Tracking Note
+
+| Where note text appears | Treatment |
+|---|---|
+| Volunteer list | masked |
+| `Safe Handoff Export` | masked |
+| `Volunteer Profile` | full |
+| `Full Audit Export` | full |
+
+- The Worker masks the text on output, so notes written before this rule are masked too. The stored text and its earlier versions do not change.
+- It masks 13-digit numbers, the bank account stored for that volunteer, and other numbers of 10 digits or more that do not look like a Thai phone number (9–10 digits starting with 0). Thai digits, and dashes or spaces between digits, make no difference. A line break ends a number.
+- A 13-digit number becomes `1-5406-xxxxx-xx-x`, and any other becomes `xxx-x-xx123-4`, as elsewhere in the portal.
+- Phone numbers and dates stay readable, also beside another number. Digits that are left beside each other, with only spaces or dashes between them, count as one number.
+- Digits such as `123 0812345678` can be a house number and a phone number, or a citizen ID in unusual groups. They are masked only when the last digit is a valid citizen ID check digit.
+- **Known limitation:** a 10-digit account that starts with 0, and is not the volunteer's stored account, looks like a phone number and is not masked.
