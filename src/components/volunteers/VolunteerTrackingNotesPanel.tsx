@@ -124,9 +124,10 @@ function NoteAuthorLine({ note }: { note: TrackingNoteItem }) {
   }
 
   return (
-    <p className="wrap-anywhere font-mono text-xs tabular-nums text-muted-foreground">
+    <p className="wrap-anywhere font-mono text-xs leading-normal tabular-nums text-muted-foreground">
       {note.originalAuthorEmail ? `เขียนโดย ${note.originalAuthorEmail} · ` : null}
-      แก้ไขล่าสุดโดย {note.authorEmail} · {formatBangkokDate(note.updatedAtUtc)}
+      แก้ไขล่าสุดโดย {note.authorEmail} ·{" "}
+      <span className="whitespace-nowrap">{formatBangkokDate(note.updatedAtUtc)}</span>
     </p>
   );
 }

@@ -6,7 +6,11 @@ import {
   type TrackingNoteMutationResponse,
 } from "../../shared/contracts.ts";
 import { buildAuditLogStatement } from "../audit/audit-log.ts";
-import { mapTrackingNoteRow, type TrackingNoteDbRow } from "./volunteer-helpers.ts";
+import {
+  TRACKING_NOTE_COLUMNS,
+  mapTrackingNoteRow,
+  type TrackingNoteDbRow,
+} from "./volunteer-helpers.ts";
 import { VolunteerQueryError } from "./volunteer-list.ts";
 
 const MAX_NOTE_TEXT_LENGTH = 2000;
@@ -140,8 +144,7 @@ export async function createTrackingNote(
            osm_id, follow_up_status, note_text, author_email, original_author_email,
            created_at_utc, updated_at_utc
          ) VALUES (?, ?, ?, ?, ?, ?, ?)
-         RETURNING id, osm_id, follow_up_status, note_text, author_email, original_author_email,
-                   created_at_utc, updated_at_utc`,
+         RETURNING ${TRACKING_NOTE_COLUMNS}`,
       )
       .bind(osmId, input.followUpStatus, input.noteText, actorEmail, actorEmail, nowIso, nowIso),
     db
@@ -190,8 +193,7 @@ export async function updateTrackingNote(
 
   const existing = await db
     .prepare(
-      `SELECT id, osm_id, follow_up_status, note_text, author_email, original_author_email,
-              created_at_utc, updated_at_utc
+      `SELECT ${TRACKING_NOTE_COLUMNS}
        FROM tracking_notes
        WHERE id = ? AND osm_id = ?`,
     )

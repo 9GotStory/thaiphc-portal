@@ -16,6 +16,9 @@ export interface TrackingNoteDbRow {
   updated_at_utc: string;
 }
 
+export const TRACKING_NOTE_COLUMNS = `id, osm_id, follow_up_status, note_text, author_email,
+  original_author_email, created_at_utc, updated_at_utc`;
+
 export interface FullNameSource {
   full_name: string | null;
   prefix_id: string | null;
