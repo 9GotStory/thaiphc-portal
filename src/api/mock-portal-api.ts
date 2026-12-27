@@ -11,6 +11,7 @@ import {
   type PlanSyncRequest,
   type PlanSyncResponse,
   type RetryFailedSyncResponse,
+  type StepSyncRequest,
   type SyncQueueFailureItem,
   type SyncRunFailuresResponse,
   type SyncRunsResponse,
@@ -458,7 +459,7 @@ export function createMockPortalApi(options?: MockPortalApiOptions): PortalApiCl
       activeState = { activeRun: newRun, isStale: false };
       return { run: newRun, lookupsRefreshed: 11, done: false };
     },
-    async stepSync(runId: string): Promise<SyncStepResponse> {
+    async stepSync(runId: string, request?: StepSyncRequest): Promise<SyncStepResponse> {
       if (options?.stepSyncError) {
         throw options.stepSyncError;
       }
@@ -467,6 +468,17 @@ export function createMockPortalApi(options?: MockPortalApiOptions): PortalApiCl
         throw new PortalApiError(404, "SYNC_RUN_NOT_FOUND", `Sync run "${runId}" was not found.`);
       }
       const current = runs[targetIndex]!;
+      if (current.status === "PAUSED" && request?.resume !== true) {
+        return {
+          run: current,
+          batchProcessed: 0,
+          batchSucceeded: 0,
+          batchFailed: 0,
+          remainingPending: current.remainingPending,
+          done: false,
+          tokenRefreshed: false,
+        };
+      }
       const batchProcessed = Math.min(20, current.remainingPending);
       const remainingPending = current.remainingPending - batchProcessed;
       const done = remainingPending === 0;

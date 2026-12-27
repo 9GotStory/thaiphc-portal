@@ -9,6 +9,7 @@ import type {
   PlanSyncRequest,
   PlanSyncResponse,
   RetryFailedSyncResponse,
+  StepSyncRequest,
   SyncRunFailuresResponse,
   SyncRunsResponse,
   SyncRunSummary,
@@ -70,7 +71,7 @@ export interface PortalApiClient {
   getSyncRuns: () => Promise<SyncRunsResponse>;
   getActiveSync: () => Promise<ActiveSyncResponse>;
   planSync: (request?: PlanSyncRequest) => Promise<PlanSyncResponse>;
-  stepSync: (runId: string) => Promise<SyncStepResponse>;
+  stepSync: (runId: string, request?: StepSyncRequest) => Promise<SyncStepResponse>;
   pauseSync: (runId: string) => Promise<PauseSyncResponse>;
   retryFailedSync: (runId: string) => Promise<RetryFailedSyncResponse>;
   getSyncRunFailures: (runId: string) => Promise<SyncRunFailuresResponse>;
@@ -227,9 +228,11 @@ export function createHttpPortalApiClient(): PortalApiClient {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(request ?? { mode: "INCREMENTAL" }),
       }),
-    stepSync: (runId: string) =>
+    stepSync: (runId: string, request?: StepSyncRequest) =>
       requestJson<SyncStepResponse>(`/api/sync/${encodeURIComponent(runId)}/step`, {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(request ?? {}),
       }),
     pauseSync: (runId: string) =>
       requestJson<PauseSyncResponse>(`/api/sync/${encodeURIComponent(runId)}/pause`, {

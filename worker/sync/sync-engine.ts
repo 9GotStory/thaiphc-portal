@@ -8,6 +8,7 @@ import {
   type PlanSyncRequest,
   type PlanSyncResponse,
   type RetryFailedSyncResponse,
+  type StepSyncRequest,
   type SyncMode,
   type SyncQueueFailureItem,
   type SyncRunFailuresResponse,
@@ -514,6 +515,10 @@ async function takeOverStaleRun(
       .bind(nowIso, runRow.run_id, ...guard.params),
   ]);
   return lockResult!;
+}
+
+async function loadSyncRunRow(db: D1Database, runId: string): Promise<SyncRunDbRow | null> {
+  return db.prepare("SELECT * FROM sync_runs WHERE run_id = ?").bind(runId).first<SyncRunDbRow>();
 }
 
 async function loadRunningSyncRow(db: D1Database): Promise<SyncRunDbRow | null> {
@@ -1110,18 +1115,31 @@ export async function retryFailedSyncRun(
   };
 }
 
+/** The answer to a step that left a paused run as it was. */
+function toPausedStepResponse(runRow: SyncRunDbRow): SyncStepResponse {
+  const run = toSyncRunSummary(runRow);
+  return {
+    run,
+    batchProcessed: 0,
+    batchSucceeded: 0,
+    batchFailed: 0,
+    remainingPending: run.remainingPending,
+    done: false,
+    tokenRefreshed: false,
+  };
+}
+
+/** Processes the next chunk of the Sync Queue. Resumes a paused run only if the request says so. */
 export async function stepManualSync(
   ctx: SyncExecutionContext,
   runId: string,
+  request: StepSyncRequest = {},
 ): Promise<SyncStepResponse> {
   const { db, gateway, env, operatorEmail } = ctx;
   const nowFn = ctx.now ?? Date.now;
   const credentials = resolveRequiredSecrets(env);
 
-  const runRow = await db
-    .prepare("SELECT * FROM sync_runs WHERE run_id = ?")
-    .bind(runId)
-    .first<SyncRunDbRow>();
+  const runRow = await loadSyncRunRow(db, runId);
 
   if (!runRow) {
     throw new SyncEngineError(404, "SYNC_RUN_NOT_FOUND", `Sync run "${runId}" was not found.`);
@@ -1135,14 +1153,21 @@ export async function stepManualSync(
     );
   }
 
+  if (runRow.status === "PAUSED" && request.resume !== true) {
+    return toPausedStepResponse(runRow);
+  }
+
   const stepStartMs = nowFn();
   const stepStartIso = new Date(stepStartMs).toISOString();
   const isStale = isRunStale(runRow.heartbeat_at_utc, stepStartMs);
 
   // Stepping an empty queue would complete the run before its plan is stored
   if (!(await isRunPlanned(db, runRow))) {
-    if (isStale && (await expireSilentRun(db, runRow, operatorEmail, stepStartIso))) {
-      throw planExpiredError(runId);
+    if (isStale) {
+      const isExpiredByThisStep = await expireSilentRun(db, runRow, operatorEmail, stepStartIso);
+      if (isExpiredByThisStep || (await loadSyncRunRow(db, runId))?.status === "FAILED") {
+        throw planExpiredError(runId);
+      }
     }
     throw new SyncEngineError(
       409,
@@ -1185,6 +1210,10 @@ export async function stepManualSync(
       stepStartIso,
     );
     if ((takeoverResult.meta.changes ?? 0) !== 1) {
+      const currentRow = await loadSyncRunRow(db, runId);
+      if (currentRow?.status === "PAUSED") {
+        return toPausedStepResponse(currentRow);
+      }
       await throwRunningLockConflict(db);
     }
     heldSinceIso = stepStartIso;

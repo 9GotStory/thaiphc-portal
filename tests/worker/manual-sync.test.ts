@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../../worker/app.ts";
 import type { WorkerEnv } from "../../worker/env.ts";
 import { portalRequest } from "./helpers/portal-request.ts";
+import { connectRealApiClient } from "./helpers/real-api-client.ts";
 import { createLocalD1Harness, type LocalD1Harness } from "./helpers/test-d1.ts";
 
 interface FakeVolunteerFixture {
@@ -1590,7 +1591,8 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     const resumeStepRes = await app.fetch(
       portalRequest(`https://portal.example/api/sync/${planned.runId}/step`, {
         method: "POST",
-        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt", "Content-Type": "application/json" },
+        body: JSON.stringify({ resume: true }),
       }),
       makeEnv(),
     );
@@ -1988,7 +1990,8 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     const failedResumeRes = await app.fetch(
       portalRequest(`https://portal.example/api/sync/${run.runId}/step`, {
         method: "POST",
-        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+        headers: { "Cf-Access-Jwt-Assertion": "valid-jwt", "Content-Type": "application/json" },
+        body: JSON.stringify({ resume: true }),
       }),
       makeEnv(),
     );
@@ -2013,14 +2016,16 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
       app.fetch(
         portalRequest(`https://portal.example/api/sync/${run.runId}/step`, {
           method: "POST",
-          headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+          headers: { "Cf-Access-Jwt-Assertion": "valid-jwt", "Content-Type": "application/json" },
+          body: JSON.stringify({ resume: true }),
         }),
         makeEnv(),
       ),
       app.fetch(
         portalRequest(`https://portal.example/api/sync/${run.runId}/step`, {
           method: "POST",
-          headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
+          headers: { "Cf-Access-Jwt-Assertion": "valid-jwt", "Content-Type": "application/json" },
+          body: JSON.stringify({ resume: true }),
         }),
         makeEnv(),
       ),
@@ -2077,7 +2082,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     const countSignIns = () =>
       server.calls.filter((call) => call.url.endsWith(SIGN_IN_PATH)).length;
 
-    return { state, post, plan, countSignIns, calls: server.calls };
+    return { app, state, post, plan, countSignIns, calls: server.calls };
   }
 
   async function readAuditRows(actionTypes: string[]) {
@@ -2191,7 +2196,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
       ]);
 
       // A run that can no longer be paused adds nothing
-      expect((await post(`${runId}/step`)).status).toBe(200);
+      expect((await post(`${runId}/step`, { resume: true })).status).toBe(200);
       expect((await post(`${runId}/pause`)).status).toBe(409);
       expect(await readAuditRows(["SYNC_PAUSE"])).toHaveLength(1);
     });
@@ -2308,7 +2313,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
 
       // Resuming without a stored session fails at sign-in, which is a new pause
       await d1.db.prepare("DELETE FROM sync_sessions WHERE run_id = ?").bind(runId).run();
-      expect((await post(`${runId}/step`)).status).toBe(502);
+      expect((await post(`${runId}/step`, { resume: true })).status).toBe(502);
       const errorCodes = (await readAuditRows(["SYNC_AUTO_PAUSE"])).map(
         (row) => row.metadata.errorCode,
       );
@@ -2390,7 +2395,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
       expect((await post(`${runId}/pause`)).status).toBe(200);
       expect(await readSessions()).toEqual([]);
 
-      const resumed = await post(`${runId}/step`);
+      const resumed = await post(`${runId}/step`, { resume: true });
       expect(resumed.status).toBe(200);
       expect(await resumed.json()).toMatchObject({ done: true, run: { succeededCount: 23 } });
       expect(countSignIns()).toBe(2);
@@ -2426,7 +2431,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
 
       // Resuming has no session, so the step signs in first
       pauseDuring(SIGN_IN_PATH);
-      expect((await post(`${runId}/step`)).status).toBe(200);
+      expect((await post(`${runId}/step`, { resume: true })).status).toBe(200);
       expect(await readRunStatus(runId)).toBe("PAUSED");
       expect(await readSessions()).toEqual([]);
     });
@@ -2442,7 +2447,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
 
       expect((await post(`${runId}/pause`)).status).toBe(200);
       state.sessionKey = TEST_SYNC_ENC_KEY;
-      const resumed = await post(`${runId}/step`);
+      const resumed = await post(`${runId}/step`, { resume: true });
       expect(resumed.status).toBe(200);
       expect(await resumed.json()).toMatchObject({ done: true, run: { succeededCount: 60 } });
     });
@@ -2459,7 +2464,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
       // A run that an earlier version paused still has its session
       await overwriteSession(runId, before.payload, before.iv);
       await d1.db.prepare("UPDATE sync_runs SET status = 'PAUSED'").run();
-      expect((await post(`${runId}/step`)).status).toBe(200);
+      expect((await post(`${runId}/step`, { resume: true })).status).toBe(200);
       expect(countSignIns()).toBe(3);
       expect(calls.map((call) => call.authorization)).not.toContain("Bearer old-access-token");
 
@@ -2549,7 +2554,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
 
       // A line break from the command that uploaded the key is harmless
       state.sessionKey = `${OTHER_SYNC_ENC_KEY}\n`;
-      expect((await post(`${runId}/step`)).status).toBe(200);
+      expect((await post(`${runId}/step`, { resume: true })).status).toBe(200);
     });
   });
 
@@ -2582,7 +2587,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
         const { runId } = body.run;
         expect(await readRunStatus(runId)).toBe("PAUSED");
 
-        expect((await post(`${runId}/step`)).status).toBe(200);
+        expect((await post(`${runId}/step`, { resume: true })).status).toBe(200);
         const finished = await post(`${runId}/step`);
         expect(await finished.json()).toMatchObject({ done: true, run: { succeededCount: 23 } });
         expect(await readEvents(runId)).toEqual([
@@ -2615,7 +2620,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
       ];
       expect(await readEvents(runId)).toEqual(eventsWhilePaused);
 
-      const resumed = await post(`${runId}/step`);
+      const resumed = await post(`${runId}/step`, { resume: true });
       expect(await resumed.json()).toMatchObject({ done: true, run: { status: "COMPLETED" } });
       expect(await readEvents(runId)).toEqual([
         ...eventsWhilePaused,
@@ -2635,10 +2640,10 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
       const pausedRunId = await plan();
       expect(await readRunStatus(pausedRunId)).toBe("PAUSED");
       expect(await readRunStatus(otherRunId)).toBe("RUNNING");
-      expect((await post(`${pausedRunId}/step`)).status).toBe(409);
+      expect((await post(`${pausedRunId}/step`, { resume: true })).status).toBe(409);
 
       expect((await post(`${otherRunId}/step`)).status).toBe(200);
-      const resumed = await post(`${pausedRunId}/step`);
+      const resumed = await post(`${pausedRunId}/step`, { resume: true });
       expect(await resumed.json()).toMatchObject({ done: true, run: { succeededCount: 3 } });
     });
 
@@ -2672,14 +2677,14 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
       const { post, plan } = portal;
       actDuring(portal, ASSIGNMENTS_PATH, async (runId) => {
         expect((await post(`${runId}/pause`)).status).toBe(200);
-        const early = await post(`${runId}/step`);
+        const early = await post(`${runId}/step`, { resume: true });
         expect(early.status).toBe(409);
         expect(await early.json()).toMatchObject({ error: { code: "SYNC_PLAN_NOT_READY" } });
         expect(await readRunStatus(runId)).toBe("PAUSED");
       });
 
       const runId = await plan();
-      const resumed = await post(`${runId}/step`);
+      const resumed = await post(`${runId}/step`, { resume: true });
       expect(await resumed.json()).toMatchObject({ done: true, run: { succeededCount: 3 } });
       expect((await readEvents(runId)).map(([action]) => action)).toEqual([
         "SYNC_PAUSE",
@@ -2701,7 +2706,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
           }
           state.nowMs += FIFTEEN_MINUTES_MS;
           state.operatorEmail = OPERATOR_B;
-          const response = await post(`${runId}/step`);
+          const response = await post(`${runId}/step`, { resume: true });
           expect(response.status).toBe(409);
           expect(await response.json()).toMatchObject({ error: { code: "SYNC_PLAN_EXPIRED" } });
         });
@@ -2725,7 +2730,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
 
       const runId = await plan();
       expect(await readRunStatus(runId)).toBe("PAUSED");
-      const resumed = await post(`${runId}/step`);
+      const resumed = await post(`${runId}/step`, { resume: true });
       expect(await resumed.json()).toMatchObject({ done: true, run: { status: "COMPLETED" } });
       expect((await readEvents(runId)).map(([action]) => action)).toEqual([
         "SYNC_PAUSE",
@@ -2793,13 +2798,173 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
         state.nowMs += 1000;
         expect((await post(`${runId}/pause`)).status).toBe(200);
         state.nowMs += 1000;
-        expect((await post(`${runId}/step`)).status).toBe(200);
+        expect((await post(`${runId}/step`, { resume: true })).status).toBe(200);
         state.failingPath = SIGN_IN_PATH;
       });
 
-      expect((await post(`${runId}/step`)).status).toBe(502);
+      expect((await post(`${runId}/step`, { resume: true })).status).toBe(502);
       expect(await readRunStatus(runId)).toBe("RUNNING");
       expect(await readAuditRows(["SYNC_AUTO_PAUSE"])).toEqual([]);
+    });
+  });
+
+  describe("a run that is paused between two requests of the console running it", () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    async function readRun(runId: string) {
+      return d1.db.prepare("SELECT * FROM sync_runs WHERE run_id = ?").bind(runId).first();
+    }
+
+    /** Lets another request in after the given request has read the run, but before it changes it. */
+    async function sendWhile(send: () => Promise<Response>, act: () => Promise<void>) {
+      const harness = d1;
+      const slowDb = {
+        prepare: (sql: string) => harness.db.prepare(sql),
+        batch: async (statements: D1PreparedStatement[]) => {
+          await act();
+          return harness.db.batch(statements);
+        },
+      } as unknown as D1Database;
+      d1 = { ...harness, db: slowDb };
+      const pending = send();
+      d1 = harness;
+      return pending;
+    }
+
+    it.each([
+      ["no body", undefined],
+      ["an empty object", {}],
+      ["resume: false", { resume: false }],
+    ])(
+      "stays paused when the next step has %s, and resumes the whole queue when an operator asks",
+      async (_label, body) => {
+        const { state, post, plan, calls } = createSyncPortal(43);
+        const runId = await plan();
+        expect((await post(`${runId}/step`, body)).status).toBe(200);
+        state.operatorEmail = OPERATOR_B;
+        expect((await post(`${runId}/pause`)).status).toBe(200);
+        const pausedRun = await readRun(runId);
+        const callsBefore = calls.length;
+
+        state.operatorEmail = OPERATOR_A;
+        state.nowMs += 1000;
+        const continued = await post(`${runId}/step`, body);
+        expect(continued.status).toBe(200);
+        expect(await continued.json()).toMatchObject({
+          done: false,
+          batchProcessed: 0,
+          batchSucceeded: 0,
+          batchFailed: 0,
+          remainingPending: 23,
+          tokenRefreshed: false,
+          run: { runId, status: "PAUSED", processedCount: 20 },
+        });
+        expect(await readRun(runId)).toEqual(pausedRun);
+        expect(calls).toHaveLength(callsBefore);
+
+        const resumed = await post(`${runId}/step`, { resume: true });
+        expect(await resumed.json()).toMatchObject({ done: false, run: { status: "RUNNING" } });
+        const finished = await post(`${runId}/step`, body);
+        expect(await finished.json()).toMatchObject({ done: true, run: { succeededCount: 43 } });
+        expect(await readEvents(runId)).toEqual([
+          ["SYNC_START", OPERATOR_A],
+          ["SYNC_PAUSE", OPERATOR_B],
+          ["SYNC_COMPLETE", OPERATOR_A],
+        ]);
+      },
+    );
+
+    it("does not end a paused run whose planning is silent unless an operator resumes it", async () => {
+      const portal = createSyncPortal(3);
+      const { state, post, plan } = portal;
+      actDuring(portal, ASSIGNMENTS_PATH, async (runId) => {
+        expect((await post(`${runId}/pause`)).status).toBe(200);
+        state.nowMs += FIFTEEN_MINUTES_MS;
+        const continued = await post(`${runId}/step`);
+        expect(await continued.json()).toMatchObject({ done: false, run: { status: "PAUSED" } });
+      });
+
+      expect(await readRunStatus(await plan())).toBe("PAUSED");
+    });
+
+    it.each([{ resume: false }, { resume: true }])(
+      "keeps a pause that lands while a stale run is being continued (%o)",
+      async (body) => {
+        const { state, post, plan } = createSyncPortal(3);
+        const runId = await plan();
+        state.nowMs += FIFTEEN_MINUTES_MS;
+
+        const continued = await sendWhile(
+          () => post(`${runId}/step`, body),
+          async () => {
+            expect((await post(`${runId}/pause`)).status).toBe(200);
+          },
+        );
+        expect(continued.status).toBe(200);
+        expect(await continued.json()).toMatchObject({
+          done: false,
+          batchProcessed: 0,
+          run: { status: "PAUSED" },
+        });
+        expect((await readEvents(runId)).map(([action]) => action)).toEqual([
+          "SYNC_START",
+          "SYNC_PAUSE",
+        ]);
+      },
+    );
+
+    it("tells the slower of two operators that a silent run has been ended", async () => {
+      const portal = createSyncPortal(3);
+      const { state, post } = portal;
+      actDuring(portal, ASSIGNMENTS_PATH, async (runId) => {
+        state.nowMs += FIFTEEN_MINUTES_MS;
+        const slower = await sendWhile(
+          () => post(`${runId}/step`),
+          async () => {
+            expect((await post(`${runId}/step`)).status).toBe(409);
+          },
+        );
+        expect(slower.status).toBe(409);
+        expect(await slower.json()).toMatchObject({ error: { code: "SYNC_PLAN_EXPIRED" } });
+      });
+
+      expect((await post("plan")).status).toBe(409);
+      expect(await readAuditRows(["SYNC_TAKEOVER"])).toHaveLength(1);
+    });
+
+    it.each([[[]], ["resume"], [null], [{ resume: "true" }], [{ resume: 1 }], [{ resume: null }]])(
+      "refuses the step request %j and changes nothing",
+      async (body) => {
+        const { post, plan } = createSyncPortal(3);
+        const runId = await plan();
+        expect((await post(`${runId}/pause`)).status).toBe(200);
+
+        const response = await post(`${runId}/step`, body);
+        expect(response.status).toBe(400);
+        expect(await response.json()).toMatchObject({ error: { code: "INVALID_SYNC_REQUEST" } });
+        expect(await readRunStatus(runId)).toBe("PAUSED");
+      },
+    );
+
+    it("resumes through the real API client only when it is asked to", async () => {
+      const { app, plan, post } = createSyncPortal(3);
+      const runId = await plan();
+      expect((await post(`${runId}/pause`)).status).toBe(200);
+
+      const client = connectRealApiClient(
+        app,
+        makeEnv({
+          APP_ENV: "local",
+          CF_ACCESS_TEAM_DOMAIN: undefined,
+          CF_ACCESS_AUD: undefined,
+          LOCAL_DEV_AUTH_ENABLED: "true",
+          LOCAL_DEV_OPERATOR_EMAIL: OPERATOR_A,
+        }),
+      );
+      expect((await client.stepSync(runId)).run.status).toBe("PAUSED");
+      expect((await client.stepSync(runId, { resume: true })).run.status).toBe("COMPLETED");
     });
   });
 
@@ -2875,7 +3040,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
         expect(JSON.stringify(pauses)).not.toMatch(/secret-|fake-(access|refresh)-token/);
 
         restoreThaiPhc(portal);
-        expect(await (await post(`${runId}/step`)).json()).toMatchObject({
+        expect(await (await post(`${runId}/step`, { resume: true })).json()).toMatchObject({
           batchSucceeded: PROFILES_PER_STEP,
           done: false,
         });
@@ -3001,7 +3166,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
         async ({ state, post }, runId) => {
           expect((await post(`${runId}/pause`)).status).toBe(200);
           state.nowMs += 1000;
-          expect((await post(`${runId}/step`)).status).toBe(200);
+          expect((await post(`${runId}/step`, { resume: true })).status).toBe(200);
         },
       ],
       [
@@ -3182,7 +3347,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
       expect(await readRunStatus(runId)).toBe("PAUSED");
 
       state.answerInstead = () => null;
-      const resumed = await post(`${runId}/step`);
+      const resumed = await post(`${runId}/step`, { resume: true });
       expect(await resumed.json()).toMatchObject({ done: true, run: { succeededCount: 3 } });
     });
   });

@@ -101,6 +101,32 @@ async function parseNoteJsonBody(
   }
 }
 
+/** Reads the JSON object of a sync request. An empty body counts as an empty object. */
+async function parseSyncJsonBody(
+  c: Context<AppBindings>,
+): Promise<{ ok: true; body: Record<string, unknown> } | { ok: false; response: Response }> {
+  const received = await readJsonBodyText(c);
+  if (!received.ok) {
+    return received;
+  }
+  if (received.text.trim().length === 0) {
+    return { ok: true, body: {} };
+  }
+  const refuse = (message: string) => ({
+    ok: false as const,
+    response: jsonApiError(c, 400, "INVALID_SYNC_REQUEST", message),
+  });
+  try {
+    const parsed: unknown = JSON.parse(received.text);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      return refuse("Request body must be a JSON object.");
+    }
+    return { ok: true, body: parsed as Record<string, unknown> };
+  } catch {
+    return refuse("Request body contains invalid JSON.");
+  }
+}
+
 export function createApp(deps?: AppDependencies): Hono<AppBindings> {
   const app = new Hono<AppBindings>();
   const verifyAccessJwt = deps?.verifyAccessJwt ?? createJoseAccessJwtVerifier();
@@ -316,26 +342,9 @@ export function createApp(deps?: AppDependencies): Hono<AppBindings> {
   });
 
   app.post("/api/sync/plan", async (c) => {
-    let body: PlanSyncRequest = {};
-    const received = await readJsonBodyText(c);
+    const received = await parseSyncJsonBody(c);
     if (!received.ok) {
       return received.response;
-    }
-    if (received.text.trim().length > 0) {
-      try {
-        const parsed: unknown = JSON.parse(received.text);
-        if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-          return jsonApiError(
-            c,
-            400,
-            "INVALID_SYNC_REQUEST",
-            "Request body must be a JSON object.",
-          );
-        }
-        body = parsed as PlanSyncRequest;
-      } catch {
-        return jsonApiError(c, 400, "INVALID_SYNC_REQUEST", "Request body contains invalid JSON.");
-      }
     }
 
     const operator = c.get("operator");
@@ -348,7 +357,7 @@ export function createApp(deps?: AppDependencies): Hono<AppBindings> {
           operatorEmail: operator.email,
           now: nowFn,
         },
-        body,
+        received.body as PlanSyncRequest,
       );
       return c.json(result, 200);
     } catch (error) {
@@ -362,6 +371,15 @@ export function createApp(deps?: AppDependencies): Hono<AppBindings> {
       return jsonApiError(c, 400, "INVALID_RUN_ID", "Run ID is required.");
     }
 
+    const received = await parseSyncJsonBody(c);
+    if (!received.ok) {
+      return received.response;
+    }
+    const { resume } = received.body;
+    if (resume !== undefined && typeof resume !== "boolean") {
+      return jsonApiError(c, 400, "INVALID_SYNC_REQUEST", "resume must be true or false.");
+    }
+
     const operator = c.get("operator");
     try {
       const result = await stepManualSync(
@@ -373,6 +391,7 @@ export function createApp(deps?: AppDependencies): Hono<AppBindings> {
           now: nowFn,
         },
         runId,
+        { resume },
       );
       return c.json(result, 200);
     } catch (error) {

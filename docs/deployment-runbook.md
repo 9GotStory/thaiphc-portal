@@ -113,7 +113,7 @@ openssl rand -base64 32
 >
 > 1. Finish or pause any `RUNNING` `Manual Sync`. If you paused one, do not resume it until step 3 is done.
 > 2. Upload the new key with the `SYNC_SESSION_ENC_KEY` command below, or the one in Section 4.3 for Production. It takes effect at once. **Changing a Production secret needs explicit approval.**
-> 3. Deploy. A paused `Manual Sync` can then be resumed: it signs in to ThaiPHC again.
+> 3. Deploy. A paused `Manual Sync` can then be resumed after reloading the portal page (Section 3.5): it signs in to ThaiPHC again.
 
 Upload all six encrypted secrets to the staging Worker (never commit secrets to Git, `.dev.vars`, or `wrangler.jsonc`):
 
@@ -141,6 +141,8 @@ npm run deploy:staging
 ```
 
 *(Runs `npm run build` followed by `wrangler deploy --env staging`.)*
+
+Then ask every operator who has the portal open to reload the page. In a page opened before a version that asks for Resume explicitly, `ทำต่อ (Resume)` leaves a paused `Manual Sync` paused until the page is reloaded.
 
 ### 3.6 Back Up D1 Before Migration `0005` (Staging and Production)
 
@@ -235,6 +237,8 @@ npx wrangler deploy
 
 *(Note: `npm run check` runs `typecheck`, `lint`, `format:check`, all Vitest suites, and `npm run build`.)*
 
+Then ask operators to reload the portal page, as in Section 3.5.
+
 ### 4.5 Post-Deploy Production Smoke Verification
 
 1. **Fail-Closed Edge Auth Check (unauthenticated terminal):**
@@ -269,7 +273,7 @@ Complete every check on the deployed **Staging** Worker (`thaiphc-staging`) and 
 - [ ] **Initial Backfill (`Incremental Sync`):** Completes all ~1,571 active approved Song district volunteers in 20-volunteer chunks, refreshes all 11 `Profile Lookup` tables, preserves leading zeros (`citizen_id`, `phone`, `postal_code`, `bank_account_number`, `village_no`, `village_code`, `osm_code`), and purges `sync_sessions` on completion.
 - [ ] **Subsequent `Incremental Sync`:** Skips unchanged volunteers quickly and records an accurate `Sync Run History` row.
 - [ ] **`Subdistrict Refresh` & `Full Refresh`:** `Subdistrict Refresh` reloads a single selected subdistrict (`540601`–`540608`); `Full Refresh` prompts confirmation before reloading the full district.
-- [ ] **Pause / Resume & Single Active Sync Lock:** Pausing mid-run preserves remaining `Sync Queue` items and resumes cleanly; while the run is paused, the `remaining_sessions` query in Section 5.5 returns `0`; a second operator attempting to start a concurrent run receives `409 SYNC_ALREADY_RUNNING` with active run metadata.
+- [ ] **Pause / Resume & Single Active Sync Lock:** Pausing mid-run preserves remaining `Sync Queue` items and resumes cleanly; a pause made by a second operator stops the console that is running the sync, and the run stays paused until someone presses Resume; while the run is paused, the `remaining_sessions` query in Section 5.5 returns `0`; a second operator attempting to start a concurrent run receives `409 SYNC_ALREADY_RUNNING` with active run metadata.
 - [ ] **Retry Failed & `Missing in Source`:** Any transient per-volunteer fetch failure isolates to the `Failed Queue Items Inspector` with working `Retry Failed`; disappeared volunteers remain preserved as `MISSING_IN_SOURCE` without auto-deletion.
 
 ### 5.3 Quality Dashboard, 6-Section Drawer, PII Reveal & Tracking Notes
