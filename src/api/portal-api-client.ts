@@ -74,7 +74,6 @@ interface ExtendedApiErrorResponse extends Partial<ApiErrorResponse> {
 
 async function requestJson<T>(input: string, init?: RequestInit): Promise<T> {
   const response = await fetch(input, {
-    credentials: "same-origin",
     ...init,
     headers: {
       Accept: "application/json",
@@ -174,6 +173,7 @@ export function createHttpPortalApiClient(): PortalApiClient {
       params.set("mode", mode);
       appendVolunteerFilterParams(params, filters);
       return requestJson<VolunteerExportResponse>(`/api/export/volunteers?${params.toString()}`, {
+        method: "POST",
         cache: "no-store",
       });
     },

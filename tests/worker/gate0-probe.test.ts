@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Gate0ProbeReport } from "../../shared/contracts.ts";
 import { createApp } from "../../worker/app.ts";
 import type { WorkerEnv } from "../../worker/env.ts";
+import { portalRequest } from "./helpers/portal-request.ts";
 import { createLocalD1Harness, type LocalD1Harness } from "./helpers/test-d1.ts";
 
 interface CapturedFetchCall {
@@ -150,7 +151,7 @@ describe("Seam 1 — Staging-Only Read-Only Gate 0 Egress Probe (POST /api/gate0
     });
 
     const response = await app.fetch(
-      new Request("https://portal.example/api/gate0/probe", {
+      portalRequest("https://portal.example/api/gate0/probe", {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -171,7 +172,7 @@ describe("Seam 1 — Staging-Only Read-Only Gate 0 Egress Probe (POST /api/gate0
     });
 
     const response = await app.fetch(
-      new Request("https://portal.example/api/gate0/probe", {
+      portalRequest("https://portal.example/api/gate0/probe", {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -192,7 +193,7 @@ describe("Seam 1 — Staging-Only Read-Only Gate 0 Egress Probe (POST /api/gate0
     });
 
     const response = await app.fetch(
-      new Request("https://portal.example/api/gate0/probe", {
+      portalRequest("https://portal.example/api/gate0/probe", {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -298,7 +299,7 @@ describe("Seam 1 — Staging-Only Read-Only Gate 0 Egress Probe (POST /api/gate0
     });
 
     const response = await app.fetch(
-      new Request("https://portal.example/api/gate0/probe", {
+      portalRequest("https://portal.example/api/gate0/probe", {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -328,7 +329,7 @@ describe("Seam 1 — Staging-Only Read-Only Gate 0 Egress Probe (POST /api/gate0
     });
 
     const response = await app.fetch(
-      new Request("https://portal.example/api/gate0/probe", {
+      portalRequest("https://portal.example/api/gate0/probe", {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -376,7 +377,7 @@ describe("Seam 1 — Staging-Only Read-Only Gate 0 Egress Probe (POST /api/gate0
     });
 
     const response = await app.fetch(
-      new Request("https://portal.example/api/gate0/probe", {
+      portalRequest("https://portal.example/api/gate0/probe", {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -429,7 +430,7 @@ describe("Seam 1 — Staging-Only Read-Only Gate 0 Egress Probe (POST /api/gate0
     });
 
     const response = await app.fetch(
-      new Request("https://portal.example/api/gate0/probe", {
+      portalRequest("https://portal.example/api/gate0/probe", {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),

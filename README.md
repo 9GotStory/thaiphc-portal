@@ -95,7 +95,7 @@ flowchart LR
 
 ### API Endpoints (`/api/*`)
 
-ทุกเส้นทางใต้ `/api/*` บังคับผ่านการยืนยันตัวตน (Fail-Closed)
+ทุกเส้นทางใต้ `/api/*` บังคับผ่านการยืนยันตัวตน (Fail-Closed) และรับเฉพาะคำขอจากหน้าเว็บของพอร์ทัลเอง ส่วนเส้นทางที่อ่าน request body รับเฉพาะ `application/json`
 
 | Method  | Path                                   | Description                                                                                |
 | ------- | -------------------------------------- | ------------------------------------------------------------------------------------------ |
@@ -106,7 +106,7 @@ flowchart LR
 | `POST`  | `/api/volunteers/:osmId/reveal`        | เปิดดู PII เฉพาะรายคนพร้อมบันทึก `PII_REVEAL`                                                   |
 | `POST`  | `/api/volunteers/:osmId/notes`         | สร้าง `Tracking Note` ใหม่ (`NOTE_UPSERT`)                                                   |
 | `PATCH` | `/api/volunteers/:osmId/notes/:noteId` | แก้ไข `Tracking Note` ที่มีอยู่ (`NOTE_UPSERT`)                                                  |
-| `GET`   | `/api/export/volunteers`               | ดึงข้อมูลสำหรับสร้างไฟล์ Excel (`mode=safe` หรือ `mode=full`) พร้อมบันทึก Audit Log                  |
+| `POST`  | `/api/export/volunteers`               | ดึงข้อมูลสำหรับสร้างไฟล์ Excel (`mode=safe` หรือ `mode=full`) พร้อมบันทึก Audit Log                  |
 | `GET`   | `/api/sync/runs`                       | ประวัติการรัน `Manual Sync`                                                                   |
 | `GET`   | `/api/sync/active`                     | ตรวจสอบสถานะการซิงก์ที่กำลังรัน/หยุดชั่วคราวอยู่                                                      |
 | `POST`  | `/api/sync/plan`                       | เริ่มต้น Phase 1 (Plan + รีเฟรช 11 Lookups + สร้าง `Sync Queue`)                                |
@@ -121,6 +121,7 @@ flowchart LR
 ## ความปลอดภัยและความเป็นส่วนตัว (Security & PDPA)
 
 - **Fail-Closed Edge Auth:** ตรวจสอบ `Cf-Access-Jwt-Assertion` (RS256) กับ JWKS และ `CF_ACCESS_AUD` ทุกคำขอ API; การจำลองตัวตนสำหรับเครื่องพัฒนา (`LOCAL_DEV_AUTH_ENABLED`) จะถูกปฏิเสธอัตโนมัติทันทีหาก `APP_ENV !== "local"` หรือโฮสต์ไม่ใช่ loopback
+- **Same-Origin API:** ปฏิเสธคำขอ API ทุกชนิดที่มาจากเว็บไซต์อื่น รวมถึงการอ่านข้อมูลและเว็บไซต์ข้างเคียงใน `workers.dev` เดียวกัน (`403 CROSS_ORIGIN_REQUEST_REFUSED`) โดยไม่บันทึก Audit Log
 - **Read-Only Upstream Boundary:** อนุญาตการเชื่อมต่อออกไปยัง `https://api-thaiphc.hss.moph.go.th` ด้วย `redirect: "manual"` เฉพาะ login/refresh และ GET endpoints ที่อยู่ใน allowlist เท่านั้น
 - **Encrypted Ephemeral Sync Sessions:** ข้อมูลรับรอง ThaiPHC เก็บเป็น Cloudflare Worker Secrets เท่านั้น และโทเคนชั่วคราวระหว่างการซิงก์ใน `sync_sessions` ถูกเข้ารหัสด้วย AES-256-GCM (`SYNC_SESSION_ENC_KEY`) และลบทิ้งทันทีเมื่อรอบซิงก์จบ
 - **Zero Browser Storage PII:** ไม่เก็บข้อมูลส่วนบุคคลหรือโทเคนใน `localStorage`, `sessionStorage`, หรือ cookies ของพอร์ทัล
