@@ -26,71 +26,75 @@ function base64ToBytes(value: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
-function tryDecode32ByteBase64Key(rawSecret: string): Uint8Array<ArrayBuffer> | null {
-  try {
-    const decoded = base64ToBytes(rawSecret);
-    return decoded.byteLength === 32 ? decoded : null;
-  } catch {
-    return null;
-  }
+/** 32 bytes in standard Base64 with padding, as `openssl rand -base64 32` prints them. */
+const SESSION_KEY_PATTERN = /^[A-Za-z0-9+/]{43}=$/;
+
+/** Returns null unless the text is a 32-byte key in Base64. */
+export function decodeSyncSessionKey(rawKey: string): Uint8Array<ArrayBuffer> | null {
+  return SESSION_KEY_PATTERN.test(rawKey) ? base64ToBytes(rawKey) : null;
 }
 
-async function importAesGcmKey(rawSecret: string): Promise<CryptoKey> {
-  const trimmed = rawSecret.trim();
-  if (trimmed.length < 16) {
-    throw new Error("SYNC_SESSION_ENC_KEY must be at least 16 characters.");
-  }
-
-  const keyBytes =
-    tryDecode32ByteBase64Key(trimmed) ??
-    new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(trimmed)));
-
+async function importAesGcmKey(keyBytes: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
   return crypto.subtle.importKey("raw", keyBytes, { name: "AES-GCM", length: 256 }, false, [
     "encrypt",
     "decrypt",
   ]);
 }
 
+/** Ties the ciphertext to its run: decrypting it for another run fails. */
+function buildCipherParams(iv: Uint8Array<ArrayBuffer>, runId: string) {
+  return { name: "AES-GCM", iv, additionalData: new TextEncoder().encode(runId) };
+}
+
 export async function encryptSyncSessionTokens(
   tokens: SyncSessionTokens,
-  secretKey: string,
+  runId: string,
+  keyBytes: Uint8Array<ArrayBuffer>,
 ): Promise<EncryptedSyncSessionPayload> {
-  const cryptoKey = await importAesGcmKey(secretKey);
+  const cryptoKey = await importAesGcmKey(keyBytes);
   const iv = new Uint8Array(new ArrayBuffer(12));
   crypto.getRandomValues(iv);
   const plaintext = new TextEncoder().encode(JSON.stringify(tokens));
 
-  const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, cryptoKey, plaintext);
+  const ciphertext = await crypto.subtle.encrypt(
+    buildCipherParams(iv, runId),
+    cryptoKey,
+    plaintext,
+  );
   return {
     encryptedPayload: bytesToBase64(new Uint8Array(ciphertext)),
     ivB64: bytesToBase64(iv),
   };
 }
 
+/**
+ * Returns null when the session cannot be read: the key has changed, the session belongs to another
+ * run or was stored before sessions were tied to their run, or the row is damaged.
+ */
 export async function decryptSyncSessionTokens(
   encrypted: EncryptedSyncSessionPayload,
-  secretKey: string,
-): Promise<SyncSessionTokens> {
-  const cryptoKey = await importAesGcmKey(secretKey);
-  const iv = base64ToBytes(encrypted.ivB64);
-  const ciphertext = base64ToBytes(encrypted.encryptedPayload);
-
-  const decrypted = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, cryptoKey, ciphertext);
-  const parsed: unknown = JSON.parse(new TextDecoder().decode(decrypted));
+  runId: string,
+  keyBytes: Uint8Array<ArrayBuffer>,
+): Promise<SyncSessionTokens | null> {
+  const cryptoKey = await importAesGcmKey(keyBytes);
+  let parsed: unknown;
+  try {
+    const decrypted = await crypto.subtle.decrypt(
+      buildCipherParams(base64ToBytes(encrypted.ivB64), runId),
+      cryptoKey,
+      base64ToBytes(encrypted.encryptedPayload),
+    );
+    parsed = JSON.parse(new TextDecoder().decode(decrypted));
+  } catch {
+    return null;
+  }
 
   if (typeof parsed !== "object" || parsed === null) {
-    throw new Error("Decrypted sync session payload is malformed.");
+    return null;
   }
-
-  const candidate = parsed as Record<string, unknown>;
-  const accessToken = candidate.accessToken;
-  const refreshToken = candidate.refreshToken;
+  const { accessToken, refreshToken } = parsed as Record<string, unknown>;
   if (typeof accessToken !== "string" || typeof refreshToken !== "string") {
-    throw new Error("Decrypted sync session payload is malformed.");
+    return null;
   }
-
-  return {
-    accessToken,
-    refreshToken,
-  };
+  return { accessToken, refreshToken };
 }

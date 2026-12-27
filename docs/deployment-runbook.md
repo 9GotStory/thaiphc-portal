@@ -16,7 +16,7 @@ Before provisioning any environment, note the non-negotiable runtime guardrails 
 - **Same-Origin API:** After sign-in is verified, every `/api/*` request must carry `Sec-Fetch-Site: same-origin`, which browsers set themselves and page scripts cannot change. Anything else, including reads, sibling `workers.dev` sites and clients that send no such header, gets `403 CROSS_ORIGIN_REQUEST_REFUSED` and writes nothing. Endpoints that read a request body accept only `application/json` (`415 JSON_BODY_REQUIRED`). Operators need Chrome or Edge 111, Safari 16.4, Firefox 128 or later. A browser too old to send the header gets the same `403`, and the screen may wrongly say that the account has no access.
 - **Refused Sign-Ins & Workers Logs:** Each request that fails the sign-in check writes one `SIGN_IN_REFUSED` entry with a reason code to Workers Logs, never the token or anything read from it. An unexpected error is logged without its message, which can quote personal data. `wrangler.jsonc` sets `observability` separately for Staging and Production and removes query strings, because they carry search text. Section 8 explains how to read and check the logs.
 - **Production Gate 0 Lockout:** `POST /api/gate0/probe` is hard-disabled (`403 GATE0_PROBE_DISABLED`) and hidden from the UI whenever `APP_ENV=production` or `GATE0_PROBE_ENABLED !== "true"`.
-- **Encrypted Ephemeral Upstream Sessions:** ThaiPHC credentials stay strictly inside encrypted Cloudflare Worker Secrets. Mid-run upstream tokens stored in `sync_sessions` are AES-256-GCM encrypted using `SYNC_SESSION_ENC_KEY` and purged automatically when a run completes (`COMPLETED`), fails, or is superseded after stale-lock expiry.
+- **Encrypted Ephemeral Upstream Sessions:** ThaiPHC credentials stay strictly inside encrypted Cloudflare Worker Secrets. Mid-run upstream tokens stored in `sync_sessions` are AES-256-GCM encrypted using `SYNC_SESSION_ENC_KEY`, tied to their run, and purged automatically when a run is paused, completes (`COMPLETED`), fails, or is superseded after stale-lock expiry. A run without a readable session signs in to ThaiPHC again. The key must be 32 bytes in Base64: with any other value, starting or continuing a `Manual Sync` returns `503 SYNC_SESSION_KEY_INVALID`, or `503 SYNC_SESSION_KEY_NOT_CONFIGURED` when it is missing.
 - **Zero Auto-Deletion:** Previously synchronized `Volunteer Profile` rows that disappear from ThaiPHC's active approved index are marked `Missing in Source` (`MISSING_IN_SOURCE`), preserving all six sections, defect history, and internal `Tracking Note` entries.
 
 ---
@@ -107,6 +107,12 @@ openssl rand -base64 32
 # Alternative with Node.js 26:
 # node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
 ```
+
+> **For a Worker that is already deployed, set a valid key before deploying this version (Staging and Production).** Earlier versions accepted any text of 16 or more characters. From this version on, only a 32-byte Base64 key works, and `Manual Sync` stops until one is set. A stored key cannot be read back, so unless you are sure how it was created, set a new one:
+>
+> 1. Finish or pause any `RUNNING` `Manual Sync`. If you paused one, do not resume it until step 3 is done.
+> 2. Upload the new key with the `SYNC_SESSION_ENC_KEY` command below, or the one in Section 4.3 for Production. It takes effect at once. **Changing a Production secret needs explicit approval.**
+> 3. Deploy. A paused `Manual Sync` can then be resumed: it signs in to ThaiPHC again.
 
 Upload all six encrypted secrets to the staging Worker (never commit secrets to Git, `.dev.vars`, or `wrangler.jsonc`):
 
@@ -205,7 +211,7 @@ The Worker version deployed before this migration works with the new table, so a
 
 ### 4.3 Configure Encrypted Production Worker Secrets
 
-Generate a **fresh, unique** 32-byte Base64 `SYNC_SESSION_ENC_KEY` for Production (do not reuse the Staging key), then upload all six secrets to the default (Production) Worker:
+Generate a **fresh, unique** 32-byte Base64 `SYNC_SESSION_ENC_KEY` for Production (do not reuse the Staging key). For a Worker that is already deployed, follow the note in Section 3.4 before deploying. Then upload all six secrets to the default (Production) Worker:
 
 ```bash
 npx wrangler secret put CF_ACCESS_TEAM_DOMAIN   # https://<your-team>.cloudflareaccess.com
@@ -260,7 +266,7 @@ Complete every check on the deployed **Staging** Worker (`thaiphc-staging`) and 
 - [ ] **Initial Backfill (`Incremental Sync`):** Completes all ~1,571 active approved Song district volunteers in 20-volunteer chunks, refreshes all 11 `Profile Lookup` tables, preserves leading zeros (`citizen_id`, `phone`, `postal_code`, `bank_account_number`, `village_no`, `village_code`, `osm_code`), and purges `sync_sessions` on completion.
 - [ ] **Subsequent `Incremental Sync`:** Skips unchanged volunteers quickly and records an accurate `Sync Run History` row.
 - [ ] **`Subdistrict Refresh` & `Full Refresh`:** `Subdistrict Refresh` reloads a single selected subdistrict (`540601`–`540608`); `Full Refresh` prompts confirmation before reloading the full district.
-- [ ] **Pause / Resume & Single Active Sync Lock:** Pausing mid-run preserves remaining `Sync Queue` items and resumes cleanly; a second operator attempting to start a concurrent run receives `409 SYNC_ALREADY_RUNNING` with active run metadata.
+- [ ] **Pause / Resume & Single Active Sync Lock:** Pausing mid-run preserves remaining `Sync Queue` items and resumes cleanly; while the run is paused, the `remaining_sessions` query in Section 5.5 returns `0`; a second operator attempting to start a concurrent run receives `409 SYNC_ALREADY_RUNNING` with active run metadata.
 - [ ] **Retry Failed & `Missing in Source`:** Any transient per-volunteer fetch failure isolates to the `Failed Queue Items Inspector` with working `Retry Failed`; disappeared volunteers remain preserved as `MISSING_IN_SOURCE` without auto-deletion.
 
 ### 5.3 Quality Dashboard, 6-Section Drawer, PII Reveal & Tracking Notes
@@ -293,7 +299,7 @@ npx wrangler d1 execute thaiphc-d1-portal-db-staging --env staging --remote \
   --command "UPDATE audit_logs SET action_type = action_type WHERE id = (SELECT MAX(id) FROM audit_logs);"
 ```
 
-Confirm expected audit actions (`GATE0_PROBE`, `SYNC_START`, `SYNC_COMPLETE`, `SYNC_PAUSE`, `PROFILE_VIEW`, `CITIZEN_ID_SEARCH`, `PII_REVEAL`, `NOTE_UPSERT`, `EXPORT_SAFE`, `EXPORT_FULL`) are recorded. `SYNC_AUTO_PAUSE`, `SYNC_FAIL` and `SYNC_TAKEOVER` appear only if a `Manual Sync` was interrupted. `remaining_sessions` returns `0` once no runs remain `RUNNING` or `PAUSED`.
+Confirm expected audit actions (`GATE0_PROBE`, `SYNC_START`, `SYNC_COMPLETE`, `SYNC_PAUSE`, `PROFILE_VIEW`, `CITIZEN_ID_SEARCH`, `PII_REVEAL`, `NOTE_UPSERT`, `EXPORT_SAFE`, `EXPORT_FULL`) are recorded. `SYNC_AUTO_PAUSE`, `SYNC_FAIL` and `SYNC_TAKEOVER` appear only if a `Manual Sync` was interrupted. `remaining_sessions` returns `0` whenever no run is `RUNNING`, except for a session that an earlier version left on a paused run: that one is removed when the next `Manual Sync` starts or resumes.
 
 ---
 
@@ -304,6 +310,7 @@ Confirm expected audit actions (`GATE0_PROBE`, `SYNC_START`, `SYNC_COMPLETE`, `S
 - [ ] **Release Artifact Verified:** Exact Git commit SHA recorded; `npm run check` passes cleanly on Node.js 26; offline Playwright Chromium QA passes across `1440px`, `768px`, and `375px`.
 - [ ] **Staging UAT Completed:** All checkboxes in Section 5 passed on `thaiphc-staging` with real Cloudflare Access Email OTP and real ThaiPHC read-only egress.
 - [ ] **Production Isolation Ready:** Dedicated `thaiphc-portal-db-prod` provisioned, unique Production `SYNC_SESSION_ENC_KEY` generated, Production Cloudflare Access Email OTP policy restricted to approved Song district `District Operator` emails, and `GATE0_PROBE_ENABLED=false` verified.
+- [ ] **Session Key Valid:** `SYNC_SESSION_ENC_KEY` is known to be a 32-byte Base64 key, or a new one was set before deploying (Section 3.4).
 - [ ] **Explicit Operator Go-Live Approval:** Responsible Song district officer explicitly approves Production deployment and initial `Manual Sync` backfill.
 
 ### Emergency Mitigation & Rollback Reference
@@ -313,8 +320,8 @@ Confirm expected audit actions (`GATE0_PROBE`, `SYNC_START`, `SYNC_COMPLETE`, `S
 - **Remove an Operator (always do both steps):** Removing the email only stops new sign-ins. A session that is already open keeps working until it expires.
   1. Remove the operator's email from the Cloudflare Access **Allow** policy, on both Staging and Production if they had both.
   2. End their open sessions: **Zero Trust → Team & Resources → Users**, select the user, then **Action → Revoke**. This covers every Access application in the account.
-- **Rotate Compromised Secrets:** Re-run `npx wrangler secret put <SECRET_NAME>` (append `--env staging` for Staging). Rotate `SYNC_SESSION_ENC_KEY` only when no `Manual Sync` run is active; if a run is currently `RUNNING`, first pause it via the UI (`POST /api/sync/:runId/pause`) or wait for the 15-minute stale-lock expiry (`409 SYNC_ALREADY_RUNNING`) before starting a fresh `Incremental Sync`, because existing encrypted `sync_sessions` rows cannot be decrypted under the new key.
-- **Rollback Worker Code:** Use `npx wrangler deployments list` and `npx wrangler rollback <version-id>` (append `--env staging` for Staging) to revert the Worker/SPA bundle without dropping D1 tables or `tracking_notes`.
+- **Rotate Compromised Secrets:** Re-run `npx wrangler secret put <SECRET_NAME>` (append `--env staging` for Staging). `SYNC_SESSION_ENC_KEY` can be rotated at any time, with a new 32-byte Base64 key (Section 3.4): sessions encrypted with the old key count as missing, so a `RUNNING` or `PAUSED` run signs in to ThaiPHC again at its next step.
+- **Rollback Worker Code:** Use `npx wrangler deployments list` and `npx wrangler rollback <version-id>` (append `--env staging` for Staging) to revert the Worker/SPA bundle without dropping D1 tables or `tracking_notes`. A version from before sessions were tied to their run cannot read newer ones: pause a `RUNNING` `Manual Sync` before rolling back, then resume it. If you have already rolled back and its steps fail, pause it and start a new `Incremental Sync` instead. Wrangler warns when the target version has different secret values: a rollback can bring back an earlier `SYNC_SESSION_ENC_KEY`, so set a valid key again before the next deployment (Section 3.4).
 
 ### Blank Redacted Deployment & UAT Sign-Off Record
 

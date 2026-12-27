@@ -33,6 +33,8 @@ const LOOKUP_PATHS = [
 ] as const;
 
 const TEST_SYNC_ENC_KEY = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
+const OTHER_SYNC_ENC_KEY = Buffer.alloc(32, 7).toString("base64");
+const SIGN_IN_PATH = "/api/v1/auth/login/json";
 
 function makeVolunteerFixtures(count: number): FakeVolunteerFixture[] {
   return Array.from({ length: count }, (_, index) => {
@@ -2023,53 +2025,57 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     expect([r1.status, r2.status].sort((a, b) => a - b)).toEqual([200, 409]);
   });
 
+  const OPERATOR_A = "operator.a@moph.go.th";
+  const OPERATOR_B = "operator.b@moph.go.th";
+  const FIFTEEN_MINUTES_MS = 15 * 60 * 1000;
+
+  /** A portal whose signed-in operator, clock, encryption key and ThaiPHC failures the test controls. */
+  function createSyncPortal(volunteerCount = 23) {
+    const server = createFakeThaiPhcServer(makeVolunteerFixtures(volunteerCount));
+    const state = {
+      operatorEmail: OPERATOR_A,
+      nowMs: Date.parse("2026-11-26T10:00:00.000Z"),
+      sessionKey: TEST_SYNC_ENC_KEY as string | undefined,
+      failingPath: null as string | null,
+      /** Runs before ThaiPHC answers, to act while the portal waits for it. */
+      beforeAnswer: (async () => {}) as (path: string) => Promise<void>,
+    };
+    const app = createApp({
+      verifyAccessJwt: async () => ({ email: state.operatorEmail, subject: "sub-op" }),
+      thaiPhcFetch: async (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        await state.beforeAnswer(url.pathname);
+        if (url.pathname === state.failingPath) {
+          return new Response("secret-upstream-body", { status: 502 });
+        }
+        return server.fetchImpl(input, init);
+      },
+      now: () => state.nowMs,
+    });
+
+    const post = async (path: string, body?: unknown) =>
+      app.fetch(
+        portalRequest(`https://portal.example/api/sync/${path}`, {
+          method: "POST",
+          headers: { "Cf-Access-Jwt-Assertion": "valid-jwt", "Content-Type": "application/json" },
+          body: body === undefined ? undefined : JSON.stringify(body),
+        }),
+        makeEnv({ SYNC_SESSION_ENC_KEY: state.sessionKey }),
+      );
+
+    const plan = async () => {
+      const response = await post("plan", { mode: "FULL_REFRESH" });
+      expect(response.status).toBe(200);
+      return ((await response.json()) as { run: { runId: string } }).run.runId;
+    };
+
+    const countSignIns = () =>
+      server.calls.filter((call) => call.url.endsWith(SIGN_IN_PATH)).length;
+
+    return { state, post, plan, countSignIns, calls: server.calls };
+  }
+
   describe("audit log entries for pauses, failures and takeovers", () => {
-    const OPERATOR_A = "operator.a@moph.go.th";
-    const OPERATOR_B = "operator.b@moph.go.th";
-    const FIFTEEN_MINUTES_MS = 15 * 60 * 1000;
-
-    /** A portal whose signed-in operator, clock and ThaiPHC failures the test controls. */
-    function createSyncPortal(volunteerCount = 23) {
-      const server = createFakeThaiPhcServer(makeVolunteerFixtures(volunteerCount));
-      const state = {
-        operatorEmail: OPERATOR_A,
-        nowMs: Date.parse("2026-11-26T10:00:00.000Z"),
-        failingPath: null as string | null,
-        /** Runs before the failing path answers, to act while the portal waits for ThaiPHC. */
-        beforeFailure: async () => {},
-      };
-      const app = createApp({
-        verifyAccessJwt: async () => ({ email: state.operatorEmail, subject: "sub-op" }),
-        thaiPhcFetch: async (input, init) => {
-          const url = new URL(input instanceof Request ? input.url : input);
-          if (url.pathname === state.failingPath) {
-            await state.beforeFailure();
-            return new Response("secret-upstream-body", { status: 502 });
-          }
-          return server.fetchImpl(input, init);
-        },
-        now: () => state.nowMs,
-      });
-
-      const post = async (path: string, body?: unknown) =>
-        app.fetch(
-          portalRequest(`https://portal.example/api/sync/${path}`, {
-            method: "POST",
-            headers: { "Cf-Access-Jwt-Assertion": "valid-jwt", "Content-Type": "application/json" },
-            body: body === undefined ? undefined : JSON.stringify(body),
-          }),
-          makeEnv(),
-        );
-
-      const plan = async () => {
-        const response = await post("plan", { mode: "FULL_REFRESH" });
-        expect(response.status).toBe(200);
-        return ((await response.json()) as { run: { runId: string } }).run.runId;
-      };
-
-      return { state, post, plan };
-    }
-
     async function readAuditRows(actionTypes: string[]) {
       const rows = await d1.db
         .prepare(
@@ -2249,7 +2255,10 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     it("records a planning failure even if the run was stepped before its queue was ready", async () => {
       const { state, post } = createSyncPortal();
       state.failingPath = "/api/v1/dashboard/assignments";
-      state.beforeFailure = async () => {
+      state.beforeAnswer = async (path) => {
+        if (path !== state.failingPath) {
+          return;
+        }
         const run = await d1.db.prepare("SELECT run_id FROM sync_runs").first<{ run_id: string }>();
         expect((await post(`${run!.run_id}/step`)).status).toBe(200);
       };
@@ -2271,6 +2280,234 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
       expect(responses.map((response) => response.status)).toEqual([200, 200]);
 
       expect(await readAuditRows(["SYNC_COMPLETE"])).toHaveLength(1);
+    });
+  });
+
+  describe("stored ThaiPHC sessions and their encryption key", () => {
+    interface StoredSession {
+      run_id: string;
+      encrypted_payload: string;
+      iv_b64: string;
+    }
+
+    async function readSessions() {
+      const rows = await d1.db
+        .prepare("SELECT run_id, encrypted_payload, iv_b64 FROM sync_sessions")
+        .all<StoredSession>();
+      return rows.results;
+    }
+
+    async function overwriteSession(runId: string, encryptedPayload: string, ivB64: string) {
+      const result = await d1.db
+        .prepare("UPDATE sync_sessions SET encrypted_payload = ?, iv_b64 = ? WHERE run_id = ?")
+        .bind(encryptedPayload, ivB64, runId)
+        .run();
+      expect(result.meta.changes).toBe(1);
+    }
+
+    /** Encrypts as the portal did before sessions were tied to their run. */
+    async function encryptWithoutRun() {
+      const key = await crypto.subtle.importKey(
+        "raw",
+        Buffer.from(TEST_SYNC_ENC_KEY, "base64"),
+        "AES-GCM",
+        false,
+        ["encrypt"],
+      );
+      const iv = Buffer.alloc(12, 1);
+      const tokens = { accessToken: "old-access-token", refreshToken: "old-refresh-token" };
+      const encrypted = await crypto.subtle.encrypt(
+        { name: "AES-GCM", iv },
+        key,
+        Buffer.from(JSON.stringify(tokens)),
+      );
+      return {
+        payload: Buffer.from(encrypted).toString("base64"),
+        iv: iv.toString("base64"),
+      };
+    }
+
+    async function readRunStatus(runId: string) {
+      const run = await d1.db
+        .prepare("SELECT status FROM sync_runs WHERE run_id = ?")
+        .bind(runId)
+        .first<{ status: string }>();
+      return run?.status;
+    }
+
+    it("removes the stored session when an operator pauses, and signs in again on resume", async () => {
+      const { post, plan, countSignIns } = createSyncPortal();
+      const runId = await plan();
+      expect((await post(`${runId}/step`)).status).toBe(200);
+      expect(await readSessions()).toHaveLength(1);
+      expect(countSignIns()).toBe(1);
+
+      expect((await post(`${runId}/pause`)).status).toBe(200);
+      expect(await readSessions()).toEqual([]);
+
+      const resumed = await post(`${runId}/step`);
+      expect(resumed.status).toBe(200);
+      expect(await resumed.json()).toMatchObject({ done: true, run: { succeededCount: 23 } });
+      expect(countSignIns()).toBe(2);
+    });
+
+    it("removes the stored session when the portal pauses the run itself", async () => {
+      const { state, post, plan } = createSyncPortal();
+      const runId = await plan();
+
+      state.nowMs += 10 * 60 * 1000;
+      state.failingPath = SIGN_IN_PATH;
+      expect((await post(`${runId}/step`)).status).toBe(502);
+
+      expect(await readRunStatus(runId)).toBe("PAUSED");
+      expect(await readSessions()).toEqual([]);
+    });
+
+    it("stores no session when an operator pauses while the portal is signing in or refreshing", async () => {
+      const { state, post, plan } = createSyncPortal(60);
+      const runId = await plan();
+      const pauseDuring = (pathToInterrupt: string) => {
+        state.beforeAnswer = async (path) => {
+          if (path === pathToInterrupt) {
+            state.beforeAnswer = async () => {};
+            expect((await post(`${runId}/pause`)).status).toBe(200);
+          }
+        };
+      };
+
+      // The access token has expired, so the step refreshes it first
+      state.nowMs += 10 * 60 * 1000;
+      pauseDuring("/api/v1/auth/token/refresh");
+      expect((await post(`${runId}/step`)).status).toBe(200);
+      expect(await readRunStatus(runId)).toBe("PAUSED");
+      expect(await readSessions()).toEqual([]);
+
+      // Resuming has no session, so the step signs in first
+      pauseDuring(SIGN_IN_PATH);
+      expect((await post(`${runId}/step`)).status).toBe(200);
+      expect(await readRunStatus(runId)).toBe("PAUSED");
+      expect(await readSessions()).toEqual([]);
+    });
+
+    it("continues running and paused runs after the encryption key changes", async () => {
+      const { state, post, plan, countSignIns } = createSyncPortal(60);
+      const runId = await plan();
+      expect((await post(`${runId}/step`)).status).toBe(200);
+
+      state.sessionKey = OTHER_SYNC_ENC_KEY;
+      expect((await post(`${runId}/step`)).status).toBe(200);
+      expect(countSignIns()).toBe(2);
+
+      expect((await post(`${runId}/pause`)).status).toBe(200);
+      state.sessionKey = TEST_SYNC_ENC_KEY;
+      const resumed = await post(`${runId}/step`);
+      expect(resumed.status).toBe(200);
+      expect(await resumed.json()).toMatchObject({ done: true, run: { succeededCount: 60 } });
+    });
+
+    it("signs in again when a session was stored before sessions were tied to their run, or is damaged", async () => {
+      const { state, post, plan, countSignIns, calls } = createSyncPortal(80);
+      const runId = await plan();
+      const before = await encryptWithoutRun();
+
+      await overwriteSession(runId, before.payload, before.iv);
+      expect((await post(`${runId}/step`)).status).toBe(200);
+      expect(countSignIns()).toBe(2);
+
+      // A run that an earlier version paused still has its session
+      await overwriteSession(runId, before.payload, before.iv);
+      await d1.db.prepare("UPDATE sync_runs SET status = 'PAUSED'").run();
+      expect((await post(`${runId}/step`)).status).toBe(200);
+      expect(countSignIns()).toBe(3);
+      expect(calls.map((call) => call.authorization)).not.toContain("Bearer old-access-token");
+
+      await overwriteSession(runId, "not base64!", "");
+      expect((await post(`${runId}/step`)).status).toBe(200);
+      expect(countSignIns()).toBe(4);
+
+      // If signing in fails too, the run is paused instead of holding the lock
+      await overwriteSession(runId, before.payload, before.iv);
+      state.failingPath = SIGN_IN_PATH;
+      expect((await post(`${runId}/step`)).status).toBe(502);
+      expect(await readRunStatus(runId)).toBe("PAUSED");
+      expect(await readSessions()).toEqual([]);
+    });
+
+    it("does not use a session stored for another run", async () => {
+      const { post, plan, countSignIns } = createSyncPortal();
+      const firstRunId = await plan();
+      const [firstSession] = await readSessions();
+      expect((await post(`${firstRunId}/pause`)).status).toBe(200);
+
+      const secondRunId = await plan();
+      expect(countSignIns()).toBe(2);
+      await overwriteSession(secondRunId, firstSession!.encrypted_payload, firstSession!.iv_b64);
+
+      expect((await post(`${secondRunId}/step`)).status).toBe(200);
+      expect(countSignIns()).toBe(3);
+    });
+
+    it("clears a session that an earlier version left on a paused run when the next sync starts", async () => {
+      const { post, plan } = createSyncPortal();
+      const pausedRunId = await plan();
+      const [session] = await readSessions();
+      expect((await post(`${pausedRunId}/pause`)).status).toBe(200);
+      await d1.db
+        .prepare("INSERT INTO sync_sessions VALUES (?, ?, ?, ?, ?, ?)")
+        .bind(pausedRunId, session!.encrypted_payload, session!.iv_b64, "", "", "")
+        .run();
+
+      const nextRunId = await plan();
+      expect((await readSessions()).map((row) => row.run_id)).toEqual([nextRunId]);
+    });
+
+    it("accepts only a 32-byte Base64 key and refuses anything else without revealing it", async () => {
+      const { state, post, plan, calls } = createSyncPortal(60);
+      const runId = await plan();
+      const callsBefore = calls.length;
+
+      const invalidKeys = {
+        "long text": "synthetic passphrase ".repeat(3).trim(),
+        "43 letters": "a".repeat(43),
+        "32 characters": "b".repeat(32),
+        hex: Buffer.alloc(32, 7).toString("hex"),
+        "31 bytes": Buffer.alloc(31, 7).toString("base64"),
+        "33 bytes": Buffer.alloc(33, 7).toString("base64"),
+        "no padding": Buffer.alloc(32, 7).toString("base64").replace("=", ""),
+        "URL-safe alphabet": Buffer.alloc(32, 255).toString("base64").replaceAll("/", "_"),
+        "space inside": OTHER_SYNC_ENC_KEY.replace("H", " H"),
+      };
+      for (const [name, key] of Object.entries(invalidKeys)) {
+        state.sessionKey = key;
+        for (const path of ["plan", `${runId}/step`]) {
+          const response = await post(path);
+          const text = await response.text();
+          expect(response.status, name).toBe(503);
+          expect(JSON.parse(text), name).toMatchObject({
+            error: { code: "SYNC_SESSION_KEY_INVALID" },
+          });
+          expect(text, name).toContain("openssl rand -base64 32");
+          expect(text, name).not.toContain(key);
+        }
+      }
+
+      for (const key of [undefined, "", "  "]) {
+        state.sessionKey = key;
+        const response = await post(`${runId}/step`);
+        expect(response.status).toBe(503);
+        expect(await response.json()).toMatchObject({
+          error: { code: "SYNC_SESSION_KEY_NOT_CONFIGURED" },
+        });
+      }
+
+      // Nothing was sent or changed, and pausing needs no key
+      expect(calls).toHaveLength(callsBefore);
+      expect(await readRunStatus(runId)).toBe("RUNNING");
+      expect((await post(`${runId}/pause`)).status).toBe(200);
+
+      // A line break from the command that uploaded the key is harmless
+      state.sessionKey = `${OTHER_SYNC_ENC_KEY}\n`;
+      expect((await post(`${runId}/step`)).status).toBe(200);
     });
   });
 });

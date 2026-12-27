@@ -24,7 +24,12 @@ import {
   type NormalizedAssignmentItem,
   type NormalizedVolunteerProfile,
 } from "./profile-normalizer.ts";
-import { decryptSyncSessionTokens, encryptSyncSessionTokens } from "./session-crypto.ts";
+import {
+  decodeSyncSessionKey,
+  decryptSyncSessionTokens,
+  encryptSyncSessionTokens,
+  type SyncSessionTokens,
+} from "./session-crypto.ts";
 import {
   buildSyncRunAuditStatement,
   buildSyncTakeoverStatement,
@@ -143,7 +148,7 @@ interface UpstreamCredentials {
   username: string;
   password: string;
   clientId: string;
-  sessionEncKey: string;
+  sessionEncKey: Uint8Array<ArrayBuffer>;
 }
 
 function parseJsonStringArray(raw: string | null | undefined): string[] {
@@ -211,12 +216,20 @@ function resolveRequiredSecrets(env: WorkerEnv): UpstreamCredentials {
     );
   }
 
-  const sessionEncKey = env.SYNC_SESSION_ENC_KEY?.trim() ?? "";
-  if (sessionEncKey.length < 16) {
+  const rawSessionKey = env.SYNC_SESSION_ENC_KEY?.trim() ?? "";
+  if (!rawSessionKey) {
     throw new SyncEngineError(
       503,
       "SYNC_SESSION_KEY_NOT_CONFIGURED",
       "Worker Secret SYNC_SESSION_ENC_KEY is not configured for encrypting sync sessions.",
+    );
+  }
+  const sessionEncKey = decodeSyncSessionKey(rawSessionKey);
+  if (!sessionEncKey) {
+    throw new SyncEngineError(
+      503,
+      "SYNC_SESSION_KEY_INVALID",
+      "Worker Secret SYNC_SESSION_ENC_KEY must be a 32-byte key in Base64. Create one with: openssl rand -base64 32",
     );
   }
 
@@ -271,6 +284,20 @@ async function runWithConcurrency<T, R>(
   return results;
 }
 
+/** Removes the stored session of a run that has reached the given status. */
+function buildDeleteSessionStatement(
+  db: D1Database,
+  runId: string,
+  status: Extract<SyncRunStatus, "PAUSED" | "FAILED">,
+): D1PreparedStatement {
+  return db
+    .prepare(
+      `DELETE FROM sync_sessions
+       WHERE run_id = (SELECT run_id FROM sync_runs WHERE run_id = ? AND status = ?)`,
+    )
+    .bind(runId, status);
+}
+
 /** Marks a run as failed and records it, unless the run has already left the guarded state. */
 function buildFailRunStatements(
   db: D1Database,
@@ -293,13 +320,57 @@ function buildFailRunStatements(
          WHERE run_id = ? AND ${guard.sql}`,
       )
       .bind(nowIso, nowIso, errorCode, runId, ...guard.params),
+    buildDeleteSessionStatement(db, runId, "FAILED"),
+  ];
+}
+
+/**
+ * Stores the encrypted session of a run. A run that was paused or ended while ThaiPHC was answering
+ * gets none. Sessions left behind by runs that are no longer running are removed.
+ */
+async function persistSession(
+  db: D1Database,
+  runId: string,
+  tokens: SyncSessionTokens,
+  expiresAtMs: number,
+  sessionEncKey: UpstreamCredentials["sessionEncKey"],
+  nowMs: number,
+): Promise<void> {
+  const nowIso = new Date(nowMs).toISOString();
+  const expiresAtIso = new Date(expiresAtMs).toISOString();
+  const encrypted = await encryptSyncSessionTokens(tokens, runId, sessionEncKey);
+
+  await db.batch([
     db
       .prepare(
         `DELETE FROM sync_sessions
-         WHERE run_id = (SELECT run_id FROM sync_runs WHERE run_id = ? AND status = 'FAILED')`,
+         WHERE run_id NOT IN (SELECT run_id FROM sync_runs WHERE ${RUN_IS_RUNNING.sql})`,
       )
-      .bind(runId),
-  ];
+      .bind(...RUN_IS_RUNNING.params),
+    db
+      .prepare(
+        `INSERT INTO sync_sessions (
+           run_id, encrypted_payload, iv_b64, access_token_expires_at_utc,
+           created_at_utc, updated_at_utc
+         )
+         SELECT run_id, ?, ?, ?, ?, ? FROM sync_runs
+         WHERE run_id = ? AND ${RUN_IS_RUNNING.sql}
+         ON CONFLICT(run_id) DO UPDATE SET
+           encrypted_payload = excluded.encrypted_payload,
+           iv_b64 = excluded.iv_b64,
+           access_token_expires_at_utc = excluded.access_token_expires_at_utc,
+           updated_at_utc = excluded.updated_at_utc`,
+      )
+      .bind(
+        encrypted.encryptedPayload,
+        encrypted.ivB64,
+        expiresAtIso,
+        nowIso,
+        nowIso,
+        runId,
+        ...RUN_IS_RUNNING.params,
+      ),
+  ]);
 }
 
 async function loginAndPersistSession(
@@ -326,38 +397,15 @@ async function loginAndPersistSession(
     );
   }
 
-  const nowMs = nowFn();
-  const nowIso = new Date(nowMs).toISOString();
-  const expiresAtMs = nowMs + loginTokens.expiresInSeconds * 1000;
-  const expiresAtIso = new Date(expiresAtMs).toISOString();
-  const encrypted = await encryptSyncSessionTokens(
-    {
-      accessToken: loginTokens.accessToken,
-      refreshToken: loginTokens.refreshToken,
-    },
-    credentials.sessionEncKey,
-  );
-
-  await db
-    .prepare(
-      `INSERT INTO sync_sessions (
-         run_id, encrypted_payload, iv_b64, access_token_expires_at_utc,
-         created_at_utc, updated_at_utc
-       ) VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT(run_id) DO UPDATE SET
-         encrypted_payload = excluded.encrypted_payload,
-         iv_b64 = excluded.iv_b64,
-         access_token_expires_at_utc = excluded.access_token_expires_at_utc,
-         updated_at_utc = excluded.updated_at_utc`,
-    )
-    .bind(runId, encrypted.encryptedPayload, encrypted.ivB64, expiresAtIso, nowIso, nowIso)
-    .run();
-
-  return {
+  const tokens: SyncSessionTokens = {
     accessToken: loginTokens.accessToken,
     refreshToken: loginTokens.refreshToken,
-    expiresAtMs,
   };
+  const nowMs = nowFn();
+  const expiresAtMs = nowMs + loginTokens.expiresInSeconds * 1000;
+  await persistSession(db, runId, tokens, expiresAtMs, credentials.sessionEncKey, nowMs);
+
+  return { ...tokens, expiresAtMs };
 }
 
 async function throwRunningLockConflict(db: D1Database): Promise<never> {
@@ -775,14 +823,22 @@ export async function planManualSync(
   }
 }
 
-function buildPauseStatement(db: D1Database, runId: string, nowIso: string): D1PreparedStatement {
-  return db
-    .prepare(
-      `UPDATE sync_runs
-       SET status = 'PAUSED', heartbeat_at_utc = ?
-       WHERE run_id = ? AND ${RUN_IS_RUNNING.sql}`,
-    )
-    .bind(nowIso, runId, ...RUN_IS_RUNNING.params);
+/** Pauses a running run and removes its stored session, so that resuming signs in again. */
+function buildPauseRunStatements(
+  db: D1Database,
+  runId: string,
+  nowIso: string,
+): D1PreparedStatement[] {
+  return [
+    db
+      .prepare(
+        `UPDATE sync_runs
+         SET status = 'PAUSED', heartbeat_at_utc = ?
+         WHERE run_id = ? AND ${RUN_IS_RUNNING.sql}`,
+      )
+      .bind(nowIso, runId, ...RUN_IS_RUNNING.params),
+    buildDeleteSessionStatement(db, runId, "PAUSED"),
+  ];
 }
 
 export async function pauseManualSync(
@@ -819,7 +875,7 @@ export async function pauseManualSync(
       actorEmail: operatorEmail,
       createdAtUtc: nowIso,
     }),
-    buildPauseStatement(db, runId, nowIso),
+    ...buildPauseRunStatements(db, runId, nowIso),
   ]);
 
   const updatedRow = await db
@@ -1078,7 +1134,7 @@ export async function stepManualSync(
     .bind(runId)
     .first<SyncSessionDbRow>();
 
-  let tokens: { accessToken: string; refreshToken: string };
+  let tokens: SyncSessionTokens;
   let accessTokenExpiresAtMs: number;
   let tokenRefreshed = false;
 
@@ -1095,18 +1151,23 @@ export async function stepManualSync(
           ),
         },
       }),
-      buildPauseStatement(db, runId, nowIso),
+      ...buildPauseRunStatements(db, runId, nowIso),
     ]);
   }
 
-  if (sessionRow) {
-    tokens = await decryptSyncSessionTokens(
-      {
-        encryptedPayload: sessionRow.encrypted_payload,
-        ivB64: sessionRow.iv_b64,
-      },
-      credentials.sessionEncKey,
-    );
+  const storedTokens = sessionRow
+    ? await decryptSyncSessionTokens(
+        {
+          encryptedPayload: sessionRow.encrypted_payload,
+          ivB64: sessionRow.iv_b64,
+        },
+        runId,
+        credentials.sessionEncKey,
+      )
+    : null;
+
+  if (sessionRow && storedTokens) {
+    tokens = storedTokens;
     accessTokenExpiresAtMs = Date.parse(sessionRow.access_token_expires_at_utc);
   } else {
     try {
@@ -1162,23 +1223,13 @@ export async function stepManualSync(
       }
 
       const nowMs = nowFn();
-      const nowIso = new Date(nowMs).toISOString();
       const nextExpiresAtMs = nowMs + expiresInSeconds * 1000;
-      const nextExpiresAtIso = new Date(nextExpiresAtMs).toISOString();
 
       tokens = { accessToken: nextAccessToken, refreshToken: nextRefreshToken };
       accessTokenExpiresAtMs = nextExpiresAtMs;
       tokenRefreshed = true;
 
-      const encrypted = await encryptSyncSessionTokens(tokens, credentials.sessionEncKey);
-      await db
-        .prepare(
-          `UPDATE sync_sessions
-           SET encrypted_payload = ?, iv_b64 = ?, access_token_expires_at_utc = ?, updated_at_utc = ?
-           WHERE run_id = ?`,
-        )
-        .bind(encrypted.encryptedPayload, encrypted.ivB64, nextExpiresAtIso, nowIso, runId)
-        .run();
+      await persistSession(db, runId, tokens, nextExpiresAtMs, credentials.sessionEncKey, nowMs);
 
       return tokens.accessToken;
     })();
