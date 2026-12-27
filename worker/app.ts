@@ -17,6 +17,7 @@ import { createThaiPhcGate0Gateway } from "./gate0/thaiphc-gateway.ts";
 import { jsonApiError } from "./http/errors.ts";
 import { readJsonBodyText } from "./http/json-body.ts";
 import { createSameOriginMiddleware } from "./http/same-origin.ts";
+import { logUnexpectedError } from "./logging/worker-log.ts";
 import { listVolunteerAuditRows, VolunteerQueryError } from "./volunteers/volunteer-list.ts";
 import { exportVolunteers } from "./volunteers/volunteer-export.ts";
 import { getVolunteerProfileDetail } from "./volunteers/volunteer-detail.ts";
@@ -106,6 +107,12 @@ export function createApp(deps?: AppDependencies): Hono<AppBindings> {
   const thaiPhcGate0Gateway = createThaiPhcGate0Gateway(deps?.thaiPhcFetch);
   const thaiPhcSyncGateway = createThaiPhcSyncGateway(deps?.thaiPhcFetch);
   const nowFn = deps?.now ?? Date.now;
+
+  // Replaces the Hono handler, which logs the whole error.
+  app.onError((error, c) => {
+    logUnexpectedError(error);
+    return c.text("Internal Server Error", 500);
+  });
 
   app.use("/api/*", createAccessAuthMiddleware(verifyAccessJwt));
   app.use("/api/*", createSameOriginMiddleware());

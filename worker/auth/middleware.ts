@@ -1,7 +1,12 @@
 import type { MiddlewareHandler } from "hono";
 import { resolveAppEnvironment, type AppBindings } from "../env.ts";
 import { jsonApiError } from "../http/errors.ts";
-import { normalizeAccessTeamDomain, type AccessJwtVerifier } from "./access-jwt.ts";
+import { logRefusedSignIn } from "../logging/worker-log.ts";
+import {
+  classifyAccessJwtError,
+  normalizeAccessTeamDomain,
+  type AccessJwtVerifier,
+} from "./access-jwt.ts";
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 
@@ -31,6 +36,7 @@ export function createAccessAuthMiddleware(
         !isLoopbackRequest(c.req.url);
 
       if (hasProductionMarkers) {
+        logRefusedSignIn("LOCAL_DEV_AUTH_FORBIDDEN");
         return jsonApiError(
           c,
           403,
@@ -41,6 +47,7 @@ export function createAccessAuthMiddleware(
 
       const localEmail = c.env.LOCAL_DEV_OPERATOR_EMAIL?.trim() ?? "";
       if (!localEmail || !localEmail.includes("@")) {
+        logRefusedSignIn("LOCAL_DEV_AUTH_INVALID_CONFIG");
         return jsonApiError(
           c,
           403,
@@ -61,6 +68,7 @@ export function createAccessAuthMiddleware(
     const audience = c.env.CF_ACCESS_AUD?.trim() ?? "";
 
     if (!rawTeamDomain || !audience) {
+      logRefusedSignIn("ACCESS_CONFIG_MISSING");
       return jsonApiError(
         c,
         403,
@@ -73,6 +81,7 @@ export function createAccessAuthMiddleware(
     try {
       teamDomain = normalizeAccessTeamDomain(rawTeamDomain);
     } catch {
+      logRefusedSignIn("ACCESS_CONFIG_INVALID");
       return jsonApiError(
         c,
         403,
@@ -83,6 +92,7 @@ export function createAccessAuthMiddleware(
 
     const token = c.req.header("Cf-Access-Jwt-Assertion")?.trim() ?? "";
     if (!token) {
+      logRefusedSignIn("ACCESS_JWT_MISSING");
       return jsonApiError(
         c,
         401,
@@ -103,7 +113,8 @@ export function createAccessAuthMiddleware(
         authMode: "cloudflare_access",
         subject: identity.subject,
       });
-    } catch {
+    } catch (error) {
+      logRefusedSignIn(classifyAccessJwtError(error));
       return jsonApiError(
         c,
         403,

@@ -147,6 +147,8 @@ thaiphc-portal/
 │   ├── audit/           # Audit log writer
 │   ├── dashboard/       # District/subdistrict/health-service quality aggregations
 │   ├── gate0/           # Staging/local read-only upstream egress probe
+│   ├── http/            # Same-origin check, JSON bodies & API errors
+│   ├── logging/         # The only entries the Worker writes to Workers Logs
 │   ├── privacy/         # PII masking helpers
 │   ├── quality/         # 27 Quality Rules evaluator & defect persistence
 │   ├── sync/            # 2-phase chunked Manual Sync engine, normalizer, AES-256-GCM session crypto

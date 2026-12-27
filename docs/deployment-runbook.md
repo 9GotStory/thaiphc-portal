@@ -14,6 +14,7 @@ Before provisioning any environment, note the non-negotiable runtime guardrails 
 - **Read-Only Upstream Boundary (`ADR-0002`):** The Worker only sends requests to `https://api-thaiphc.hss.moph.go.th` with `redirect: "manual"`, permitting exclusively `POST /api/v1/auth/login/json`, `POST /api/v1/auth/token/refresh`, and allowlisted read-only `GET` endpoints (`/api/v1/dashboard/assignments`, `/api/v1/osm/{id}`, and the 11 `Profile Lookup` endpoints).
 - **Fail-Closed Edge Auth (`ADR-0003`):** Every `/api/*` route verifies `Cf-Access-Jwt-Assertion` (RS256) against `CF_ACCESS_TEAM_DOMAIN` JWKS and `CF_ACCESS_AUD`. Missing configuration returns `403 ACCESS_AUTH_NOT_CONFIGURED`; missing JWT returns `401 MISSING_ACCESS_JWT`; invalid JWT returns `403 INVALID_ACCESS_JWT`. The local-dev identity bypass (`LOCAL_DEV_AUTH_ENABLED`) is hard-rejected (`403 LOCAL_DEV_AUTH_FORBIDDEN`) whenever `APP_ENV !== "local"`, Cloudflare Access config is present, or the request host is non-loopback.
 - **Same-Origin API:** After sign-in is verified, every `/api/*` request must carry `Sec-Fetch-Site: same-origin`, which browsers set themselves and page scripts cannot change. Anything else, including reads, sibling `workers.dev` sites and clients that send no such header, gets `403 CROSS_ORIGIN_REQUEST_REFUSED` and writes nothing. Endpoints that read a request body accept only `application/json` (`415 JSON_BODY_REQUIRED`). Operators need Chrome or Edge 111, Safari 16.4, Firefox 128 or later. A browser too old to send the header gets the same `403`, and the screen may wrongly say that the account has no access.
+- **Refused Sign-Ins & Workers Logs:** Each request that fails the sign-in check writes one `SIGN_IN_REFUSED` entry with a reason code to Workers Logs, never the token or anything read from it. An unexpected error is logged without its message, which can quote personal data. `wrangler.jsonc` sets `observability` separately for Staging and Production and removes query strings, because they carry search text. Section 8 explains how to read and check the logs.
 - **Production Gate 0 Lockout:** `POST /api/gate0/probe` is hard-disabled (`403 GATE0_PROBE_DISABLED`) and hidden from the UI whenever `APP_ENV=production` or `GATE0_PROBE_ENABLED !== "true"`.
 - **Encrypted Ephemeral Upstream Sessions:** ThaiPHC credentials stay strictly inside encrypted Cloudflare Worker Secrets. Mid-run upstream tokens stored in `sync_sessions` are AES-256-GCM encrypted using `SYNC_SESSION_ENC_KEY` and purged automatically when a run completes (`COMPLETED`), fails, or is superseded after stale-lock expiry.
 - **Zero Auto-Deletion:** Previously synchronized `Volunteer Profile` rows that disappear from ThaiPHC's active approved index are marked `Missing in Source` (`MISSING_IN_SOURCE`), preserving all six sections, defect history, and internal `Tracking Note` entries.
@@ -30,6 +31,7 @@ Before provisioning any environment, note the non-negotiable runtime guardrails 
 | D1 Binding | `DB` | `DB` |
 | `APP_ENV` | `staging` | `production` |
 | `GATE0_PROBE_ENABLED` | `true` | `false` |
+| Workers Logs (`observability`) | On, `redact_query_string: true`, traces and Issues off | On, `redact_query_string: true`, traces and Issues off |
 | Static Assets Binding | `ASSETS` (`./dist`, SPA fallback, `/api/*` Worker-first) | `ASSETS` (`./dist`, SPA fallback, `/api/*` Worker-first) |
 | Local Dev Auth Vars | **MUST NOT BE SET** | **MUST NOT BE SET** |
 
@@ -252,6 +254,7 @@ Complete every check on the deployed **Staging** Worker (`thaiphc-staging`) and 
 - [ ] **Authorized Email OTP Login:** At least two Song district `District Operator` emails sign in cleanly via Email One-Time PIN (without Cloudflare accounts) and see `STAGING`, `จ.แพร่ 54 / อ.สอง 5406`, and their email in the top navigation bar.
 - [ ] **Access Cookie Settings:** In DevTools, the portal's `CF_Authorization` cookie shows `SameSite=Lax` and `HttpOnly`. After the session ends, signing in again returns the operator to the portal without a redirect loop.
 - [ ] **Gate 0 Egress Probe (`GO_CANDIDATE`):** Running Gate 0 on Staging confirms `login`, `assignments`, and `singleProfile` return HTTP 200 with `outOfScopeCount === 0`, `withinGeographicScope5406 === true`, redirects disabled, and zero PII returned.
+- [ ] **No Search Text in Workers Logs:** The check in Section 8.2 passes with synthetic search text.
 
 ### 5.2 Manual Sync, Resilience & D1 Schema Integrity
 - [ ] **Initial Backfill (`Incremental Sync`):** Completes all ~1,571 active approved Song district volunteers in 20-volunteer chunks, refreshes all 11 `Profile Lookup` tables, preserves leading zeros (`citizen_id`, `phone`, `postal_code`, `bank_account_number`, `village_no`, `village_code`, `osm_code`), and purges `sync_sessions` on completion.
@@ -428,3 +431,47 @@ ORDER BY v.note_id, v.is_current, v.version_id;"
 ```
 
 The result shows note text in full, which can include personal data. `saved_by` is the operator who saved that version, so the first row of a note normally names its original author. The exception is a note edited before migration `0006`: its earlier text and author were already lost, so its first row names whoever had edited it last by then. These are the notes whose `original_author_email` in `tracking_notes` is empty. Earlier versions are protected and kept in the same way as audit rows.
+
+---
+
+## 8. Workers Logs
+
+Refused sign-ins are in Workers Logs, not in `audit_logs`, because there is no verified `District Operator` to name. Cloudflare keeps Workers Logs for up to 7 days. Only the Cloudflare account can read them.
+
+Open the Cloudflare dashboard → **Workers & Pages → Observability** and choose the Worker: `thaiphc-staging` or `thaiphc`. The settings are in `wrangler.jsonc` and take effect on the next deployment. Do not change them in the dashboard, because the next deployment replaces them.
+
+### 8.1 Refused Sign-Ins
+
+Search for `event = "SIGN_IN_REFUSED"`. Each entry has a `reason`:
+
+| `reason` | Meaning | What to do |
+|---|---|---|
+| `ACCESS_CONFIG_MISSING`, `ACCESS_CONFIG_INVALID` | `CF_ACCESS_TEAM_DOMAIN` or `CF_ACCESS_AUD` is not set, or the team domain is not a valid `https://` address. Nobody can sign in. | Set the secrets again (Section 3.4 or 4.3). |
+| `ACCESS_KEYS_UNAVAILABLE` | The Worker could not load the team's signing keys. | If it continues, check `CF_ACCESS_TEAM_DOMAIN` and Cloudflare status. |
+| `ACCESS_JWT_MISSING` | The request did not pass through Cloudflare Access. | Check that the Access application covers this hostname. |
+| `ACCESS_JWT_EXPIRED` | The session ended. | Nothing, unless there are many. |
+| `ACCESS_JWT_WRONG_AUDIENCE`, `ACCESS_JWT_WRONG_ISSUER` | The token is for another Access application or team. | If every operator is refused, check `CF_ACCESS_AUD` and `CF_ACCESS_TEAM_DOMAIN`. |
+| `ACCESS_JWT_UNKNOWN_KEY`, `ACCESS_JWT_BAD_SIGNATURE`, `ACCESS_JWT_MALFORMED` | The token was not issued by this team, or was changed. | If every operator is refused, check `CF_ACCESS_TEAM_DOMAIN`. Otherwise treat it as possible misuse. |
+| `ACCESS_JWT_WITHOUT_EMAIL` | The token is genuine but names no email, for example a service token. | Check the Access policy for anything other than named emails. |
+| `ACCESS_JWT_INVALID` | Any other failed check, for example a token that is not valid yet. | Look at the time and number of entries. |
+| `LOCAL_DEV_AUTH_FORBIDDEN`, `LOCAL_DEV_AUTH_INVALID_CONFIG` | Local development sign-in is switched on or set up wrongly. | On Staging or Production, remove `LOCAL_DEV_AUTH_ENABLED` and `LOCAL_DEV_OPERATOR_EMAIL`. |
+
+One page can send several requests, so several entries can come from one visit. A person whom Cloudflare Access itself stops, such as one with an email that is not allowed or a wrong PIN, never reaches the Worker. Those attempts are in the Cloudflare Access authentication logs, not here.
+
+### 8.2 Confirm on Staging That No Search Text Is Logged
+
+Do this after the first Staging deployment with these settings, and again whenever `observability` in `wrangler.jsonc` changes. Use only the made-up text below, never a real name or citizen ID.
+
+1. Sign in to Staging, open the volunteer list, and search for `ทดสอบล็อก`, then for `zzlogcheck`, then for `1540600000011`. Nobody needs to be found.
+2. In **Observability**, choose `thaiphc-staging` and the last 15 minutes. Find the `GET` entries for `/api/volunteers`. **There must be at least three.** With no entries the check proves nothing: wait a minute and refresh.
+3. Open each entry. The URL must end at `/api/volunteers`, with no `?` or anything after it. No other field, such as `search`, may show the query.
+4. Search all fields for `zzlogcheck`, for `1540600000011`, for `ทดสอบล็อก`, and for `%E0%B8%97%E0%B8%94%E0%B8%AA%E0%B8%AD%E0%B8%9A`, which is how a URL writes `ทดสอบ`. Each must find nothing.
+5. Clear the search box, choose one subdistrict, and download a `Safe Handoff Export`. (An export needs at least one volunteer, so the made-up text cannot be used here.) Its `POST` entry must end at `/api/export/volunteers`, with no `?`. The portal always sends `?mode=…` there, so this shows that the query was removed.
+6. In any of these entries, confirm that the request headers `cf-access-jwt-assertion`, `cf-access-authenticated-user-email` and `cookie` show `REDACTED` or are absent. Cloudflare hides them by header name; the portal has no setting for it.
+
+If any search text, token or operator email appears, do not release to Production. Record in the ticket only which field showed it, not a copy of the entry.
+
+### 8.3 What the Logs Still Hold
+
+- Each request entry keeps the path, time, status and request headers. Cloudflare hides sign-in headers and cookies, but the operator's IP address stays, and the path of a `Volunteer Profile` contains its `osm_id`. Do not paste entries into Git, tickets or chat.
+- The Cloudflare documentation describes query string removal for stored logs and traces, not for live logs. Treat `npx wrangler tail` and the dashboard's **Live** view as able to show search text, and do not save their output.
