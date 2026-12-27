@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   FullAuditExportResponse,
   PlanSyncResponse,
@@ -8,6 +8,8 @@ import type {
 } from "../../shared/contracts.ts";
 import { createApp } from "../../worker/app.ts";
 import type { WorkerEnv } from "../../worker/env.ts";
+import { portalRequest } from "./helpers/portal-request.ts";
+import { connectRealApiClient } from "./helpers/real-api-client.ts";
 import { createLocalD1Harness, type LocalD1Harness } from "./helpers/test-d1.ts";
 
 const TEST_SYNC_ENC_KEY = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
@@ -355,7 +357,7 @@ function createWorkerEnv(db: LocalD1Harness["db"]): WorkerEnv {
 
 async function runSync(app: ReturnType<typeof createApp>, env: WorkerEnv): Promise<void> {
   const planRes = await app.fetch(
-    new Request("http://127.0.0.1/api/sync/plan", {
+    portalRequest("http://127.0.0.1/api/sync/plan", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ mode: "INCREMENTAL" }),
@@ -368,7 +370,7 @@ async function runSync(app: ReturnType<typeof createApp>, env: WorkerEnv): Promi
   let done = planned.done;
   while (!done) {
     const stepRes = await app.fetch(
-      new Request(`http://127.0.0.1/api/sync/${planned.run.runId}/step`, {
+      portalRequest(`http://127.0.0.1/api/sync/${planned.run.runId}/step`, {
         method: "POST",
       }),
       env,
@@ -387,6 +389,7 @@ describe("Seam 1 — Dual-Mode Volunteer Export API (GET /api/export/volunteers)
   });
 
   afterEach(async () => {
+    vi.unstubAllGlobals();
     await harness.dispose();
   });
 
@@ -435,7 +438,7 @@ describe("Seam 1 — Dual-Mode Volunteer Export API (GET /api/export/volunteers)
 
     // Add a Tracking Note on osm-exp-01 so we can verify latestNote inclusion in mode=safe
     const noteRes = await app.fetch(
-      new Request("http://127.0.0.1/api/volunteers/osm-exp-01/notes", {
+      portalRequest("http://127.0.0.1/api/volunteers/osm-exp-01/notes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -449,7 +452,7 @@ describe("Seam 1 — Dual-Mode Volunteer Export API (GET /api/export/volunteers)
 
     // 1. Missing mode or invalid mode MUST fail closed with 400 INVALID_EXPORT_MODE
     const missingModeRes = await app.fetch(
-      new Request("http://127.0.0.1/api/export/volunteers"),
+      portalRequest("http://127.0.0.1/api/export/volunteers", { method: "POST" }),
       env,
     );
     expect(missingModeRes.status).toBe(400);
@@ -458,7 +461,7 @@ describe("Seam 1 — Dual-Mode Volunteer Export API (GET /api/export/volunteers)
     });
 
     const badModeRes = await app.fetch(
-      new Request("http://127.0.0.1/api/export/volunteers?mode=raw"),
+      portalRequest("http://127.0.0.1/api/export/volunteers?mode=raw", { method: "POST" }),
       env,
     );
     expect(badModeRes.status).toBe(400);
@@ -477,7 +480,7 @@ describe("Seam 1 — Dual-Mode Volunteer Export API (GET /api/export/volunteers)
     // 2. Filter parity with GET /api/volunteers: subdistrict=540601&severity=CRITICAL&hasNote=true
     const filterQs = "subdistrict=540601&severity=CRITICAL&hasNote=true";
     const listRes = await app.fetch(
-      new Request(`http://127.0.0.1/api/volunteers?${filterQs}`),
+      portalRequest(`http://127.0.0.1/api/volunteers?${filterQs}`),
       env,
     );
     expect(listRes.status).toBe(200);
@@ -485,7 +488,9 @@ describe("Seam 1 — Dual-Mode Volunteer Export API (GET /api/export/volunteers)
     expect(listBody.items.map((item) => item.osmId)).toEqual(["osm-exp-01"]);
 
     const safeExportRes = await app.fetch(
-      new Request(`http://127.0.0.1/api/export/volunteers?mode=safe&${filterQs}`),
+      portalRequest(`http://127.0.0.1/api/export/volunteers?mode=safe&${filterQs}`, {
+        method: "POST",
+      }),
       env,
     );
     expect(safeExportRes.status).toBe(200);
@@ -580,7 +585,7 @@ describe("Seam 1 — Dual-Mode Volunteer Export API (GET /api/export/volunteers)
     });
   });
 
-  it("GET /api/export/volunteers?mode=full returns complete unmasked 6-section profiles with resolved lookups, logs EXPORT_FULL without raw PII in audit_logs, and handles >100 matched volunteers without D1 bound-parameter errors", async () => {
+  it("POST /api/export/volunteers?mode=full returns complete unmasked 6-section profiles with resolved lookups, logs EXPORT_FULL without raw PII in audit_logs, and handles >100 matched volunteers without D1 bound-parameter errors", async () => {
     const fixtures: VolunteerFixture[] = [
       {
         id: "osm-exp-01",
@@ -627,8 +632,9 @@ describe("Seam 1 — Dual-Mode Volunteer Export API (GET /api/export/volunteers)
 
     // Search using raw citizen ID in q to confirm audit_logs NEVER stores raw q or raw PII
     const fullRes = await app.fetch(
-      new Request(
+      portalRequest(
         `http://127.0.0.1/api/export/volunteers?mode=full&q=${encodeURIComponent(CITIZEN_A)}`,
+        { method: "POST" },
       ),
       env,
     );
@@ -759,7 +765,9 @@ describe("Seam 1 — Dual-Mode Volunteer Export API (GET /api/export/volunteers)
     await harness.db.batch(bulkStmts);
 
     const bulkSafeRes = await app.fetch(
-      new Request("http://127.0.0.1/api/export/volunteers?mode=safe&subdistrict=540601"),
+      portalRequest("http://127.0.0.1/api/export/volunteers?mode=safe&subdistrict=540601", {
+        method: "POST",
+      }),
       env,
     );
     expect(bulkSafeRes.status).toBe(200);
@@ -767,11 +775,66 @@ describe("Seam 1 — Dual-Mode Volunteer Export API (GET /api/export/volunteers)
     expect(bulkSafeBody.total).toBe(109);
 
     const bulkFullRes = await app.fetch(
-      new Request("http://127.0.0.1/api/export/volunteers?mode=full&subdistrict=540601"),
+      portalRequest("http://127.0.0.1/api/export/volunteers?mode=full&subdistrict=540601", {
+        method: "POST",
+      }),
       env,
     );
     expect(bulkFullRes.status).toBe(200);
     const bulkFullBody = (await bulkFullRes.json()) as FullAuditExportResponse;
     expect(bulkFullBody.total).toBe(109);
+  });
+
+  it("exports through the API client the portal ships, once per audit row, and never through GET", async () => {
+    const app = createApp({
+      thaiPhcFetch: createFakeThaiPhcFetch(() => [
+        {
+          id: "osm-exp-01",
+          subdistrictCode: "540601",
+          updatedAt: "2026-11-20T08:00:00.000Z",
+          detail: makeVolunteerFixtureDetail(),
+        },
+      ]),
+      now: () => Date.parse("2026-11-27T08:00:00.000Z"),
+    });
+    const env = createWorkerEnv(harness.db);
+    await runSync(app, env);
+    const client = connectRealApiClient(app, env);
+
+    const safe = await client.exportVolunteers("safe", {
+      subdistrictCode: "540601",
+      q: " สมชาย ",
+    });
+    const full = await client.exportVolunteers("full", { hasNote: false });
+    const noMatch = await client.exportVolunteers("full", { subdistrictCode: "540602" });
+
+    expect(safe).toMatchObject({
+      mode: "safe",
+      total: 1,
+      appliedFilters: { subdistrictCode: "540601", hasSearchQuery: true },
+      items: [{ osmId: "osm-exp-01", citizenIdMasked: "1-5406-xxxxx-xx-x" }],
+    });
+    expect(full).toMatchObject({
+      mode: "full",
+      total: 1,
+      appliedFilters: { hasNote: false },
+      items: [{ osmId: "osm-exp-01", citizenId: CITIZEN_A }],
+    });
+    expect(noMatch.total).toBe(0);
+
+    const getRes = await app.fetch(
+      portalRequest("http://127.0.0.1/api/export/volunteers?mode=full"),
+      env,
+    );
+    expect(getRes.status).toBe(404);
+
+    const audit = await harness.db
+      .prepare("SELECT action_type FROM audit_logs WHERE action_type LIKE 'EXPORT_%' ORDER BY id")
+      .all<{ action_type: string }>();
+    expect(audit.results.map((row) => row.action_type)).toEqual([
+      "EXPORT_SAFE",
+      "EXPORT_FULL",
+      "EXPORT_FULL",
+    ]);
   });
 });

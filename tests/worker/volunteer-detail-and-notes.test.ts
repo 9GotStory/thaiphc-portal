@@ -9,6 +9,7 @@ import type {
 } from "../../shared/contracts.ts";
 import { createApp } from "../../worker/app.ts";
 import type { WorkerEnv } from "../../worker/env.ts";
+import { portalRequest } from "./helpers/portal-request.ts";
 import { createLocalD1Harness, type LocalD1Harness } from "./helpers/test-d1.ts";
 
 const TEST_SYNC_ENC_KEY = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
@@ -357,7 +358,7 @@ async function runSync(
   mode: "INCREMENTAL" | "FULL_REFRESH" = "INCREMENTAL",
 ): Promise<void> {
   const planRes = await app.fetch(
-    new Request("http://127.0.0.1/api/sync/plan", {
+    portalRequest("http://127.0.0.1/api/sync/plan", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ mode }),
@@ -370,7 +371,7 @@ async function runSync(
   let done = planned.done;
   while (!done) {
     const stepRes = await app.fetch(
-      new Request(`http://127.0.0.1/api/sync/${planned.run.runId}/step`, {
+      portalRequest(`http://127.0.0.1/api/sync/${planned.run.runId}/step`, {
         method: "POST",
       }),
       env,
@@ -427,7 +428,10 @@ describe("Seam 1 — Six-Section Volunteer Profile Detail, Audited PII Reveal & 
     ];
     await runSync(app, env);
 
-    const res = await app.fetch(new Request("http://127.0.0.1/api/volunteers/osm-detail-01"), env);
+    const res = await app.fetch(
+      portalRequest("http://127.0.0.1/api/volunteers/osm-detail-01"),
+      env,
+    );
     expect(res.status).toBe(200);
 
     const rawText = await res.text();
@@ -584,7 +588,7 @@ describe("Seam 1 — Six-Section Volunteer Profile Detail, Audited PII Reveal & 
 
     // Unknown volunteer returns 404
     const notFoundRes = await app.fetch(
-      new Request("http://127.0.0.1/api/volunteers/does-not-exist"),
+      portalRequest("http://127.0.0.1/api/volunteers/does-not-exist"),
       env,
     );
     expect(notFoundRes.status).toBe(404);
@@ -626,7 +630,7 @@ describe("Seam 1 — Six-Section Volunteer Profile Detail, Audited PII Reveal & 
     await runSync(app, env);
 
     const revealRes = await app.fetch(
-      new Request("http://127.0.0.1/api/volunteers/osm-detail-01/reveal", {
+      portalRequest("http://127.0.0.1/api/volunteers/osm-detail-01/reveal", {
         method: "POST",
       }),
       env,
@@ -682,7 +686,7 @@ describe("Seam 1 — Six-Section Volunteer Profile Detail, Audited PII Reveal & 
 
     // Subsequent GET /api/volunteers/:osmId MUST remain strictly masked by default
     const detailAfterRes = await app.fetch(
-      new Request("http://127.0.0.1/api/volunteers/osm-detail-01"),
+      portalRequest("http://127.0.0.1/api/volunteers/osm-detail-01"),
       env,
     );
     expect(detailAfterRes.status).toBe(200);
@@ -694,7 +698,7 @@ describe("Seam 1 — Six-Section Volunteer Profile Detail, Audited PII Reveal & 
 
     // Revealing a non-existent volunteer returns 404 and does NOT write an audit log
     const missingRevealRes = await app.fetch(
-      new Request("http://127.0.0.1/api/volunteers/osm-missing/reveal", {
+      portalRequest("http://127.0.0.1/api/volunteers/osm-missing/reveal", {
         method: "POST",
       }),
       env,
@@ -739,7 +743,7 @@ describe("Seam 1 — Six-Section Volunteer Profile Detail, Audited PII Reveal & 
 
     // Initially hasNote=true returns 0 volunteers
     const beforeNotesListRes = await app.fetch(
-      new Request("http://127.0.0.1/api/volunteers?hasNote=true"),
+      portalRequest("http://127.0.0.1/api/volunteers?hasNote=true"),
       env,
     );
     expect(beforeNotesListRes.status).toBe(200);
@@ -748,7 +752,7 @@ describe("Seam 1 — Six-Section Volunteer Profile Detail, Audited PII Reveal & 
     // Create first Tracking Note
     nowMs = Date.parse("2026-11-26T10:00:00.000Z");
     const createRes = await app.fetch(
-      new Request("http://127.0.0.1/api/volunteers/osm-detail-01/notes", {
+      portalRequest("http://127.0.0.1/api/volunteers/osm-detail-01/notes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -771,7 +775,7 @@ describe("Seam 1 — Six-Section Volunteer Profile Detail, Audited PII Reveal & 
 
     // List filter hasNote=true immediately reflects the saved note
     const afterCreateListRes = await app.fetch(
-      new Request("http://127.0.0.1/api/volunteers?hasNote=true"),
+      portalRequest("http://127.0.0.1/api/volunteers?hasNote=true"),
       env,
     );
     expect(afterCreateListRes.status).toBe(200);
@@ -790,7 +794,7 @@ describe("Seam 1 — Six-Section Volunteer Profile Detail, Audited PII Reveal & 
       LOCAL_DEV_OPERATOR_EMAIL: "officer2.song@moph.go.th",
     };
     const patchRes = await app.fetch(
-      new Request(`http://127.0.0.1/api/volunteers/osm-detail-01/notes/${created.note.id}`, {
+      portalRequest(`http://127.0.0.1/api/volunteers/osm-detail-01/notes/${created.note.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -814,7 +818,7 @@ describe("Seam 1 — Six-Section Volunteer Profile Detail, Audited PII Reveal & 
 
     // Optional followUpStatus on POST defaults to NOT_STARTED, and PATCH supports partial updates
     const optionalStatusRes = await app.fetch(
-      new Request("http://127.0.0.1/api/volunteers/osm-detail-02/notes", {
+      portalRequest("http://127.0.0.1/api/volunteers/osm-detail-02/notes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ noteText: "บันทึกติดตามโดยไม่ระบุสถานะ" }),
@@ -826,7 +830,7 @@ describe("Seam 1 — Six-Section Volunteer Profile Detail, Audited PII Reveal & 
     expect(optionalCreated.note.followUpStatus).toBe("NOT_STARTED");
 
     const partialStatusPatch = await app.fetch(
-      new Request(
+      portalRequest(
         `http://127.0.0.1/api/volunteers/osm-detail-02/notes/${optionalCreated.note.id}`,
         {
           method: "PATCH",
@@ -845,7 +849,7 @@ describe("Seam 1 — Six-Section Volunteer Profile Detail, Audited PII Reveal & 
     });
 
     const emptyPatchRes = await app.fetch(
-      new Request(
+      portalRequest(
         `http://127.0.0.1/api/volunteers/osm-detail-02/notes/${optionalCreated.note.id}`,
         {
           method: "PATCH",
@@ -890,7 +894,7 @@ describe("Seam 1 — Six-Section Volunteer Profile Detail, Audited PII Reveal & 
 
     // Validation & ownership checks
     const badStatusRes = await app.fetch(
-      new Request("http://127.0.0.1/api/volunteers/osm-detail-01/notes", {
+      portalRequest("http://127.0.0.1/api/volunteers/osm-detail-01/notes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ followUpStatus: "INVALID_STATUS", noteText: "test" }),
@@ -900,7 +904,7 @@ describe("Seam 1 — Six-Section Volunteer Profile Detail, Audited PII Reveal & 
     expect(badStatusRes.status).toBe(400);
 
     const emptyTextRes = await app.fetch(
-      new Request("http://127.0.0.1/api/volunteers/osm-detail-01/notes", {
+      portalRequest("http://127.0.0.1/api/volunteers/osm-detail-01/notes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ followUpStatus: "NOT_STARTED", noteText: "   " }),
@@ -911,7 +915,7 @@ describe("Seam 1 — Six-Section Volunteer Profile Detail, Audited PII Reveal & 
 
     // Cross-volunteer PATCH attempt must return 404
     const wrongOwnerPatch = await app.fetch(
-      new Request(`http://127.0.0.1/api/volunteers/osm-detail-02/notes/${created.note.id}`, {
+      portalRequest(`http://127.0.0.1/api/volunteers/osm-detail-02/notes/${created.note.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ followUpStatus: "FACILITY_FIXING", noteText: "wrong target" }),
@@ -941,7 +945,7 @@ describe("Seam 1 — Six-Section Volunteer Profile Detail, Audited PII Reveal & 
     await runSync(app, env, "FULL_REFRESH");
 
     const detailAfterAutoResolve = (await (
-      await app.fetch(new Request("http://127.0.0.1/api/volunteers/osm-detail-01"), env)
+      await app.fetch(portalRequest("http://127.0.0.1/api/volunteers/osm-detail-01"), env)
     ).json()) as VolunteerProfileDetailResponse;
     expect(detailAfterAutoResolve.defects.open).toHaveLength(0);
     expect(detailAfterAutoResolve.defects.resolved).toHaveLength(2);
@@ -958,7 +962,7 @@ describe("Seam 1 — Six-Section Volunteer Profile Detail, Audited PII Reveal & 
     await runSync(app, env, "INCREMENTAL");
 
     const detailWhenMissing = (await (
-      await app.fetch(new Request("http://127.0.0.1/api/volunteers/osm-detail-01"), env)
+      await app.fetch(portalRequest("http://127.0.0.1/api/volunteers/osm-detail-01"), env)
     ).json()) as VolunteerProfileDetailResponse;
     expect(detailWhenMissing.presenceStatus).toBe("MISSING_IN_SOURCE");
     expect(detailWhenMissing.trackingNotes).toHaveLength(1);

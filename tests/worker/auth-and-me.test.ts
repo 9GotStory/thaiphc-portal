@@ -4,6 +4,7 @@ import type { OperatorSessionResponse } from "../../shared/contracts.ts";
 import { createApp } from "../../worker/app.ts";
 import { createJoseAccessJwtVerifier } from "../../worker/auth/access-jwt.ts";
 import type { WorkerEnv } from "../../worker/env.ts";
+import { portalRequest } from "./helpers/portal-request.ts";
 import { createLocalD1Harness, type LocalD1Harness } from "./helpers/test-d1.ts";
 
 const TEST_TEAM_DOMAIN = "https://song-district.cloudflareaccess.com";
@@ -67,7 +68,7 @@ describe("Seam 1 — Cloudflare Access Auth & GET /api/me", () => {
       verifyAccessJwt: createJoseAccessJwtVerifier(() => jwks),
     });
 
-    const response = await app.fetch(new Request("https://portal.example/api/me"), makeEnv());
+    const response = await app.fetch(portalRequest("https://portal.example/api/me"), makeEnv());
 
     expect(response.status).toBe(401);
     expect(response.headers.get("cache-control")).toBe("no-store");
@@ -82,7 +83,7 @@ describe("Seam 1 — Cloudflare Access Auth & GET /api/me", () => {
     const token = await signAccessToken({ email: "nattapong.sso@moph.go.th" });
 
     const response = await app.fetch(
-      new Request("https://portal.example/api/me", {
+      portalRequest("https://portal.example/api/me", {
         headers: { "Cf-Access-Jwt-Assertion": token },
       }),
       makeEnv({ APP_ENV: "staging", GATE0_PROBE_ENABLED: "true" }),
@@ -118,19 +119,19 @@ describe("Seam 1 — Cloudflare Access Auth & GET /api/me", () => {
 
     const [wrongAudRes, expiredRes, forgedRes] = await Promise.all([
       app.fetch(
-        new Request("https://portal.example/api/me", {
+        portalRequest("https://portal.example/api/me", {
           headers: { "Cf-Access-Jwt-Assertion": wrongAudToken },
         }),
         makeEnv(),
       ),
       app.fetch(
-        new Request("https://portal.example/api/me", {
+        portalRequest("https://portal.example/api/me", {
           headers: { "Cf-Access-Jwt-Assertion": expiredToken },
         }),
         makeEnv(),
       ),
       app.fetch(
-        new Request("https://portal.example/api/me", {
+        portalRequest("https://portal.example/api/me", {
           headers: { "Cf-Access-Jwt-Assertion": "not.a.valid.jwt" },
         }),
         makeEnv(),
@@ -149,7 +150,7 @@ describe("Seam 1 — Cloudflare Access Auth & GET /api/me", () => {
     const token = await signAccessToken();
 
     const response = await app.fetch(
-      new Request("https://portal.example/api/me", {
+      portalRequest("https://portal.example/api/me", {
         headers: { "Cf-Access-Jwt-Assertion": token },
       }),
       makeEnv({ CF_ACCESS_AUD: undefined, CF_ACCESS_TEAM_DOMAIN: undefined }),
@@ -166,7 +167,7 @@ describe("Seam 1 — Cloudflare Access Auth & GET /api/me", () => {
     });
 
     const localRes = await app.fetch(
-      new Request("http://127.0.0.1:8787/api/me"),
+      portalRequest("http://127.0.0.1:8787/api/me"),
       makeEnv({
         APP_ENV: "local",
         LOCAL_DEV_AUTH_ENABLED: "true",
@@ -184,7 +185,7 @@ describe("Seam 1 — Cloudflare Access Auth & GET /api/me", () => {
 
     const [prodOverrideRes, stagingOverrideRes, nonLoopbackRes, cfMarkerRes] = await Promise.all([
       app.fetch(
-        new Request("http://127.0.0.1:8787/api/me"),
+        portalRequest("http://127.0.0.1:8787/api/me"),
         makeEnv({
           APP_ENV: "production",
           LOCAL_DEV_AUTH_ENABLED: "true",
@@ -192,7 +193,7 @@ describe("Seam 1 — Cloudflare Access Auth & GET /api/me", () => {
         }),
       ),
       app.fetch(
-        new Request("http://127.0.0.1:8787/api/me"),
+        portalRequest("http://127.0.0.1:8787/api/me"),
         makeEnv({
           APP_ENV: "staging",
           LOCAL_DEV_AUTH_ENABLED: "true",
@@ -200,7 +201,7 @@ describe("Seam 1 — Cloudflare Access Auth & GET /api/me", () => {
         }),
       ),
       app.fetch(
-        new Request("https://portal.example/api/me"),
+        portalRequest("https://portal.example/api/me"),
         makeEnv({
           APP_ENV: "local",
           LOCAL_DEV_AUTH_ENABLED: "true",
@@ -210,7 +211,7 @@ describe("Seam 1 — Cloudflare Access Auth & GET /api/me", () => {
         }),
       ),
       app.fetch(
-        new Request("http://127.0.0.1:8787/api/me"),
+        portalRequest("http://127.0.0.1:8787/api/me"),
         makeEnv({
           APP_ENV: "local",
           LOCAL_DEV_AUTH_ENABLED: "true",

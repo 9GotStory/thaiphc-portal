@@ -8,6 +8,7 @@ import {
 } from "../../shared/contracts.ts";
 import { createApp } from "../../worker/app.ts";
 import type { WorkerEnv } from "../../worker/env.ts";
+import { portalRequest } from "./helpers/portal-request.ts";
 import { createLocalD1Harness, type LocalD1Harness } from "./helpers/test-d1.ts";
 
 const TEST_SYNC_ENC_KEY = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
@@ -227,7 +228,7 @@ function createWorkerEnv(db: LocalD1Harness["db"]): WorkerEnv {
 
 async function runSync(app: ReturnType<typeof createApp>, env: WorkerEnv): Promise<void> {
   const planRes = await app.fetch(
-    new Request("http://127.0.0.1/api/sync/plan", {
+    portalRequest("http://127.0.0.1/api/sync/plan", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ mode: "INCREMENTAL" }),
@@ -240,7 +241,7 @@ async function runSync(app: ReturnType<typeof createApp>, env: WorkerEnv): Promi
   let done = planned.done;
   while (!done) {
     const stepRes = await app.fetch(
-      new Request(`http://127.0.0.1/api/sync/${planned.run.runId}/step`, {
+      portalRequest(`http://127.0.0.1/api/sync/${planned.run.runId}/step`, {
         method: "POST",
       }),
       env,
@@ -344,7 +345,7 @@ describe("Seam 1 — GET /api/volunteers (Pagination, Masking, Labels & Filters)
     await runSync(app, env);
 
     const res = await app.fetch(
-      new Request("http://127.0.0.1/api/volunteers?page=1&pageSize=25"),
+      portalRequest("http://127.0.0.1/api/volunteers?page=1&pageSize=25"),
       env,
     );
     expect(res.status).toBe(200);
@@ -469,7 +470,7 @@ describe("Seam 1 — GET /api/volunteers (Pagination, Masking, Labels & Filters)
 
     // Page 1 of 2 (pageSize=25) -> 25 items
     const p1Res = await app.fetch(
-      new Request("http://127.0.0.1/api/volunteers?page=1&pageSize=25"),
+      portalRequest("http://127.0.0.1/api/volunteers?page=1&pageSize=25"),
       env,
     );
     expect(p1Res.status).toBe(200);
@@ -485,7 +486,7 @@ describe("Seam 1 — GET /api/volunteers (Pagination, Masking, Labels & Filters)
 
     // Page 2 of 2 (pageSize=25) -> remaining 3 items, disjoint from page 1
     const p2Res = await app.fetch(
-      new Request("http://127.0.0.1/api/volunteers?page=2&pageSize=25"),
+      portalRequest("http://127.0.0.1/api/volunteers?page=2&pageSize=25"),
       env,
     );
     expect(p2Res.status).toBe(200);
@@ -496,7 +497,7 @@ describe("Seam 1 — GET /api/volunteers (Pagination, Masking, Labels & Filters)
 
     // Page beyond totalPages -> empty items with consistent totals
     const p3Res = await app.fetch(
-      new Request("http://127.0.0.1/api/volunteers?page=3&pageSize=25"),
+      portalRequest("http://127.0.0.1/api/volunteers?page=3&pageSize=25"),
       env,
     );
     expect(p3Res.status).toBe(200);
@@ -507,7 +508,7 @@ describe("Seam 1 — GET /api/volunteers (Pagination, Masking, Labels & Filters)
 
     // pageSize=50 & pageSize=100 return all 28 on page 1
     const p50Res = await app.fetch(
-      new Request("http://127.0.0.1/api/volunteers?page=1&pageSize=50"),
+      portalRequest("http://127.0.0.1/api/volunteers?page=1&pageSize=50"),
       env,
     );
     expect(p50Res.status).toBe(200);
@@ -516,7 +517,7 @@ describe("Seam 1 — GET /api/volunteers (Pagination, Masking, Labels & Filters)
     expect(p50.pagination.totalPages).toBe(1);
 
     const p100Res = await app.fetch(
-      new Request("http://127.0.0.1/api/volunteers?page=1&pageSize=100"),
+      portalRequest("http://127.0.0.1/api/volunteers?page=1&pageSize=100"),
       env,
     );
     expect(p100Res.status).toBe(200);
@@ -525,12 +526,15 @@ describe("Seam 1 — GET /api/volunteers (Pagination, Masking, Labels & Filters)
 
     // Invalid pageSize or page -> 400
     const badSizeRes = await app.fetch(
-      new Request("http://127.0.0.1/api/volunteers?pageSize=30"),
+      portalRequest("http://127.0.0.1/api/volunteers?pageSize=30"),
       env,
     );
     expect(badSizeRes.status).toBe(400);
 
-    const badPageRes = await app.fetch(new Request("http://127.0.0.1/api/volunteers?page=0"), env);
+    const badPageRes = await app.fetch(
+      portalRequest("http://127.0.0.1/api/volunteers?page=0"),
+      env,
+    );
     expect(badPageRes.status).toBe(400);
   });
 
@@ -671,7 +675,7 @@ describe("Seam 1 — GET /api/volunteers (Pagination, Masking, Labels & Filters)
     const fetchIds = async (
       qs: string,
     ): Promise<{ ids: string[]; body: VolunteerListResponse }> => {
-      const res = await app.fetch(new Request(`http://127.0.0.1/api/volunteers?${qs}`), env);
+      const res = await app.fetch(portalRequest(`http://127.0.0.1/api/volunteers?${qs}`), env);
       expect(res.status).toBe(200);
       const text = await res.text();
       expect(text).not.toContain(CITIZEN_ID_A);
@@ -762,7 +766,7 @@ describe("Seam 1 — GET /api/volunteers (Pagination, Masking, Labels & Filters)
       "hasNote=maybe",
     ]) {
       const badRes = await app.fetch(
-        new Request(`http://127.0.0.1/api/volunteers?${invalidQs}`),
+        portalRequest(`http://127.0.0.1/api/volunteers?${invalidQs}`),
         env,
       );
       expect(badRes.status).toBe(400);

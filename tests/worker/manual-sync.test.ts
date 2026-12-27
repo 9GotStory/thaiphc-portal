@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../../worker/app.ts";
 import type { WorkerEnv } from "../../worker/env.ts";
+import { portalRequest } from "./helpers/portal-request.ts";
 import { createLocalD1Harness, type LocalD1Harness } from "./helpers/test-d1.ts";
 
 interface FakeVolunteerFixture {
@@ -417,7 +418,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
 
     // Phase 1: Plan
     const planResponse = await app.fetch(
-      new Request("https://portal.example/api/sync/plan", {
+      portalRequest("https://portal.example/api/sync/plan", {
         method: "POST",
         headers: {
           "Cf-Access-Jwt-Assertion": "valid-jwt",
@@ -484,7 +485,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
 
     // Phase 2: Step 1 (processes 20 of 23)
     const step1Res = await app.fetch(
-      new Request(`https://portal.example/api/sync/${planBody.run.runId}/step`, {
+      portalRequest(`https://portal.example/api/sync/${planBody.run.runId}/step`, {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -508,7 +509,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
 
     // Phase 2: Step 2 (processes remaining 3 and completes run)
     const step2Res = await app.fetch(
-      new Request(`https://portal.example/api/sync/${planBody.run.runId}/step`, {
+      portalRequest(`https://portal.example/api/sync/${planBody.run.runId}/step`, {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -609,7 +610,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
 
     // Verify GET /api/sync/runs returns the completed run
     const runsRes = await app.fetch(
-      new Request("https://portal.example/api/sync/runs", {
+      portalRequest("https://portal.example/api/sync/runs", {
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
       makeEnv(),
@@ -640,7 +641,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
       thaiPhcFetch: createFakeThaiPhcServer(updatedVolunteers).fetchImpl,
     });
     const plan2Res = await app2.fetch(
-      new Request("https://portal.example/api/sync/plan", {
+      portalRequest("https://portal.example/api/sync/plan", {
         method: "POST",
         headers: {
           "Cf-Access-Jwt-Assertion": "valid-jwt",
@@ -672,7 +673,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
 
     // Operator A starts a run
     const planA = await app.fetch(
-      new Request("https://portal.example/api/sync/plan", {
+      portalRequest("https://portal.example/api/sync/plan", {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -686,7 +687,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     currentOperatorEmail = "operator.b@moph.go.th";
 
     const activeFreshRes = await app.fetch(
-      new Request("https://portal.example/api/sync/active", {
+      portalRequest("https://portal.example/api/sync/active", {
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
       makeEnv(),
@@ -701,7 +702,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     expect(activeFresh.isStale).toBe(false);
 
     const conflictRes = await app.fetch(
-      new Request("https://portal.example/api/sync/plan", {
+      portalRequest("https://portal.example/api/sync/plan", {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -718,7 +719,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     // 16 minutes after start (>= 15 min TTL): lock is stale and Operator B can start a new run
     currentTimeMs += 11 * 60 * 1000;
     const activeStaleRes = await app.fetch(
-      new Request("https://portal.example/api/sync/active", {
+      portalRequest("https://portal.example/api/sync/active", {
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
       makeEnv(),
@@ -727,7 +728,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     expect(activeStale.isStale).toBe(true);
 
     const takeoverRes = await app.fetch(
-      new Request("https://portal.example/api/sync/plan", {
+      portalRequest("https://portal.example/api/sync/plan", {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -804,7 +805,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
 
     // Run 1: proactive refresh when 55s remain (< 90s buffer)
     const plan1 = await app.fetch(
-      new Request("https://portal.example/api/sync/plan", {
+      portalRequest("https://portal.example/api/sync/plan", {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -816,7 +817,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
 
     currentTimeMs += 545 * 1000;
     const step1 = await app.fetch(
-      new Request(`https://portal.example/api/sync/${run1.runId}/step`, {
+      portalRequest(`https://portal.example/api/sync/${run1.runId}/step`, {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -838,7 +839,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     failRefreshWith401 = true;
     volunteers[0]!.updatedAt = "2026-11-26T11:00:00.000Z";
     const plan2 = await app.fetch(
-      new Request("https://portal.example/api/sync/plan", {
+      portalRequest("https://portal.example/api/sync/plan", {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -851,7 +852,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     // Simulate upstream revoking the token before TTL expires -> reactive 401 triggers refresh -> 401 -> login fallback
     activeToken = "tok-revoked-by-upstream";
     const step2 = await app.fetch(
-      new Request(`https://portal.example/api/sync/${run2.runId}/step`, {
+      portalRequest(`https://portal.example/api/sync/${run2.runId}/step`, {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -878,7 +879,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     });
 
     const p1 = await appInitial.fetch(
-      new Request("https://portal.example/api/sync/plan", {
+      portalRequest("https://portal.example/api/sync/plan", {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -886,7 +887,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     );
     const { run: r1 } = (await p1.json()) as { run: { runId: string } };
     await appInitial.fetch(
-      new Request(`https://portal.example/api/sync/${r1.runId}/step`, {
+      portalRequest(`https://portal.example/api/sync/${r1.runId}/step`, {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -912,7 +913,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
       thaiPhcFetch: incompleteFetch,
     });
     const incompleteRes = await appIncomplete.fetch(
-      new Request("https://portal.example/api/sync/plan", {
+      portalRequest("https://portal.example/api/sync/plan", {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -936,7 +937,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
       thaiPhcFetch: createFakeThaiPhcServer(remainingVolunteers).fetchImpl,
     });
     const missingPlanRes = await appMissing.fetch(
-      new Request("https://portal.example/api/sync/plan", {
+      portalRequest("https://portal.example/api/sync/plan", {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -982,7 +983,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     });
 
     const planRes = await app.fetch(
-      new Request("https://portal.example/api/sync/plan", {
+      portalRequest("https://portal.example/api/sync/plan", {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -991,7 +992,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     const { run } = (await planRes.json()) as { run: { runId: string } };
 
     const stepRes = await app.fetch(
-      new Request(`https://portal.example/api/sync/${run.runId}/step`, {
+      portalRequest(`https://portal.example/api/sync/${run.runId}/step`, {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -1043,7 +1044,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     });
 
     const planRes = await app.fetch(
-      new Request("https://portal.example/api/sync/plan", {
+      portalRequest("https://portal.example/api/sync/plan", {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -1064,7 +1065,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
       .run();
 
     const stepRes = await app.fetch(
-      new Request(`https://portal.example/api/sync/${run.runId}/step`, {
+      portalRequest(`https://portal.example/api/sync/${run.runId}/step`, {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -1099,7 +1100,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     });
 
     const planRes = await app.fetch(
-      new Request("https://portal.example/api/sync/plan", {
+      portalRequest("https://portal.example/api/sync/plan", {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -1107,7 +1108,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     );
     const { run } = (await planRes.json()) as { run: { runId: string } };
     await app.fetch(
-      new Request(`https://portal.example/api/sync/${run.runId}/step`, {
+      portalRequest(`https://portal.example/api/sync/${run.runId}/step`, {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -1144,7 +1145,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     });
 
     const planRes = await app.fetch(
-      new Request("https://portal.example/api/sync/plan", {
+      portalRequest("https://portal.example/api/sync/plan", {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -1153,7 +1154,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     const { run } = (await planRes.json()) as { run: { runId: string } };
 
     const stepRes = await app.fetch(
-      new Request(`https://portal.example/api/sync/${run.runId}/step`, {
+      portalRequest(`https://portal.example/api/sync/${run.runId}/step`, {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -1186,14 +1187,14 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
 
     const [res1, res2] = await Promise.all([
       app.fetch(
-        new Request("https://portal.example/api/sync/plan", {
+        portalRequest("https://portal.example/api/sync/plan", {
           method: "POST",
           headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
         }),
         makeEnv(),
       ),
       app.fetch(
-        new Request("https://portal.example/api/sync/plan", {
+        portalRequest("https://portal.example/api/sync/plan", {
           method: "POST",
           headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
         }),
@@ -1261,7 +1262,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     });
 
     const planRes = await app.fetch(
-      new Request("https://portal.example/api/sync/plan", {
+      portalRequest("https://portal.example/api/sync/plan", {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -1270,7 +1271,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     const { run } = (await planRes.json()) as { run: { runId: string } };
 
     const stepRes = await app.fetch(
-      new Request(`https://portal.example/api/sync/${run.runId}/step`, {
+      portalRequest(`https://portal.example/api/sync/${run.runId}/step`, {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -1340,7 +1341,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
 
     // Initial Incremental Sync populates all 6 volunteers in D1
     const initPlan = await app.fetch(
-      new Request("https://portal.example/api/sync/plan", {
+      portalRequest("https://portal.example/api/sync/plan", {
         method: "POST",
         headers: {
           "Cf-Access-Jwt-Assertion": "valid-jwt",
@@ -1353,7 +1354,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     expect(initPlan.status).toBe(200);
     const initPlanBody = (await initPlan.json()) as { run: { runId: string } };
     const initStep = await app.fetch(
-      new Request(`https://portal.example/api/sync/${initPlanBody.run.runId}/step`, {
+      portalRequest(`https://portal.example/api/sync/${initPlanBody.run.runId}/step`, {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -1364,7 +1365,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     // Reject SUBDISTRICT_REFRESH when targetSubdistrictCode is missing or outside 540601-540608
     for (const invalidCode of [undefined, "", "540600", "540609", "540101"]) {
       const badRes = await app.fetch(
-        new Request("https://portal.example/api/sync/plan", {
+        portalRequest("https://portal.example/api/sync/plan", {
           method: "POST",
           headers: {
             "Cf-Access-Jwt-Assertion": "valid-jwt",
@@ -1387,7 +1388,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
 
     // SUBDISTRICT_REFRESH for 540601 enqueues ONLY the 3 active volunteers in 540601
     const subPlanRes = await app.fetch(
-      new Request("https://portal.example/api/sync/plan", {
+      portalRequest("https://portal.example/api/sync/plan", {
         method: "POST",
         headers: {
           "Cf-Access-Jwt-Assertion": "valid-jwt",
@@ -1430,7 +1431,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     ]);
 
     const subStepRes = await app.fetch(
-      new Request(`https://portal.example/api/sync/${subPlanBody.run.runId}/step`, {
+      portalRequest(`https://portal.example/api/sync/${subPlanBody.run.runId}/step`, {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -1446,7 +1447,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     // FULL_REFRESH enqueues ALL 6 active approved volunteers in 54 / 5406 even when updatedAt is unchanged
     volunteers[1]!.detailOverrides = { phone: "0888888888" };
     const fullPlanRes = await app.fetch(
-      new Request("https://portal.example/api/sync/plan", {
+      portalRequest("https://portal.example/api/sync/plan", {
         method: "POST",
         headers: {
           "Cf-Access-Jwt-Assertion": "valid-jwt",
@@ -1476,7 +1477,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     expect(fullPlanBody.done).toBe(false);
 
     const fullStepRes = await app.fetch(
-      new Request(`https://portal.example/api/sync/${fullPlanBody.run.runId}/step`, {
+      portalRequest(`https://portal.example/api/sync/${fullPlanBody.run.runId}/step`, {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -1507,7 +1508,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
 
     // 1. Operator A plans a 23-volunteer FULL_REFRESH and runs chunk 1 (20 processed, 3 pending)
     const planRes = await app.fetch(
-      new Request("https://portal.example/api/sync/plan", {
+      portalRequest("https://portal.example/api/sync/plan", {
         method: "POST",
         headers: {
           "Cf-Access-Jwt-Assertion": "valid-jwt",
@@ -1521,7 +1522,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     const { run: planned } = (await planRes.json()) as { run: { runId: string } };
 
     const step1Res = await app.fetch(
-      new Request(`https://portal.example/api/sync/${planned.runId}/step`, {
+      portalRequest(`https://portal.example/api/sync/${planned.runId}/step`, {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -1532,7 +1533,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     // 2. Operator A pauses the run cleanly
     currentTimeMs += 30 * 1000;
     const pauseRes = await app.fetch(
-      new Request(`https://portal.example/api/sync/${planned.runId}/pause`, {
+      portalRequest(`https://portal.example/api/sync/${planned.runId}/pause`, {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -1548,7 +1549,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
 
     // Pause is idempotent when already PAUSED
     const pauseAgainRes = await app.fetch(
-      new Request(`https://portal.example/api/sync/${planned.runId}/pause`, {
+      portalRequest(`https://portal.example/api/sync/${planned.runId}/pause`, {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -1566,7 +1567,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     // 3. Operator B detects the PAUSED run via GET /api/sync/active and resumes it seamlessly
     currentOperatorEmail = "operator.b@moph.go.th";
     const activeRes = await app.fetch(
-      new Request("https://portal.example/api/sync/active", {
+      portalRequest("https://portal.example/api/sync/active", {
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
       makeEnv(),
@@ -1582,7 +1583,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     expect(activeBody.isStale).toBe(false);
 
     const resumeStepRes = await app.fetch(
-      new Request(`https://portal.example/api/sync/${planned.runId}/step`, {
+      portalRequest(`https://portal.example/api/sync/${planned.runId}/step`, {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -1602,7 +1603,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
 
     // Pausing an already COMPLETED run returns 409 SYNC_RUN_NOT_PAUSABLE
     const pauseCompletedRes = await app.fetch(
-      new Request(`https://portal.example/api/sync/${planned.runId}/pause`, {
+      portalRequest(`https://portal.example/api/sync/${planned.runId}/pause`, {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -1615,7 +1616,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     // 4. Stale-lock takeover resume (> 15 min without heartbeat): Operator B resumes unfinished RUNNING run
     currentOperatorEmail = "operator.a@moph.go.th";
     const planStaleRes = await app.fetch(
-      new Request("https://portal.example/api/sync/plan", {
+      portalRequest("https://portal.example/api/sync/plan", {
         method: "POST",
         headers: {
           "Cf-Access-Jwt-Assertion": "valid-jwt",
@@ -1627,7 +1628,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     );
     const { run: staleCandidate } = (await planStaleRes.json()) as { run: { runId: string } };
     await app.fetch(
-      new Request(`https://portal.example/api/sync/${staleCandidate.runId}/step`, {
+      portalRequest(`https://portal.example/api/sync/${staleCandidate.runId}/step`, {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -1643,7 +1644,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
 
     currentOperatorEmail = "operator.b@moph.go.th";
     const staleActiveRes = await app.fetch(
-      new Request("https://portal.example/api/sync/active", {
+      portalRequest("https://portal.example/api/sync/active", {
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
       makeEnv(),
@@ -1659,7 +1660,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
 
     // Operator B resumes the stale run directly via /step without losing the 20 already synced
     const takeoverStepRes = await app.fetch(
-      new Request(`https://portal.example/api/sync/${staleCandidate.runId}/step`, {
+      portalRequest(`https://portal.example/api/sync/${staleCandidate.runId}/step`, {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -1711,7 +1712,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     });
 
     const planRes = await app.fetch(
-      new Request("https://portal.example/api/sync/plan", {
+      portalRequest("https://portal.example/api/sync/plan", {
         method: "POST",
         headers: {
           "Cf-Access-Jwt-Assertion": "valid-jwt",
@@ -1726,7 +1727,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
 
     // Step 1: 2 succeed (001, 005), 3 fail (002 HTTP_502, 003 TIMEOUT, 004 SCOPE_MISMATCH) without aborting chunk
     const step1Res = await app.fetch(
-      new Request(`https://portal.example/api/sync/${run.runId}/step`, {
+      portalRequest(`https://portal.example/api/sync/${run.runId}/step`, {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -1754,7 +1755,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
 
     // Inspect failures via GET /api/sync/:runId/failures
     const failuresRes = await app.fetch(
-      new Request(`https://portal.example/api/sync/${run.runId}/failures`, {
+      portalRequest(`https://portal.example/api/sync/${run.runId}/failures`, {
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
       makeEnv(),
@@ -1790,7 +1791,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     failTimeout = false;
 
     const retry1Res = await app.fetch(
-      new Request(`https://portal.example/api/sync/${run.runId}/retry-failed`, {
+      portalRequest(`https://portal.example/api/sync/${run.runId}/retry-failed`, {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -1815,7 +1816,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
 
     // Execute retry step (re-authenticates lazily even though sync_sessions was purged after completion)
     const retryStep1Res = await app.fetch(
-      new Request(`https://portal.example/api/sync/${run.runId}/step`, {
+      portalRequest(`https://portal.example/api/sync/${run.runId}/step`, {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -1839,7 +1840,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
 
     // Only 004 remains in failures with attempts = 2
     const failuresAfterRetry1Res = await app.fetch(
-      new Request(`https://portal.example/api/sync/${run.runId}/failures`, {
+      portalRequest(`https://portal.example/api/sync/${run.runId}/failures`, {
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
       makeEnv(),
@@ -1857,7 +1858,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     // Fix 004 and retry-failed once more -> all 5/5 resolved
     failScope = false;
     const retry2Res = await app.fetch(
-      new Request(`https://portal.example/api/sync/${run.runId}/retry-failed`, {
+      portalRequest(`https://portal.example/api/sync/${run.runId}/retry-failed`, {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -1868,7 +1869,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     expect(retry2Body.requeuedCount).toBe(1);
 
     const retryStep2Res = await app.fetch(
-      new Request(`https://portal.example/api/sync/${run.runId}/step`, {
+      portalRequest(`https://portal.example/api/sync/${run.runId}/step`, {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -1886,7 +1887,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
 
     // Failures list is now empty, and retrying again returns 400 NO_FAILED_ITEMS
     const emptyFailuresRes = await app.fetch(
-      new Request(`https://portal.example/api/sync/${run.runId}/failures`, {
+      portalRequest(`https://portal.example/api/sync/${run.runId}/failures`, {
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
       makeEnv(),
@@ -1895,7 +1896,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     expect(emptyFailures.failures).toEqual([]);
 
     const noFailedRes = await app.fetch(
-      new Request(`https://portal.example/api/sync/${run.runId}/retry-failed`, {
+      portalRequest(`https://portal.example/api/sync/${run.runId}/retry-failed`, {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -1947,7 +1948,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     });
 
     const planRes = await app.fetch(
-      new Request("https://portal.example/api/sync/plan", {
+      portalRequest("https://portal.example/api/sync/plan", {
         method: "POST",
         headers: {
           "Cf-Access-Jwt-Assertion": "valid-jwt",
@@ -1961,14 +1962,14 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
 
     // Step 1 (20 processed, 3 pending) then pause
     await app.fetch(
-      new Request(`https://portal.example/api/sync/${run.runId}/step`, {
+      portalRequest(`https://portal.example/api/sync/${run.runId}/step`, {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
       makeEnv(),
     );
     await app.fetch(
-      new Request(`https://portal.example/api/sync/${run.runId}/pause`, {
+      portalRequest(`https://portal.example/api/sync/${run.runId}/pause`, {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -1980,7 +1981,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     failLogin = true;
 
     const failedResumeRes = await app.fetch(
-      new Request(`https://portal.example/api/sync/${run.runId}/step`, {
+      portalRequest(`https://portal.example/api/sync/${run.runId}/step`, {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
@@ -1990,7 +1991,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
 
     // Run MUST revert cleanly to PAUSED so operator can resume immediately when auth recovers
     const activeAfterAuthFailRes = await app.fetch(
-      new Request("https://portal.example/api/sync/active", {
+      portalRequest("https://portal.example/api/sync/active", {
         headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
       }),
       makeEnv(),
@@ -2005,14 +2006,14 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     currentTimeMs += 5000;
     const [r1, r2] = await Promise.all([
       app.fetch(
-        new Request(`https://portal.example/api/sync/${run.runId}/step`, {
+        portalRequest(`https://portal.example/api/sync/${run.runId}/step`, {
           method: "POST",
           headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
         }),
         makeEnv(),
       ),
       app.fetch(
-        new Request(`https://portal.example/api/sync/${run.runId}/step`, {
+        portalRequest(`https://portal.example/api/sync/${run.runId}/step`, {
           method: "POST",
           headers: { "Cf-Access-Jwt-Assertion": "valid-jwt" },
         }),

@@ -12,6 +12,7 @@ import {
   evaluateVolunteerQuality,
   isValidThaiCitizenId,
 } from "../../worker/quality/quality-rules.ts";
+import { portalRequest } from "./helpers/portal-request.ts";
 import { createLocalD1Harness, type LocalD1Harness } from "./helpers/test-d1.ts";
 
 const TEST_SYNC_ENC_KEY = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
@@ -223,7 +224,7 @@ async function runFullSync(
   mode: "INCREMENTAL" | "FULL_REFRESH" = "INCREMENTAL",
 ): Promise<PlanSyncResponse> {
   const planRes = await app.fetch(
-    new Request("http://127.0.0.1/api/sync/plan", {
+    portalRequest("http://127.0.0.1/api/sync/plan", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ mode }),
@@ -236,7 +237,7 @@ async function runFullSync(
   let done = planned.done;
   while (!done) {
     const stepRes = await app.fetch(
-      new Request(`http://127.0.0.1/api/sync/${planned.run.runId}/step`, {
+      portalRequest(`http://127.0.0.1/api/sync/${planned.run.runId}/step`, {
         method: "POST",
       }),
       env,
@@ -645,7 +646,7 @@ describe("Seam 1 — Quality Rule Engine, Auto-Resolve Defects & GET /api/dashbo
     const env = createWorkerEnv(harness.db);
 
     // Before any sync: empty first-run summary
-    const emptyRes = await app.fetch(new Request("http://127.0.0.1/api/dashboard/summary"), env);
+    const emptyRes = await app.fetch(portalRequest("http://127.0.0.1/api/dashboard/summary"), env);
     expect(emptyRes.status).toBe(200);
     const emptyBody = (await emptyRes.json()) as DashboardSummaryResponse;
     expect(emptyBody.hasData).toBe(false);
@@ -665,7 +666,10 @@ describe("Seam 1 — Quality Rule Engine, Auto-Resolve Defects & GET /api/dashbo
     await runFullSync(app, env);
 
     // Full district summary
-    const summaryRes = await app.fetch(new Request("http://127.0.0.1/api/dashboard/summary"), env);
+    const summaryRes = await app.fetch(
+      portalRequest("http://127.0.0.1/api/dashboard/summary"),
+      env,
+    );
     expect(summaryRes.status).toBe(200);
     const summary = (await summaryRes.json()) as DashboardSummaryResponse;
 
@@ -740,7 +744,7 @@ describe("Seam 1 — Quality Rule Engine, Auto-Resolve Defects & GET /api/dashbo
 
     // Filter by subdistrict=540602
     const subRes = await app.fetch(
-      new Request("http://127.0.0.1/api/dashboard/summary?subdistrict=540602"),
+      portalRequest("http://127.0.0.1/api/dashboard/summary?subdistrict=540602"),
       env,
     );
     expect(subRes.status).toBe(200);
@@ -760,7 +764,7 @@ describe("Seam 1 — Quality Rule Engine, Auto-Resolve Defects & GET /api/dashbo
 
     // Filter by healthService=UNASSIGNED
     const unassignedRes = await app.fetch(
-      new Request(
+      portalRequest(
         `http://127.0.0.1/api/dashboard/summary?healthService=${UNASSIGNED_HEALTH_SERVICE_CODE}`,
       ),
       env,
@@ -775,7 +779,7 @@ describe("Seam 1 — Quality Rule Engine, Auto-Resolve Defects & GET /api/dashbo
 
     // Invalid subdistrict returns 400
     const badRes = await app.fetch(
-      new Request("http://127.0.0.1/api/dashboard/summary?subdistrict=999999"),
+      portalRequest("http://127.0.0.1/api/dashboard/summary?subdistrict=999999"),
       env,
     );
     expect(badRes.status).toBe(400);

@@ -13,6 +13,8 @@ import { DashboardQueryError, getDashboardSummary } from "./dashboard/dashboard-
 import { runGate0EgressProbe } from "./gate0/probe.ts";
 import { createThaiPhcGate0Gateway } from "./gate0/thaiphc-gateway.ts";
 import { jsonApiError } from "./http/errors.ts";
+import { readJsonBodyText } from "./http/json-body.ts";
+import { createSameOriginMiddleware } from "./http/same-origin.ts";
 import { listVolunteerAuditRows, VolunteerQueryError } from "./volunteers/volunteer-list.ts";
 import { exportVolunteers } from "./volunteers/volunteer-export.ts";
 import { getVolunteerProfileDetail } from "./volunteers/volunteer-detail.ts";
@@ -76,8 +78,12 @@ function extractVolunteerFilterQueryParams(c: Context<AppBindings>) {
 async function parseNoteJsonBody(
   c: Context<AppBindings>,
 ): Promise<{ ok: true; body: unknown } | { ok: false; response: Response }> {
+  const received = await readJsonBodyText(c);
+  if (!received.ok) {
+    return received;
+  }
   try {
-    return { ok: true, body: JSON.parse(await c.req.text()) };
+    return { ok: true, body: JSON.parse(received.text) };
   } catch {
     return {
       ok: false,
@@ -94,6 +100,7 @@ export function createApp(deps?: AppDependencies): Hono<AppBindings> {
   const nowFn = deps?.now ?? Date.now;
 
   app.use("/api/*", createAccessAuthMiddleware(verifyAccessJwt));
+  app.use("/api/*", createSameOriginMiddleware());
 
   app.get("/api/me", (c) => {
     const operator = c.get("operator");
@@ -141,7 +148,7 @@ export function createApp(deps?: AppDependencies): Hono<AppBindings> {
     }
   });
 
-  app.get("/api/export/volunteers", async (c) => {
+  app.post("/api/export/volunteers", async (c) => {
     const operator = c.get("operator");
     try {
       const response = await exportVolunteers(
@@ -283,10 +290,13 @@ export function createApp(deps?: AppDependencies): Hono<AppBindings> {
 
   app.post("/api/sync/plan", async (c) => {
     let body: PlanSyncRequest = {};
-    const rawBody = await c.req.text();
-    if (rawBody.trim().length > 0) {
+    const received = await readJsonBodyText(c);
+    if (!received.ok) {
+      return received.response;
+    }
+    if (received.text.trim().length > 0) {
       try {
-        const parsed: unknown = JSON.parse(rawBody);
+        const parsed: unknown = JSON.parse(received.text);
         if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
           return jsonApiError(
             c,

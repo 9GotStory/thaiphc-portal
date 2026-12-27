@@ -13,6 +13,7 @@ Before provisioning any environment, note the non-negotiable runtime guardrails 
 - **Project Isolation (`ADR-0001`):** `thaiphc-portal/` is completely separate from `thaiphc-data-connector/` (GAS + Google Sheets). Deploying or migrating D1 never touches Google Sheets or Apps Script.
 - **Read-Only Upstream Boundary (`ADR-0002`):** The Worker only sends requests to `https://api-thaiphc.hss.moph.go.th` with `redirect: "manual"`, permitting exclusively `POST /api/v1/auth/login/json`, `POST /api/v1/auth/token/refresh`, and allowlisted read-only `GET` endpoints (`/api/v1/dashboard/assignments`, `/api/v1/osm/{id}`, and the 11 `Profile Lookup` endpoints).
 - **Fail-Closed Edge Auth (`ADR-0003`):** Every `/api/*` route verifies `Cf-Access-Jwt-Assertion` (RS256) against `CF_ACCESS_TEAM_DOMAIN` JWKS and `CF_ACCESS_AUD`. Missing configuration returns `403 ACCESS_AUTH_NOT_CONFIGURED`; missing JWT returns `401 MISSING_ACCESS_JWT`; invalid JWT returns `403 INVALID_ACCESS_JWT`. The local-dev identity bypass (`LOCAL_DEV_AUTH_ENABLED`) is hard-rejected (`403 LOCAL_DEV_AUTH_FORBIDDEN`) whenever `APP_ENV !== "local"`, Cloudflare Access config is present, or the request host is non-loopback.
+- **Same-Origin API:** After sign-in is verified, every `/api/*` request must carry `Sec-Fetch-Site: same-origin`, which browsers set themselves and page scripts cannot change. Anything else, including reads, sibling `workers.dev` sites and clients that send no such header, gets `403 CROSS_ORIGIN_REQUEST_REFUSED` and writes nothing. Endpoints that read a request body accept only `application/json` (`415 JSON_BODY_REQUIRED`).
 - **Production Gate 0 Lockout:** `POST /api/gate0/probe` is hard-disabled (`403 GATE0_PROBE_DISABLED`) and hidden from the UI whenever `APP_ENV=production` or `GATE0_PROBE_ENABLED !== "true"`.
 - **Encrypted Ephemeral Upstream Sessions:** ThaiPHC credentials stay strictly inside encrypted Cloudflare Worker Secrets. Mid-run upstream tokens stored in `sync_sessions` are AES-256-GCM encrypted using `SYNC_SESSION_ENC_KEY` and purged automatically when a run completes (`COMPLETED`), fails, or is superseded after stale-lock expiry.
 - **Zero Auto-Deletion:** Previously synchronized `Volunteer Profile` rows that disappear from ThaiPHC's active approved index are marked `Missing in Source` (`MISSING_IN_SOURCE`), preserving all six sections, defect history, and internal `Tracking Note` entries.
@@ -82,7 +83,14 @@ Cloudflare Zero Trust Free Plan supports up to **50 users free** via Email One-T
    - **Action:** `Allow`
    - **Include → Emails:** explicitly list only authorized Song district (`54 / 5406`) `District Operator` email addresses. Never use public email domain wildcards or `Everyone`.
 5. Under **Login methods**, enable **One-time PIN** (and disable any unused identity providers).
-6. Save the application and record:
+6. Save the application, then select **Edit** and open **Advanced settings → Cookie settings**. Set and save:
+
+   | Setting | Value | Why |
+   |---|---|---|
+   | **SameSite Attribute** | `Lax` | Other websites cannot send the sign-in cookie with background requests. Do not use `Strict`: it can cause a redirect loop (`ERR_TOO_MANY_REDIRECTS`) after sign-in. |
+   | **HttpOnly** | On | Page scripts cannot read the sign-in cookie. Cloudflare leaves it off for new applications, so check it. |
+
+7. Record:
    - **Team Domain:** `https://<your-team-name>.cloudflareaccess.com` (must start with `https://`)
    - **Application Audience (AUD) Tag:** copy the hex/alphanumeric AUD string from the application overview page.
 
@@ -149,7 +157,8 @@ npm run deploy:staging
 
 1. Create a **separate** Self-hosted Cloudflare Access application (`ThaiPHC Portal — Song District 5406`) covering the Production hostname (`thaiphc.9tk.workers.dev` or approved custom domain).
 2. Configure **One-time PIN** login and an explicit **Allow → Emails** policy listing every authorized Song district `District Operator` (up to 50 free).
-3. Copy the Production **Application Audience (AUD) Tag** (distinct from Staging).
+3. Set the same cookie settings as Staging (Section 3.3, step 6): **SameSite Attribute** `Lax` and **HttpOnly** on.
+4. Copy the Production **Application Audience (AUD) Tag** (distinct from Staging).
 
 ### 4.3 Configure Encrypted Production Worker Secrets
 
@@ -186,7 +195,7 @@ npx wrangler deploy
 2. **Production Badge & Gate 0 Hard-Block Check:**
    - Sign in via Cloudflare Access Email OTP.
    - Verify header displays `PRODUCTION` badge, `จ.แพร่ 54 / อ.สอง 5406`, and your authenticated `District Operator` email.
-   - Open **ซิงก์ข้อมูล ThaiPHC** and confirm the **Gate 0 Egress Probe** panel is **hidden** (and any direct `POST /api/gate0/probe` returns `403 GATE0_PROBE_DISABLED`).
+   - Open **ซิงก์ข้อมูล ThaiPHC** and confirm the **Gate 0 Egress Probe** panel is **hidden** (and `POST /api/gate0/probe` sent from the portal page's DevTools console returns `403 GATE0_PROBE_DISABLED`).
 3. **Initial Production Backfill (`Manual Sync`):**
    - Run `Incremental Sync` once to populate all 11 `Profile Lookup` catalogs and ~1,571 active approved Song district `Volunteer Profile` records in 20-volunteer chunks.
    - Verify Quality Dashboard loads district KPIs, 8 subdistricts (`540601`–`540608`), health services, and zero leaked PII in browser storage (`localStorage`, `sessionStorage`, cookies).
@@ -200,6 +209,7 @@ Complete every check on the deployed **Staging** Worker (`thaiphc-staging`) and 
 ### 5.1 Edge Authentication, Isolation & Gate 0
 - [ ] **Unauthenticated Fail-Closed Check:** `curl -i https://<staging-host>/api/me` returns `401 MISSING_ACCESS_JWT` or Cloudflare Access redirect; unauthorized email addresses are rejected by Cloudflare Access OTP.
 - [ ] **Authorized Email OTP Login:** At least two Song district `District Operator` emails sign in cleanly via Email One-Time PIN (without Cloudflare accounts) and see `STAGING`, `จ.แพร่ 54 / อ.สอง 5406`, and their email in the top navigation bar.
+- [ ] **Access Cookie Settings:** In DevTools, the portal's `CF_Authorization` cookie shows `SameSite=Lax` and `HttpOnly`. After the session ends, signing in again returns the operator to the portal without a redirect loop.
 - [ ] **Gate 0 Egress Probe (`GO_CANDIDATE`):** Running Gate 0 on Staging confirms `login`, `assignments`, and `singleProfile` return HTTP 200 with `outOfScopeCount === 0`, `withinGeographicScope5406 === true`, redirects disabled, and zero PII returned.
 
 ### 5.2 Manual Sync, Resilience & D1 Schema Integrity
@@ -248,7 +258,9 @@ Confirm expected audit actions (`GATE0_PROBE`, `SYNC_START`, `SYNC_COMPLETE`, `P
 
 *(Commands below target Production by default; append `--env staging` when mitigating Staging.)*
 
-- **Revoke Access Immediately:** Remove an operator's email from the Cloudflare Access **Allow** policy (takes effect immediately; revoke active sessions in Zero Trust → Logs/Users if needed).
+- **Remove an Operator (always do both steps):** Removing the email only stops new sign-ins. A session that is already open keeps working until it expires.
+  1. Remove the operator's email from the Cloudflare Access **Allow** policy, on both Staging and Production if they had both.
+  2. End their open sessions: **Zero Trust → Team & Resources → Users**, select the user, then **Action → Revoke**. This covers every Access application in the account.
 - **Rotate Compromised Secrets:** Re-run `npx wrangler secret put <SECRET_NAME>` (append `--env staging` for Staging). Rotate `SYNC_SESSION_ENC_KEY` only when no `Manual Sync` run is active; if a run is currently `RUNNING`, first pause it via the UI (`POST /api/sync/:runId/pause`) or wait for the 15-minute stale-lock expiry (`409 SYNC_ALREADY_RUNNING`) before starting a fresh `Incremental Sync`, because existing encrypted `sync_sessions` rows cannot be decrypted under the new key.
 - **Rollback Worker Code:** Use `npx wrangler deployments list` and `npx wrangler rollback <version-id>` (append `--env staging` for Staging) to revert the Worker/SPA bundle without dropping D1 tables or `tracking_notes`.
 
