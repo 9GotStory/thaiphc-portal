@@ -44,9 +44,9 @@ export function formatBangkokTimestamp(
 
 /**
  * Thai time from which a retry succeeds: `เวลา 14:30 น.`, or `พรุ่งนี้เวลา 10:00 น.` when that is
- * after midnight in Thailand. No limit lasts longer than 24 hours, so it is never a later day.
- * Rounded up to the next whole minute, because the seconds are not shown and trying at the start
- * of that minute could be too early.
+ * after midnight in Thailand. This wording suits limits of up to 24 hours; a longer one needs a
+ * date. Rounded up to the next whole minute, because the seconds are not shown and trying at the
+ * start of that minute could be too early.
  */
 export function formatBangkokRetryTime(isoUtc: string): string {
   const minuteMs = 60_000;
