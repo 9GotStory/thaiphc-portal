@@ -36,6 +36,7 @@ const LOOKUP_PATHS = [
 const TEST_SYNC_ENC_KEY = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
 const OTHER_SYNC_ENC_KEY = Buffer.alloc(32, 7).toString("base64");
 const SIGN_IN_PATH = "/api/v1/auth/login/json";
+const ASSIGNMENTS_PATH = "/api/v1/dashboard/assignments";
 
 function makeVolunteerFixtures(count: number): FakeVolunteerFixture[] {
   return Array.from({ length: count }, (_, index) => {
@@ -2523,7 +2524,6 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
   });
 
   describe("runs paused or taken over while they are being planned", () => {
-    const ASSIGNMENTS_PATH = "/api/v1/dashboard/assignments";
     const SYNC_EVENTS = [
       "SYNC_START",
       "SYNC_PAUSE",
@@ -2889,7 +2889,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     it.each([
       [SIGN_IN_PATH, "UPSTREAM_LOGIN_TIMEOUT"],
       ["/api/v1/lookups/banks", "LOOKUP_FETCH_FAILED_BANKS"],
-      ["/api/v1/dashboard/assignments", "ASSIGNMENTS_FETCH_FAILED_TIMEOUT"],
+      [ASSIGNMENTS_PATH, "ASSIGNMENTS_FETCH_FAILED_TIMEOUT"],
     ])("ends planning when %s never finishes, and a new sync can start", async (path, code) => {
       const { state, post, plan } = createSyncPortal(3);
       state.answerInstead = (requested) => (requested === path ? neverFinish() : null);
@@ -2972,7 +2972,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     it("ends planning when the assignments page is too large, without its contents", async () => {
       const { state, post } = createSyncPortal(3);
       state.answerInstead = (path) =>
-        path === "/api/v1/dashboard/assignments" ? respondInChunks({}, 9).response : null;
+        path === ASSIGNMENTS_PATH ? respondInChunks({}, 9).response : null;
 
       const response = await post("plan");
       expect(response.status).toBe(502);
@@ -2985,7 +2985,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
       expect(JSON.stringify(failures)).not.toContain("secret");
     });
 
-    it("accepts a profile just under 8 MiB", async () => {
+    it("accepts a profile of about 7 MiB, which is under the maximum", async () => {
       const { state, post, plan } = createSyncPortal(1);
       const runId = await plan();
       const large = respondInChunks(buildDetailPayload(makeVolunteerFixtures(1)[0]!), 7);

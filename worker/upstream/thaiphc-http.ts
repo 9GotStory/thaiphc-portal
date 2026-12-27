@@ -38,8 +38,9 @@ const UPSTREAM_TIMEOUT_MS = 15_000;
 
 /**
  * The largest normal response should be an assignments page of 1,000 volunteers, so this allows
- * about 8 KiB for each. That is an estimate: no real response was measured. Four calls run at a
- * time, and a Worker has 128 MB of memory, so check that before raising it.
+ * about 8 KiB for each. That is an estimate: no real response was measured. Before raising it,
+ * consider that planning can hold several responses in the 128 MB of a Worker at once, and that
+ * parsing a larger one takes more CPU time.
  */
 const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 
