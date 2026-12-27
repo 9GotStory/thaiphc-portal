@@ -381,7 +381,7 @@ async function runSync(app: ReturnType<typeof createApp>, env: WorkerEnv): Promi
   }
 }
 
-describe("Seam 1 — Dual-Mode Volunteer Export API (GET /api/export/volunteers)", () => {
+describe("Seam 1 — Dual-Mode Volunteer Export API (POST /api/export/volunteers)", () => {
   let harness: LocalD1Harness;
 
   beforeEach(async () => {

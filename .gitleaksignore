@@ -9,8 +9,8 @@ d2e7aab707c469f59d8f7f4e014730328557fbea:tests/worker/quality-and-dashboard.test
 7c702d5a92c9cf9eabd3245615a1a7e8c1730358:tests/worker/volunteer-export.test.ts:generic-api-key:13
 
 # gitleaks dir fingerprints (working-tree scans of the same 5 synthetic test fixtures)
-tests/worker/manual-sync.test.ts:generic-api-key:34
-tests/worker/quality-and-dashboard.test.ts:generic-api-key:17
-tests/worker/volunteer-audit-list.test.ts:generic-api-key:13
-tests/worker/volunteer-detail-and-notes.test.ts:generic-api-key:14
-tests/worker/volunteer-export.test.ts:generic-api-key:13
+tests/worker/manual-sync.test.ts:generic-api-key:35
+tests/worker/quality-and-dashboard.test.ts:generic-api-key:18
+tests/worker/volunteer-audit-list.test.ts:generic-api-key:14
+tests/worker/volunteer-detail-and-notes.test.ts:generic-api-key:15
+tests/worker/volunteer-export.test.ts:generic-api-key:15
