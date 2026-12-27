@@ -114,7 +114,7 @@ flowchart LR
 | `GET`   | `/api/sync/runs`                       | ประวัติการรัน `Manual Sync`                                                                   |
 | `GET`   | `/api/sync/active`                     | ตรวจสอบสถานะการซิงก์ที่กำลังรัน/หยุดชั่วคราวอยู่                                                      |
 | `POST`  | `/api/sync/plan`                       | เริ่มต้น Phase 1 (Plan + รีเฟรช 11 Lookups + สร้าง `Sync Queue`)                                |
-| `POST`  | `/api/sync/:runId/step`                | ประมวลผล Phase 2 ทีละชุด (20 คน/ครั้ง)                                                         |
+| `POST`  | `/api/sync/:runId/step`                | ประมวลผล Phase 2 ทีละชุด (20 คน/ครั้ง) — รอบที่พักอยู่จะทำต่อเมื่อส่ง `{"resume": true}` เท่านั้น          |
 | `POST`  | `/api/sync/:runId/pause`               | หยุดการซิงก์ชั่วคราวโดยคงคิวที่เหลือไว้ พร้อมบันทึก Audit Log                                           |
 | `GET`   | `/api/sync/:runId/failures`            | ดูรายการ อสม. ที่ดึงข้อมูลไม่สำเร็จในรอบนั้น                                                         |
 | `POST`  | `/api/sync/:runId/retry-failed`        | นำรายการที่ล้มเหลวกลับเข้าคิวเพื่อลองใหม่                                                           |

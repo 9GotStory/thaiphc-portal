@@ -14,7 +14,7 @@ export function runIsUnchangedSince(status: SyncRunStatus, heartbeatAtUtc: strin
   return { sql: "status = ? AND heartbeat_at_utc = ?", params: [status, heartbeatAtUtc] };
 }
 
-/** Planning can still fail after another request paused the run. */
+/** Planning can still fail, and a retry still counts its queue, after another request paused the run. */
 export const RUN_HAS_NOT_ENDED: SyncRunGuard = {
   sql: "status IN ('RUNNING', 'PAUSED')",
   params: [],

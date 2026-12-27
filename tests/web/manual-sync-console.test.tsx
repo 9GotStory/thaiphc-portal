@@ -373,30 +373,95 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
     expect(currentRun).toHaveTextContent(/PAUSED.*sync_mock_001.*0 \/ 40/);
   });
 
-  it("does not resume a run that was paused while it was being planned, until the operator asks", async () => {
-    const user = userEvent.setup();
-    const baseApi = createMockPortalApi();
-    const stepSync = vi.fn<PortalApiClient["stepSync"]>((runId) => baseApi.stepSync(runId));
-    const api: PortalApiClient = {
-      ...baseApi,
-      stepSync,
-      async planSync(request) {
-        const plan = await baseApi.planSync(request);
-        return { ...plan, run: (await baseApi.pauseSync(plan.run.runId)).run };
-      },
-    };
+  it.each(["while it was being planned", "right after it was planned", "between two steps"])(
+    "does not resume a run that someone else paused %s, until the operator asks",
+    async (moment) => {
+      const user = userEvent.setup();
+      const api = createMockPortalApi();
+      const { planSync, stepSync } = api;
+      vi.spyOn(api, "planSync").mockImplementation(async (request) => {
+        const plan = await planSync(request);
+        const { run } = moment === "between two steps" ? plan : await api.pauseSync(plan.run.runId);
+        return moment === "while it was being planned" ? { ...plan, run } : plan;
+      });
+      const step = vi.spyOn(api, "stepSync");
+      if (moment === "between two steps") {
+        step.mockImplementationOnce(async (runId, request) => {
+          const result = await stepSync(runId, request);
+          await api.pauseSync(runId);
+          return result;
+        });
+      }
 
-    renderApp(api);
-    await user.click(await screen.findByRole("link", { name: /ซิงก์ข้อมูล ThaiPHC/ }));
-    await user.click(await screen.findByRole("button", { name: /เริ่ม Incremental Sync/i }));
+      renderApp(api);
+      await user.click(await screen.findByRole("link", { name: /ซิงก์ข้อมูล ThaiPHC/ }));
+      await user.click(await screen.findByRole("button", { name: /เริ่ม Incremental Sync/i }));
 
-    const resumeButton = await screen.findByRole("button", { name: "ทำต่อ (Resume)" });
-    expect(stepSync).not.toHaveBeenCalled();
+      const resumeButton = await screen.findByRole("button", { name: "ทำต่อ (Resume)" });
+      expect((await api.getActiveSync()).activeRun?.status).toBe("PAUSED");
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(step.mock.calls.filter(([, request]) => request?.resume)).toEqual([]);
 
-    await user.click(resumeButton);
-    await waitFor(() => expect(stepSync).toHaveBeenCalledTimes(2));
-    expect(await screen.findByText("จบรอบการซิงก์")).toBeInTheDocument();
-  });
+      step.mockClear();
+      await user.click(resumeButton);
+      expect(await screen.findByText("จบรอบการซิงก์เรียบร้อยแล้ว")).toBeInTheDocument();
+      expect(step.mock.calls[0]?.[1]).toEqual({ resume: true });
+      // Only the first step after pressing Resume may resume the run
+      expect(step.mock.calls.slice(1).filter(([, request]) => request?.resume)).toEqual([]);
+    },
+  );
+
+  it.each(["before", "after"])(
+    "does not resume a run that someone else paused just %s the answer to Retry Failed",
+    async (moment) => {
+      const user = userEvent.setup();
+      const planned = await createMockPortalApi().planSync({ mode: "INCREMENTAL" });
+      const run: SyncRunSummary = {
+        ...planned.run,
+        runId: "sync_retry_paused",
+        status: "COMPLETED",
+        processedCount: 25,
+        succeededCount: 24,
+        failedCount: 1,
+        remainingPending: 0,
+      };
+      const failure: SyncQueueFailureItem = {
+        runId: run.runId,
+        osmId: "osm-5406-011",
+        volunteerName: null,
+        osmCode: null,
+        subdistrictCode: "540601",
+        attempts: 1,
+        lastErrorCode: "HTTP_502",
+        processedAtUtc: null,
+      };
+      const api = createMockPortalApi({
+        syncRuns: [run],
+        syncFailuresByRun: { [run.runId]: [failure] },
+      });
+      const { retryFailedSync } = api;
+      vi.spyOn(api, "retryFailedSync").mockImplementation(async (runId) => {
+        const retried = await retryFailedSync(runId);
+        const paused = await api.pauseSync(runId);
+        return moment === "before" ? { ...retried, run: paused.run } : retried;
+      });
+      const step = vi.spyOn(api, "stepSync");
+
+      renderApp(api);
+      await user.click(await screen.findByRole("link", { name: /ซิงก์ข้อมูล ThaiPHC/ }));
+      await user.click(await screen.findByRole("button", { name: /sync_retry_paused/ }));
+      await user.click(await screen.findByRole("button", { name: /ลองใหม่เฉพาะรายการที่ล้มเหลว/ }));
+
+      const resumeButton = await screen.findByRole("button", { name: "ทำต่อ (Resume)" });
+      expect((await api.getActiveSync()).activeRun?.status).toBe("PAUSED");
+      expect(step.mock.calls.filter(([, request]) => request?.resume)).toEqual([]);
+      expect(step).toHaveBeenCalledTimes(moment === "before" ? 0 : 1);
+
+      await user.click(resumeButton);
+      await waitFor(() => expect(step).toHaveBeenLastCalledWith(run.runId, { resume: true }));
+      await waitFor(async () => expect((await api.getActiveSync()).activeRun).toBeNull());
+    },
+  );
 
   it("completes a paused run with nothing left in its Sync Queue when it is resumed", async () => {
     const user = userEvent.setup();
@@ -728,11 +793,11 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
       .mockRejectedValueOnce(new PortalApiError(503, "RETRY_UNAVAILABLE", "ลองใหม่ได้หลังรีเฟรชสถานะ"));
     const originalStep = api.stepSync;
     let completeStep!: () => void;
-    const stepSync = vi.spyOn(api, "stepSync").mockImplementationOnce(async (runId) => {
+    const stepSync = vi.spyOn(api, "stepSync").mockImplementationOnce(async (runId, request) => {
       await new Promise<void>((resolve) => {
         completeStep = resolve;
       });
-      return originalStep(runId);
+      return originalStep(runId, request);
     });
 
     renderApp(api);
@@ -769,7 +834,7 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
     expect(await within(inspector).findByText(/ไม่พบรายการที่ค้างสถานะล้มเหลว/)).toBeInTheDocument();
     expect(selected).toHaveAttribute("aria-expanded", "true");
     expect(retryFailed.mock.calls).toEqual([[runWithFailures.runId], [runWithFailures.runId]]);
-    expect(stepSync).toHaveBeenCalledExactlyOnceWith(runWithFailures.runId);
+    expect(stepSync).toHaveBeenCalledExactlyOnceWith(runWithFailures.runId, { resume: false });
     await waitFor(() =>
       expect(within(status).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100"),
     );

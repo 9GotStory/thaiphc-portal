@@ -177,6 +177,14 @@ export interface PlanSyncResponse {
   done: boolean;
 }
 
+export interface StepSyncRequest {
+  /**
+   * Whether an operator asked to resume the run. Without it, a step changes nothing on a paused run
+   * and returns it, so a console that is still running cannot undo someone else's pause.
+   */
+  resume?: boolean;
+}
+
 export interface SyncStepResponse {
   run: SyncRunSummary;
   batchProcessed: number;

@@ -389,20 +389,29 @@ export function ManualSyncConsole({
     setPhaseLabel("พักการซิงก์ชั่วคราวแล้ว — คงรายการที่เหลือไว้ใน Sync Queue");
   }
 
-  async function executeStepLoop(initialRun: SyncRunSummary, initiallyDone: boolean) {
+  /**
+   * Steps a run until its queue is empty or someone pauses it. Set `resume` only when the operator
+   * asked to resume: the first step then resumes a paused run, and no later step does.
+   */
+  async function executeStepLoop(
+    initialRun: SyncRunSummary,
+    { isDone = false, resume = false }: { isDone?: boolean; resume?: boolean } = {},
+  ) {
     let currentRun = initialRun;
-    let done = initiallyDone;
+    let done = isDone;
+    let mayResume = resume;
     let chunksCompleted = 0;
     const etaTracker = createChunkEtaTracker();
 
     while (!done) {
-      if (pauseRequestedRef.current) {
+      if (pauseRequestedRef.current || (currentRun.status === "PAUSED" && !mayResume)) {
         await pauseAndStopLoop(currentRun);
         return;
       }
 
       setPhaseLabel("กำลังดึงระเบียนข้อมูล อสม. (6 แท็บ) ทีละ 20 รายการ...");
-      const step = await apiClient.stepSync(currentRun.runId);
+      const step = await apiClient.stepSync(currentRun.runId, { resume: mayResume });
+      mayResume = false;
       currentRun = step.run;
       done = step.done;
       chunksCompleted += 1;
@@ -422,11 +431,6 @@ export function ManualSyncConsole({
           isLockConflict: false,
         });
         setPhaseLabel("");
-        return;
-      }
-
-      if (!done && (pauseRequestedRef.current || currentRun.status === "PAUSED")) {
-        await pauseAndStopLoop(currentRun);
         return;
       }
     }
@@ -477,12 +481,7 @@ export function ManualSyncConsole({
       recordRun(plan.run);
       setLookupsRefreshed(plan.lookupsRefreshed);
       void queryClient.invalidateQueries({ queryKey: ["sync-runs"] });
-      if (plan.run.status === "PAUSED") {
-        // Paused while it was being planned: stepping it would resume it
-        await pauseAndStopLoop(plan.run);
-        return plan.run.runId;
-      }
-      await executeStepLoop(plan.run, plan.done);
+      await executeStepLoop(plan.run, { isDone: plan.done });
       return plan.run.runId;
     });
   }
@@ -513,7 +512,7 @@ export function ManualSyncConsole({
     setLookupsRefreshed(null);
     void runSyncOperation("กำลังเชื่อมต่อคิวซิงก์และทำงานต่อจากรายการที่ค้าง...", async () => {
       // Even with nothing left in the queue, the run needs one step to complete
-      await executeStepLoop(runToResume, false);
+      await executeStepLoop(runToResume, { resume: true });
       return runToResume.runId;
     });
   }
@@ -524,7 +523,7 @@ export function ManualSyncConsole({
     void runSyncOperation("กำลังจัดคิวใหม่เฉพาะรายการที่ล้มเหลว (Retry Failed)...", async () => {
       const retried = await apiClient.retryFailedSync(runId);
       recordRun(retried.run);
-      await executeStepLoop(retried.run, retried.run.remainingPending === 0);
+      await executeStepLoop(retried.run, { isDone: retried.run.remainingPending === 0 });
       return runId;
     });
   }
