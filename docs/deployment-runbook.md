@@ -438,7 +438,7 @@ To list the pauses, failures and takeovers of every run instead, add `target_id`
 |---|---|---|
 | `SYNC_START` | The run was planned, or its failed items were queued again | who did it |
 | `SYNC_PAUSE` | An operator paused the run | who paused it |
-| `SYNC_AUTO_PAUSE` | The portal paused the run itself because signing in to ThaiPHC failed | who was running it, **not** someone who chose to pause |
+| `SYNC_AUTO_PAUSE` | The portal paused the run itself because signing in to ThaiPHC failed, or because the new session could not be stored (`error_code` is `AUTH_UNEXPECTED_ERROR`), before or while it was fetching profiles. The volunteers of that step stay in the `Sync Queue` and are fetched again on resume | who was running it, **not** someone who chose to pause |
 | `SYNC_TAKEOVER` | Someone continued, retried or ended a run that had been silent for 15 minutes or more. `takeover_outcome` is `CONTINUED`, `RETRIED` (its failed items were queued again) or `EXPIRED` (it was ended so that another run could go ahead, or because its planning never finished) | who took over, which can be the operator who started it |
 | `SYNC_FAIL` | The run ended without finishing | who started the run, even if someone else's action ended it |
 | `SYNC_COMPLETE` | The run finished; some volunteers may still have failed | who ran the last step, or who planned the run if nothing needed updating |

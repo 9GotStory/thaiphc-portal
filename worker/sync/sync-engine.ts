@@ -284,6 +284,7 @@ function extractTokenResponse(payload: unknown): {
   return { accessToken, refreshToken, expiresInSeconds };
 }
 
+/** Once a worker fails, no further item is started. The call does not wait for the other workers. */
 async function runWithConcurrency<T, R>(
   items: readonly T[],
   limit: number,
@@ -291,12 +292,18 @@ async function runWithConcurrency<T, R>(
 ): Promise<R[]> {
   const results = new Array<R>(items.length);
   let nextIndex = 0;
+  let hasFailed = false;
 
   async function runWorker(): Promise<void> {
-    while (nextIndex < items.length) {
+    while (!hasFailed && nextIndex < items.length) {
       const currentIndex = nextIndex;
       nextIndex += 1;
-      results[currentIndex] = await worker(items[currentIndex]!);
+      try {
+        results[currentIndex] = await worker(items[currentIndex]!);
+      } catch (error) {
+        hasFailed = true;
+        throw error;
+      }
     }
   }
 
@@ -1247,6 +1254,11 @@ export async function stepManualSync(
 
   let activeRefreshPromise: Promise<string> | null = null;
 
+  /**
+   * Gets and stores a new access token. If that fails, pauses the run while this step holds it.
+   * Profile requests that are refused together share one attempt. A failed attempt is final for
+   * this step: requests refused later get the same error, so that nothing is asked for a paused run.
+   */
   async function refreshOrRelogin(): Promise<string> {
     if (activeRefreshPromise) {
       return activeRefreshPromise;
@@ -1292,13 +1304,14 @@ export async function stepManualSync(
       await persistSession(db, runId, tokens, nextExpiresAtMs, credentials.sessionEncKey, nowMs);
 
       return tokens.accessToken;
-    })();
+    })().catch(async (error: unknown) => {
+      await pauseRunOnAuthFailure(error);
+      throw error;
+    });
 
-    try {
-      return await activeRefreshPromise;
-    } finally {
-      activeRefreshPromise = null;
-    }
+    const accessToken = await activeRefreshPromise;
+    activeRefreshPromise = null;
+    return accessToken;
   }
 
   // Proactive refresh when within 90s of the 10-minute access token TTL
@@ -1306,12 +1319,7 @@ export async function stepManualSync(
     Number.isNaN(accessTokenExpiresAtMs) ||
     accessTokenExpiresAtMs - nowFn() <= TOKEN_REFRESH_BUFFER_MS
   ) {
-    try {
-      await refreshOrRelogin();
-    } catch (error) {
-      await pauseRunOnAuthFailure(error);
-      throw error;
-    }
+    await refreshOrRelogin();
   }
 
   const queueResult = await db
@@ -1342,8 +1350,8 @@ export async function stepManualSync(
       let res = await gateway.fetchVolunteerProfile(currentToken, item.osm_id);
 
       if (!res.ok && res.httpStatus === 401) {
-        currentToken =
-          tokens.accessToken !== currentToken ? tokens.accessToken : await refreshOrRelogin();
+        const isAlreadyReplaced = !activeRefreshPromise && tokens.accessToken !== currentToken;
+        currentToken = isAlreadyReplaced ? tokens.accessToken : await refreshOrRelogin();
         res = await gateway.fetchVolunteerProfile(currentToken, item.osm_id);
       }
 

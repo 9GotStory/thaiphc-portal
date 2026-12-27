@@ -36,6 +36,7 @@ const LOOKUP_PATHS = [
 const TEST_SYNC_ENC_KEY = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
 const OTHER_SYNC_ENC_KEY = Buffer.alloc(32, 7).toString("base64");
 const SIGN_IN_PATH = "/api/v1/auth/login/json";
+const REFRESH_PATH = "/api/v1/auth/token/refresh";
 const ASSIGNMENTS_PATH = "/api/v1/dashboard/assignments";
 
 function makeVolunteerFixtures(count: number): FakeVolunteerFixture[] {
@@ -2115,6 +2116,51 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     return run?.status;
   }
 
+  interface StoredSession {
+    run_id: string;
+    encrypted_payload: string;
+    iv_b64: string;
+  }
+
+  async function readSessions() {
+    const rows = await d1.db
+      .prepare("SELECT run_id, encrypted_payload, iv_b64 FROM sync_sessions")
+      .all<StoredSession>();
+    return rows.results;
+  }
+
+  const SYNC_EVENTS = [
+    "SYNC_START",
+    "SYNC_PAUSE",
+    "SYNC_AUTO_PAUSE",
+    "SYNC_TAKEOVER",
+    "SYNC_FAIL",
+    "SYNC_COMPLETE",
+  ];
+
+  type SyncPortal = ReturnType<typeof createSyncPortal>;
+
+  /** Acts once, while the portal waits for ThaiPHC to answer the given path. */
+  function actDuring({ state }: SyncPortal, path: string, act: (runId: string) => Promise<void>) {
+    state.beforeAnswer = async (requestedPath) => {
+      if (requestedPath !== path) {
+        return;
+      }
+      state.beforeAnswer = async () => {};
+      const run = await d1.db
+        .prepare("SELECT run_id FROM sync_runs WHERE status = 'RUNNING'")
+        .first<{ run_id: string }>();
+      await act(run!.run_id);
+    };
+  }
+
+  async function readEvents(runId: string) {
+    const rows = await readAuditRows(SYNC_EVENTS);
+    return rows
+      .filter((row) => row.target_id === runId)
+      .map((row) => [row.action_type, row.actor_email]);
+  }
+
   describe("audit log entries for pauses, failures and takeovers", () => {
     it("records who paused a run, once, even when the request is repeated or sent twice at once", async () => {
       const { state, post, plan } = createSyncPortal();
@@ -2304,19 +2350,6 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
   });
 
   describe("stored ThaiPHC sessions and their encryption key", () => {
-    interface StoredSession {
-      run_id: string;
-      encrypted_payload: string;
-      iv_b64: string;
-    }
-
-    async function readSessions() {
-      const rows = await d1.db
-        .prepare("SELECT run_id, encrypted_payload, iv_b64 FROM sync_sessions")
-        .all<StoredSession>();
-      return rows.results;
-    }
-
     async function overwriteSession(runId: string, encryptedPayload: string, ivB64: string) {
       const result = await d1.db
         .prepare("UPDATE sync_sessions SET encrypted_payload = ?, iv_b64 = ? WHERE run_id = ?")
@@ -2376,20 +2409,17 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     });
 
     it("stores no session when an operator pauses while the portal is signing in or refreshing", async () => {
-      const { state, post, plan } = createSyncPortal(60);
+      const portal = createSyncPortal(60);
+      const { state, post, plan } = portal;
       const runId = await plan();
-      const pauseDuring = (pathToInterrupt: string) => {
-        state.beforeAnswer = async (path) => {
-          if (path === pathToInterrupt) {
-            state.beforeAnswer = async () => {};
-            expect((await post(`${runId}/pause`)).status).toBe(200);
-          }
-        };
-      };
+      const pauseDuring = (path: string) =>
+        actDuring(portal, path, async () => {
+          expect((await post(`${runId}/pause`)).status).toBe(200);
+        });
 
       // The access token has expired, so the step refreshes it first
       state.nowMs += 10 * 60 * 1000;
-      pauseDuring("/api/v1/auth/token/refresh");
+      pauseDuring(REFRESH_PATH);
       expect((await post(`${runId}/step`)).status).toBe(200);
       expect(await readRunStatus(runId)).toBe("PAUSED");
       expect(await readSessions()).toEqual([]);
@@ -2524,38 +2554,6 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
   });
 
   describe("runs paused or taken over while they are being planned", () => {
-    const SYNC_EVENTS = [
-      "SYNC_START",
-      "SYNC_PAUSE",
-      "SYNC_AUTO_PAUSE",
-      "SYNC_TAKEOVER",
-      "SYNC_FAIL",
-      "SYNC_COMPLETE",
-    ];
-
-    type SyncPortal = ReturnType<typeof createSyncPortal>;
-
-    /** Acts once, while the portal waits for ThaiPHC to answer the given path. */
-    function actDuring({ state }: SyncPortal, path: string, act: (runId: string) => Promise<void>) {
-      state.beforeAnswer = async (requestedPath) => {
-        if (requestedPath !== path) {
-          return;
-        }
-        state.beforeAnswer = async () => {};
-        const run = await d1.db
-          .prepare("SELECT run_id FROM sync_runs WHERE status = 'RUNNING'")
-          .first<{ run_id: string }>();
-        await act(run!.run_id);
-      };
-    }
-
-    async function readEvents(runId: string) {
-      const rows = await readAuditRows(SYNC_EVENTS);
-      return rows
-        .filter((row) => row.target_id === runId)
-        .map((row) => [row.action_type, row.actor_email]);
-    }
-
     async function countQueued(runId: string) {
       const row = await d1.db
         .prepare("SELECT COUNT(*) AS n FROM sync_queue WHERE run_id = ?")
@@ -2805,9 +2803,277 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     });
   });
 
+  describe("ThaiPHC sign-in that fails in the middle of a step", () => {
+    const PROFILE_PREFIX = "/api/v1/osm/";
+    const PROFILES_PER_STEP = 20;
+
+    /** ThaiPHC stops accepting the access token after some profiles, and gives no new one. */
+    function endSessionAfter({ state }: SyncPortal, acceptedProfiles: number) {
+      const requests = { profiles: 0, renewals: 0 };
+      state.answerInstead = (path) => {
+        if (path === REFRESH_PATH || path === SIGN_IN_PATH) {
+          requests.renewals += 1;
+          return new Response("secret-upstream-body", { status: 502 });
+        }
+        if (path.startsWith(PROFILE_PREFIX)) {
+          requests.profiles += 1;
+          if (requests.profiles > acceptedProfiles) {
+            return new Response("secret-upstream-body", { status: 401 });
+          }
+        }
+        return null;
+      };
+      return requests;
+    }
+
+    function restoreThaiPhc({ state }: SyncPortal) {
+      state.answerInstead = () => null;
+    }
+
+    async function countByQueueStatus(runId: string) {
+      const rows = await d1.db
+        .prepare("SELECT status, COUNT(*) AS n FROM sync_queue WHERE run_id = ? GROUP BY status")
+        .bind(runId)
+        .all<{ status: string; n: number }>();
+      return Object.fromEntries(rows.results.map((row) => [row.status, row.n]));
+    }
+
+    it.each([
+      ["after some profiles were fetched", 10],
+      ["for the first four profiles at once", 0],
+    ])(
+      "pauses the run once when the token is refused %s, and resumes the whole queue",
+      async (_label, acceptedProfiles) => {
+        const portal = createSyncPortal(23);
+        const { state, post, plan } = portal;
+        const runId = await plan();
+        state.operatorEmail = OPERATOR_B;
+        const requests = endSessionAfter(portal, acceptedProfiles);
+
+        const response = await post(`${runId}/step`);
+        expect(response.status).toBe(502);
+        const body = await response.text();
+        expect(JSON.parse(body)).toMatchObject({
+          error: { code: "UPSTREAM_TOKEN_REFRESH_FAILED" },
+        });
+        expect(body).not.toContain("secret-");
+
+        expect(await readRunStatus(runId)).toBe("PAUSED");
+        expect(await readSessions()).toEqual([]);
+        expect(await countByQueueStatus(runId)).toEqual({ PENDING: 23 });
+        // One refresh, then one sign-in, for all the refused requests together
+        expect(requests.renewals).toBe(2);
+        const pauses = await readAuditRows(["SYNC_PAUSE", "SYNC_AUTO_PAUSE"]);
+        expect(pauses).toMatchObject([
+          {
+            actor_email: OPERATOR_B,
+            action_type: "SYNC_AUTO_PAUSE",
+            target_id: runId,
+            metadata: { startedByEmail: OPERATOR_A, errorCode: "UPSTREAM_TOKEN_REFRESH_FAILED" },
+          },
+        ]);
+        expect(JSON.stringify(pauses)).not.toMatch(/secret-|fake-(access|refresh)-token/);
+
+        restoreThaiPhc(portal);
+        expect(await (await post(`${runId}/step`)).json()).toMatchObject({
+          batchSucceeded: PROFILES_PER_STEP,
+          done: false,
+        });
+        expect(await (await post(`${runId}/step`)).json()).toMatchObject({
+          done: true,
+          run: { succeededCount: 23, failedCount: 0 },
+        });
+      },
+    );
+
+    it("lets another operator start a new sync at once", async () => {
+      const portal = createSyncPortal(23);
+      const { state, post, plan } = portal;
+      const runId = await plan();
+      endSessionAfter(portal, 10);
+      expect((await post(`${runId}/step`)).status).toBe(502);
+
+      restoreThaiPhc(portal);
+      state.operatorEmail = OPERATOR_B;
+      const newRunId = await plan();
+      expect(newRunId).not.toBe(runId);
+      expect(await readRunStatus(newRunId)).toBe("RUNNING");
+    });
+
+    it("asks ThaiPHC for nothing more when other profiles are answered after the pause", async () => {
+      const portal = createSyncPortal(23);
+      const { state, post, plan } = portal;
+      const runId = await plan();
+
+      let answerLateProfiles = () => {};
+      const stepHasEnded = new Promise<void>((resolve) => {
+        answerLateProfiles = resolve;
+      });
+      const lateProfiles = [`${PROFILE_PREFIX}osm-5406-002`, `${PROFILE_PREFIX}osm-5406-003`];
+      const requested: string[] = [];
+      let lateAnswers = 0;
+      state.beforeAnswer = async (path) => {
+        requested.push(path);
+        if (lateProfiles.includes(path)) {
+          await stepHasEnded;
+          lateAnswers += 1;
+        }
+      };
+      state.answerInstead = (path) =>
+        // One late profile is refused too, and the other one is accepted
+        path === lateProfiles[1] ? null : new Response("secret-upstream-body", { status: 401 });
+
+      expect((await post(`${runId}/step`)).status).toBe(502);
+      expect(await readRunStatus(runId)).toBe("PAUSED");
+      const requestedBeforePause = [...requested];
+      expect(requestedBeforePause).toEqual(expect.arrayContaining(lateProfiles));
+
+      answerLateProfiles();
+      await vi.waitFor(() => expect(lateAnswers).toBe(2));
+      await new Promise((resolve) => setTimeout(resolve, 100));
+
+      expect(requested).toEqual(requestedBeforePause);
+      expect(await readAuditRows(["SYNC_AUTO_PAUSE"])).toHaveLength(1);
+      expect(await countByQueueStatus(runId)).toEqual({ PENDING: 23 });
+    });
+
+    it("asks for nothing more when a late answer refuses a token that was already replaced", async () => {
+      const portal = createSyncPortal(23);
+      const { state, post, plan } = portal;
+      const runId = await plan();
+
+      let answerLateProfile = () => {};
+      const stepHasEnded = new Promise<void>((resolve) => {
+        answerLateProfile = resolve;
+      });
+      const lateProfile = `${PROFILE_PREFIX}osm-5406-002`;
+      const requested: string[] = [];
+      let lateAnswers = 0;
+      state.beforeAnswer = async (path) => {
+        requested.push(path);
+        if (path === lateProfile) {
+          await stepHasEnded;
+          lateAnswers += 1;
+        }
+      };
+      // The first refresh works. Later the new token is refused too, and nothing replaces it.
+      const refused = new Set([lateProfile, `${PROFILE_PREFIX}osm-5406-010`]);
+      let isRenewed = false;
+      state.answerInstead = (path) => {
+        if (path === REFRESH_PATH && !isRenewed) {
+          isRenewed = true;
+          return Response.json({ access_token: "fake-access-token-renewed", expires_in: 600 });
+        }
+        if (path === REFRESH_PATH || path === SIGN_IN_PATH) {
+          return new Response("secret-upstream-body", { status: 502 });
+        }
+        return refused.has(path) || !isRenewed
+          ? new Response("secret-upstream-body", { status: 401 })
+          : null;
+      };
+
+      expect((await post(`${runId}/step`)).status).toBe(502);
+      expect(isRenewed).toBe(true);
+      expect(await readRunStatus(runId)).toBe("PAUSED");
+      const requestedBeforePause = [...requested];
+
+      answerLateProfile();
+      await vi.waitFor(() => expect(lateAnswers).toBe(1));
+      await new Promise((resolve) => setTimeout(resolve, 100));
+
+      expect(requested).toEqual(requestedBeforePause);
+      expect(await readAuditRows(["SYNC_AUTO_PAUSE"])).toHaveLength(1);
+    });
+
+    it.each<[string, string, string[], (portal: SyncPortal, runId: string) => Promise<void>]>([
+      [
+        "paused",
+        "PAUSED",
+        ["SYNC_START", "SYNC_PAUSE"],
+        async ({ post }, runId) => {
+          expect((await post(`${runId}/pause`)).status).toBe(200);
+        },
+      ],
+      [
+        "paused and resumed",
+        "RUNNING",
+        ["SYNC_START", "SYNC_PAUSE"],
+        async ({ state, post }, runId) => {
+          expect((await post(`${runId}/pause`)).status).toBe(200);
+          state.nowMs += 1000;
+          expect((await post(`${runId}/step`)).status).toBe(200);
+        },
+      ],
+      [
+        "took over",
+        "RUNNING",
+        ["SYNC_START", "SYNC_TAKEOVER"],
+        async ({ state, post }, runId) => {
+          state.nowMs += FIFTEEN_MINUTES_MS;
+          expect((await post(`${runId}/step`)).status).toBe(200);
+        },
+      ],
+    ])(
+      "does not change a run that someone else %s in the meantime",
+      async (_label, expectedStatus, expectedEvents, act) => {
+        const portal = createSyncPortal(60);
+        const { state, post, plan } = portal;
+        const runId = await plan();
+        endSessionAfter(portal, 10);
+
+        let sessionsAfterAct: unknown;
+        actDuring(portal, SIGN_IN_PATH, async () => {
+          state.operatorEmail = OPERATOR_B;
+          restoreThaiPhc(portal);
+          await act(portal, runId);
+          sessionsAfterAct = await readSessions();
+          endSessionAfter(portal, 0);
+        });
+
+        expect((await post(`${runId}/step`)).status).toBe(502);
+        expect(sessionsAfterAct).toHaveLength(expectedStatus === "RUNNING" ? 1 : 0);
+        expect(await readRunStatus(runId)).toBe(expectedStatus);
+        expect(await readSessions()).toEqual(sessionsAfterAct);
+        expect((await readEvents(runId)).map(([action]) => action)).toEqual(expectedEvents);
+      },
+    );
+
+    it.each([
+      ["refreshing", REFRESH_PATH, 1],
+      ["signing in again", SIGN_IN_PATH, 2],
+    ])("continues the step when %s works", async (_label, workingPath, expectedRenewals) => {
+      const portal = createSyncPortal(23);
+      const { state, post, plan } = portal;
+      const runId = await plan();
+      const requests = endSessionAfter(portal, 10);
+      const refuse = state.answerInstead;
+      state.answerInstead = (path) => {
+        const refusal = refuse(path);
+        if (path !== workingPath) {
+          return refusal;
+        }
+        restoreThaiPhc(portal);
+        return Response.json({
+          access_token: "fake-access-token-renewed",
+          refresh_token: "fake-refresh-token-renewed",
+          expires_in: 600,
+        });
+      };
+
+      expect(await (await post(`${runId}/step`)).json()).toMatchObject({
+        batchSucceeded: PROFILES_PER_STEP,
+        batchFailed: 0,
+        tokenRefreshed: true,
+        run: { status: "RUNNING" },
+      });
+      expect(requests.renewals).toBe(expectedRenewals);
+      expect(await readSessions()).toHaveLength(1);
+      expect(await readAuditRows(["SYNC_AUTO_PAUSE"])).toEqual([]);
+    });
+  });
+
   describe("ThaiPHC responses that never finish", () => {
     const PROFILE_PATH = "/api/v1/osm/osm-5406-002";
-    const REFRESH_PATH = "/api/v1/auth/token/refresh";
     const realSetTimeout = setTimeout;
 
     beforeEach(() => {
