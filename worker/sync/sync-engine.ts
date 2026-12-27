@@ -284,6 +284,20 @@ async function runWithConcurrency<T, R>(
   return results;
 }
 
+/** Removes the stored session of a run that has reached the given status. */
+function buildDeleteSessionStatement(
+  db: D1Database,
+  runId: string,
+  status: Extract<SyncRunStatus, "PAUSED" | "FAILED">,
+): D1PreparedStatement {
+  return db
+    .prepare(
+      `DELETE FROM sync_sessions
+       WHERE run_id = (SELECT run_id FROM sync_runs WHERE run_id = ? AND status = ?)`,
+    )
+    .bind(runId, status);
+}
+
 /** Marks a run as failed and records it, unless the run has already left the guarded state. */
 function buildFailRunStatements(
   db: D1Database,
@@ -306,12 +320,7 @@ function buildFailRunStatements(
          WHERE run_id = ? AND ${guard.sql}`,
       )
       .bind(nowIso, nowIso, errorCode, runId, ...guard.params),
-    db
-      .prepare(
-        `DELETE FROM sync_sessions
-         WHERE run_id = (SELECT run_id FROM sync_runs WHERE run_id = ? AND status = 'FAILED')`,
-      )
-      .bind(runId),
+    buildDeleteSessionStatement(db, runId, "FAILED"),
   ];
 }
 
@@ -332,10 +341,12 @@ async function persistSession(
   const encrypted = await encryptSyncSessionTokens(tokens, runId, sessionEncKey);
 
   await db.batch([
-    db.prepare(
-      `DELETE FROM sync_sessions
-       WHERE run_id NOT IN (SELECT run_id FROM sync_runs WHERE ${RUN_IS_RUNNING.sql})`,
-    ),
+    db
+      .prepare(
+        `DELETE FROM sync_sessions
+         WHERE run_id NOT IN (SELECT run_id FROM sync_runs WHERE ${RUN_IS_RUNNING.sql})`,
+      )
+      .bind(...RUN_IS_RUNNING.params),
     db
       .prepare(
         `INSERT INTO sync_sessions (
@@ -350,7 +361,15 @@ async function persistSession(
            access_token_expires_at_utc = excluded.access_token_expires_at_utc,
            updated_at_utc = excluded.updated_at_utc`,
       )
-      .bind(encrypted.encryptedPayload, encrypted.ivB64, expiresAtIso, nowIso, nowIso, runId),
+      .bind(
+        encrypted.encryptedPayload,
+        encrypted.ivB64,
+        expiresAtIso,
+        nowIso,
+        nowIso,
+        runId,
+        ...RUN_IS_RUNNING.params,
+      ),
   ]);
 }
 
@@ -818,12 +837,7 @@ function buildPauseRunStatements(
          WHERE run_id = ? AND ${RUN_IS_RUNNING.sql}`,
       )
       .bind(nowIso, runId, ...RUN_IS_RUNNING.params),
-    db
-      .prepare(
-        `DELETE FROM sync_sessions
-         WHERE run_id = (SELECT run_id FROM sync_runs WHERE run_id = ? AND status = 'PAUSED')`,
-      )
-      .bind(runId),
+    buildDeleteSessionStatement(db, runId, "PAUSED"),
   ];
 }
 

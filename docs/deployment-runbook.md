@@ -108,7 +108,7 @@ openssl rand -base64 32
 # node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
 ```
 
-> **Set a valid key before deploying (Staging and Production).** Earlier versions accepted any text of 16 or more characters. From this version on, only a 32-byte Base64 key works, and `Manual Sync` stops until one is set. A stored key cannot be read back, so unless you are sure how it was created, set a new one:
+> **For a Worker that is already deployed, set a valid key before deploying this version (Staging and Production).** Earlier versions accepted any text of 16 or more characters. From this version on, only a 32-byte Base64 key works, and `Manual Sync` stops until one is set. A stored key cannot be read back, so unless you are sure how it was created, set a new one:
 >
 > 1. Finish or pause any `RUNNING` `Manual Sync`. If you paused one, do not resume it until step 3 is done.
 > 2. Upload the new key with the `SYNC_SESSION_ENC_KEY` command below, or the one in Section 4.3 for Production. It takes effect at once. **Changing a Production secret needs explicit approval.**
@@ -299,7 +299,7 @@ npx wrangler d1 execute thaiphc-d1-portal-db-staging --env staging --remote \
   --command "UPDATE audit_logs SET action_type = action_type WHERE id = (SELECT MAX(id) FROM audit_logs);"
 ```
 
-Confirm expected audit actions (`GATE0_PROBE`, `SYNC_START`, `SYNC_COMPLETE`, `SYNC_PAUSE`, `PROFILE_VIEW`, `CITIZEN_ID_SEARCH`, `PII_REVEAL`, `NOTE_UPSERT`, `EXPORT_SAFE`, `EXPORT_FULL`) are recorded. `SYNC_AUTO_PAUSE`, `SYNC_FAIL` and `SYNC_TAKEOVER` appear only if a `Manual Sync` was interrupted. `remaining_sessions` returns `0` whenever no run is `RUNNING`. A session that an earlier version left on a paused run is removed when the next `Manual Sync` starts or resumes.
+Confirm expected audit actions (`GATE0_PROBE`, `SYNC_START`, `SYNC_COMPLETE`, `SYNC_PAUSE`, `PROFILE_VIEW`, `CITIZEN_ID_SEARCH`, `PII_REVEAL`, `NOTE_UPSERT`, `EXPORT_SAFE`, `EXPORT_FULL`) are recorded. `SYNC_AUTO_PAUSE`, `SYNC_FAIL` and `SYNC_TAKEOVER` appear only if a `Manual Sync` was interrupted. `remaining_sessions` returns `0` whenever no run is `RUNNING`, except for a session that an earlier version left on a paused run: that one is removed when the next `Manual Sync` starts or resumes.
 
 ---
 
@@ -321,7 +321,7 @@ Confirm expected audit actions (`GATE0_PROBE`, `SYNC_START`, `SYNC_COMPLETE`, `S
   1. Remove the operator's email from the Cloudflare Access **Allow** policy, on both Staging and Production if they had both.
   2. End their open sessions: **Zero Trust → Team & Resources → Users**, select the user, then **Action → Revoke**. This covers every Access application in the account.
 - **Rotate Compromised Secrets:** Re-run `npx wrangler secret put <SECRET_NAME>` (append `--env staging` for Staging). `SYNC_SESSION_ENC_KEY` can be rotated at any time, with a new 32-byte Base64 key (Section 3.4): sessions encrypted with the old key count as missing, so a `RUNNING` or `PAUSED` run signs in to ThaiPHC again at its next step.
-- **Rollback Worker Code:** Use `npx wrangler deployments list` and `npx wrangler rollback <version-id>` (append `--env staging` for Staging) to revert the Worker/SPA bundle without dropping D1 tables or `tracking_notes`. A version from before sessions were tied to their run cannot read newer ones: pause a `RUNNING` `Manual Sync` before rolling back, then resume it.
+- **Rollback Worker Code:** Use `npx wrangler deployments list` and `npx wrangler rollback <version-id>` (append `--env staging` for Staging) to revert the Worker/SPA bundle without dropping D1 tables or `tracking_notes`. A version from before sessions were tied to their run cannot read newer ones: pause a `RUNNING` `Manual Sync` before rolling back, then resume it. If you have already rolled back and its steps fail, pause it and start a new `Incremental Sync` instead. Wrangler warns when the target version has different secret values: a rollback can bring back an earlier `SYNC_SESSION_ENC_KEY`, so set a valid key again before the next deployment (Section 3.4).
 
 ### Blank Redacted Deployment & UAT Sign-Off Record
 

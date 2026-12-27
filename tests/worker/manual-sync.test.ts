@@ -2405,7 +2405,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
       expect(await resumed.json()).toMatchObject({ done: true, run: { succeededCount: 60 } });
     });
 
-    it("signs in again when a session was stored before this rule or is damaged", async () => {
+    it("signs in again when a session was stored before sessions were tied to their run, or is damaged", async () => {
       const { state, post, plan, countSignIns, calls } = createSyncPortal(80);
       const runId = await plan();
       const before = await encryptWithoutRun();

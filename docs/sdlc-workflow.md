@@ -74,7 +74,7 @@ Follow [docs/agent-workflow.md](./agent-workflow.md) and [docs/agents/issue-trac
    npm run db:migrate:staging
    npx wrangler d1 migrations list thaiphc-d1-portal-db-staging --env staging --remote
    ```
-2. **Deploy the branch to Staging:**
+2. **Deploy the branch to Staging** (`SYNC_SESSION_ENC_KEY` must be a valid 32-byte Base64 key first, see [Runbook Section 3.4](./deployment-runbook.md)):
    ```bash
    npm run deploy:staging
    ```
@@ -96,7 +96,7 @@ Follow [docs/agent-workflow.md](./agent-workflow.md) and [docs/agents/issue-trac
    npm run db:migrate:prod
    npx wrangler d1 migrations list thaiphc-portal-db-prod --remote
    ```
-3. **Deploy Production Worker from `main`:**
+3. **Deploy Production Worker from `main`** (`SYNC_SESSION_ENC_KEY` must be a valid 32-byte Base64 key first, see [Runbook Section 3.4](./deployment-runbook.md); changing it needs explicit approval):
    ```bash
    npm run deploy:prod
    ```
@@ -121,7 +121,7 @@ Follow [docs/agent-workflow.md](./agent-workflow.md) and [docs/agents/issue-trac
   npx wrangler deployments list --env=""
   npx wrangler rollback <version-id> --env=""
   ```
-  Rolling back Worker code preserves all D1 tables, `osm_profiles`, `quality_defects`, `tracking_notes`, and `audit_logs`.
+  Rolling back Worker code preserves all D1 tables, `osm_profiles`, `quality_defects`, `tracking_notes`, and `audit_logs`. Pause a `RUNNING` `Manual Sync` first; [Runbook Section 6](./deployment-runbook.md) explains why and what to do about secrets.
 - **Forward-Only D1 Migrations:** Never drop or destructively alter production columns during a hotfix rollback; keep schema migrations additive and backwards-compatible with the previous Worker version whenever possible.
 - **Hotfix Branch Flow:** Branch `fix/<incident-slug>` from `main` → reproduce with a failing regression test per [docs/agent-workflow.md](./agent-workflow.md) → pass `npm run check` → verify on `staging` → merge to `main` → obtain explicit Production approval → deploy `production` → tag `vX.Y.(Z+1)`.
 
