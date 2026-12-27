@@ -56,7 +56,7 @@ Confirm `typecheck`, `lint`, `format:check`, Seam 1 Worker + D1 tests, Seam 2 Re
    npx wrangler d1 create thaiphc-d1-portal-db-staging
    ```
 2. Copy the returned `database_id` into `wrangler.jsonc` under `env.staging.d1_databases[0].database_id`.
-3. Apply all four SQL migrations (`0001_init_audit_logs.sql` through `0004_tracking_notes_and_audit_indexes.sql`) to remote staging D1:
+3. If this database already holds data and `0005_protect_audit_logs.sql` is pending, take the backup in Section 3.6 first. Then apply all five SQL migrations (`0001_init_audit_logs.sql` through `0005_protect_audit_logs.sql`) to remote staging D1:
    ```bash
    npm run db:migrate:staging
    ```
@@ -71,6 +71,7 @@ Expected migration files in order:
 - `0002_sync_and_profiles.sql` — 11 `lookup_*` tables, `osm_profiles`, 7 child relational tables (`ON DELETE CASCADE`), `sync_runs`, `sync_queue`, `sync_sessions`
 - `0003_quality_defects.sql` — `quality_defects` table and composite quality indexes
 - `0004_tracking_notes_and_audit_indexes.sql` — `tracking_notes` table and audit/list query indexes
+- `0005_protect_audit_logs.sql` — one-time rebuild of `audit_logs` that keeps every row, plus triggers that reject changes and deletions (`ADR-0005`)
 
 ### 3.3 Configure Cloudflare Access Email OTP Policy (Staging)
 
@@ -131,6 +132,45 @@ npm run deploy:staging
 
 *(Runs `npm run build` followed by `wrangler deploy --env staging`.)*
 
+### 3.6 Back Up D1 Before Migration `0005` (Staging and Production)
+
+`0005_protect_audit_logs.sql` replaces the `audit_logs` table (`ADR-0005`). Do this once per database, just before applying it. A new, empty database needs no backup.
+
+The commands show Staging. For Production, use `thaiphc-portal-db-prod` and leave out `--env staging`, and name the export file in step 3 `audit_logs-prod-before-0005.sql`.
+
+1. Choose a time when no `District Operator` is working and no `Manual Sync` is `RUNNING`, so that nothing is written between the backup and the migration.
+2. Record the current Time Travel bookmark. This is the backup of the whole database:
+   ```bash
+   npx wrangler d1 time-travel info thaiphc-d1-portal-db-staging --env staging
+   ```
+   Cloudflare keeps it for 7 days on the Workers Free plan and 30 days on Workers Paid.
+3. Export the audit log to a file outside the repository, because the bookmark expires:
+   ```bash
+   npx wrangler d1 export thaiphc-d1-portal-db-staging --env staging --remote --table audit_logs --output ../audit_logs-staging-before-0005.sql
+   ```
+   The file holds operator emails and volunteer identifiers. Keep it where only the Cloudflare account administrator can read it, and never commit or send it. Keep `--table audit_logs`: a full export would hold every citizen ID and bank account.
+4. Record the row count and the lowest and highest `id`:
+   ```bash
+   npx wrangler d1 execute thaiphc-d1-portal-db-staging --env staging --remote \
+     --command "SELECT COUNT(*) AS total, MIN(id) AS first_id, MAX(id) AS last_id FROM audit_logs;"
+   ```
+5. Apply the migration (`npm run db:migrate:staging`, or `npm run db:migrate:prod`), then run step 4 again. The three numbers must be the same.
+6. Confirm that the protection is in place. This must list `audit_logs_reject_delete`, `audit_logs_reject_id_reuse` and `audit_logs_reject_update`:
+   ```bash
+   npx wrangler d1 execute thaiphc-d1-portal-db-staging --env staging --remote \
+     --command "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'audit_logs' ORDER BY name;"
+   ```
+
+**If the migration reports an error:** D1 rolls it back and the old table stays. Run step 6 to confirm: no triggers listed means that it was rolled back. Do not restore.
+
+**If the numbers differ:** stop, keep every `District Operator` out, and restore the bookmark from step 2. On Production this needs the same approval as a Production deployment, because it **returns the whole database to that moment** and discards every sync, `Tracking Note` and audit row written since:
+
+```bash
+npx wrangler d1 time-travel restore thaiphc-d1-portal-db-staging --env staging --bookmark=<bookmark from step 2>
+```
+
+The Worker version deployed before this migration works with the new table, so a Worker rollback needs no database change.
+
 ---
 
 ## 4. Production Deployment Procedure (Hold Until Section 5 & Section 6 Sign-Off)
@@ -147,7 +187,7 @@ npm run deploy:staging
 3. Verify `wrangler.jsonc` top-level `vars` strictly keep:
    - `"APP_ENV": "production"`
    - `"GATE0_PROBE_ENABLED": "false"`
-4. Apply all four SQL migrations to remote Production D1 and confirm zero pending migrations:
+4. If this database already holds data and `0005_protect_audit_logs.sql` is pending, take the backup in Section 3.6 first. Then apply all five SQL migrations to remote Production D1 and confirm zero pending migrations:
    ```bash
    npm run db:migrate:prod
    npx wrangler d1 migrations list thaiphc-portal-db-prod --remote
@@ -239,6 +279,10 @@ npx wrangler d1 execute thaiphc-d1-portal-db-staging --env staging --remote \
 
 npx wrangler d1 execute thaiphc-d1-portal-db-staging --env staging --remote \
   --command "SELECT COUNT(*) AS remaining_sessions FROM sync_sessions;"
+
+# Changes nothing even if the protection is missing. It must fail with "audit_logs is append-only".
+npx wrangler d1 execute thaiphc-d1-portal-db-staging --env staging --remote \
+  --command "UPDATE audit_logs SET action_type = action_type WHERE id = (SELECT MAX(id) FROM audit_logs);"
 ```
 
 Confirm expected audit actions (`GATE0_PROBE`, `SYNC_START`, `SYNC_COMPLETE`, `PII_REVEAL`, `NOTE_UPSERT`, `EXPORT_SAFE`, `EXPORT_FULL`) are recorded and `remaining_sessions` returns `0` once no runs remain `RUNNING` or `PAUSED`.
@@ -277,4 +321,45 @@ Staging Full Backfill & Resilience Verified:     PENDING
 Staging PII Mask/Reveal & Dual-Mode Export OK:   PENDING
 Production D1 & Access Email OTP Verified:       PENDING
 Separate Production Go-Live Approval Decision:   HOLD (Not Yet Approved)
+```
+
+---
+
+## 7. Audit Log Queries
+
+The portal has no audit log screen. A Cloudflare account administrator reads `audit_logs` with these read-only queries. Days are Thai calendar days (UTC+7). Results name operators, so do not paste them into Git, tickets or chat.
+
+> **What the log proves:** the database rejects changes to audit rows and their deletion. This protects the log against application bugs and operator mistakes, **not** against a Cloudflare account administrator, who can remove the protection (`ADR-0005`). Rows are never purged; retention is reviewed yearly.
+
+The commands show Production. For Staging, use `thaiphc-d1-portal-db-staging` and add `--env staging`. Change `-30 days` to look further back.
+
+**Reveals per operator per day** (`volunteers` counts each `Volunteer Profile` once):
+
+```bash
+npx wrangler d1 execute thaiphc-portal-db-prod --remote --command "
+SELECT date(created_at_utc, '+7 hours') AS day_th,
+       actor_email,
+       COUNT(*) AS reveals,
+       COUNT(DISTINCT target_id) AS volunteers
+FROM audit_logs
+WHERE action_type = 'PII_REVEAL'
+  AND date(created_at_utc, '+7 hours') >= date('now', '+7 hours', '-30 days')
+GROUP BY day_th, actor_email
+ORDER BY day_th DESC, reveals DESC;"
+```
+
+**Exports per operator per day** (`rows_exported` adds up the volunteers in every file):
+
+```bash
+npx wrangler d1 execute thaiphc-portal-db-prod --remote --command "
+SELECT date(created_at_utc, '+7 hours') AS day_th,
+       actor_email,
+       SUM(action_type = 'EXPORT_SAFE') AS safe_exports,
+       SUM(action_type = 'EXPORT_FULL') AS full_exports,
+       SUM(json_extract(metadata_json, '$.rowCount')) AS rows_exported
+FROM audit_logs
+WHERE action_type IN ('EXPORT_SAFE', 'EXPORT_FULL')
+  AND date(created_at_utc, '+7 hours') >= date('now', '+7 hours', '-30 days')
+GROUP BY day_th, actor_email
+ORDER BY day_th DESC, full_exports DESC, safe_exports DESC;"
 ```

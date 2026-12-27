@@ -21,6 +21,7 @@
 - **ตัวกรองหลายมิติ & ค้นหา:** กรองร่วมกันได้ทั้งตำบล, หมู่บ้าน, หน่วยบริการ, ระดับความรุนแรง (`CRITICAL` / `WARNING`), รหัส `Quality Rule`, สถานะ `Missing in Source`, สิทธิรับค่าป่วยการ, การมี `Tracking Note` และคำค้นหา พร้อมแบ่งหน้าฝั่งเซิร์ฟเวอร์
 - **Drawer โปรไฟล์ครบ 6 แท็บ:** แสดงข้อมูล `Volunteer Profile` ครบทั้ง 6 ส่วน (ข้อมูลทั่วไป/ที่อยู่/คู่สมรส/บุตร, ตำแหน่งทางการ, ความชำนาญพิเศษ, ตำแหน่งชมรม อสม., ประวัติการอบรม/e-Learning และข้อมูลสิทธิรับค่าป่วยการ/บัญชีธนาคาร) พร้อมแปลรหัสอ้างอิงจาก `Profile Lookup` 11 ตาราง และไฮไลต์ `Quality Defect` รายฟิลด์
 - **ปกปิดข้อมูลส่วนบุคคลโดยค่าเริ่มต้น & Audit Log:** ปกปิดเลขบัตรประชาชน (`1-5406-xxxxx-xx-x`) และเลขบัญชีธนาคารเป็นค่าเริ่มต้น สามารถกด **แสดงข้อมูลเต็ม** เฉพาะรายคนได้ โดยระบบจะบันทึก `PII_REVEAL` ลง `audit_logs` และซ่อนกลับอัตโนมัติเมื่อปิด Drawer
+- **ขอบเขตการป้องกัน Audit Log:** ฐานข้อมูลปฏิเสธการแก้ไขและลบแถวใน `audit_logs` เพื่อป้องกันข้อผิดพลาดของโปรแกรมและของผู้ปฏิบัติงาน แต่**ไม่ได้**ป้องกันผู้ดูแลบัญชี Cloudflare ซึ่งยังถอดการป้องกันนี้ได้ ([ADR-0005](./docs/adr/0005-audit-log-integrity-boundary.md))
 - **`Tracking Note` ภายใน สสอ.:** บันทึกสถานะและหมายเหตุการติดตามแก้ไขข้อมูลกับ รพ.สต. แยกเก็บเฉพาะในพอร์ทัล ไม่ถูกเขียนทับจากการซิงก์ครั้งถัดไป และไม่มีการส่งข้อมูลกลับไปยัง `ThaiPHC`
 
 ### 3. กฎตรวจสอบคุณภาพข้อมูล 27 ข้อ (`Quality Rule`)
@@ -92,6 +93,7 @@ flowchart LR
 - `0002_sync_and_profiles.sql` — ตาราง `lookup_*` (11 ตาราง), ตารางโปรไฟล์ 6 ส่วน `osm_profiles` + 7 ตารางลูก (`osm_spouses`, `osm_children`, `osm_official_positions`, `osm_special_skills`, `osm_club_positions`, `osm_trainings`, `osm_elearning_courses`), และตารางซิงก์ (`sync_runs`, `sync_queue`, `sync_sessions`)
 - `0003_quality_defects.sql` — `quality_defects` และดัชนีสำหรับการกรองและสรุปผล
 - `0004_tracking_notes_and_audit_indexes.sql` — `tracking_notes` และดัชนีสำหรับการค้นหารายชื่อ อสม.
+- `0005_protect_audit_logs.sql` — สร้าง `audit_logs` ใหม่หนึ่งครั้งโดยเก็บแถวเดิมครบ ปฏิเสธการแก้ไขและลบ และให้โค้ดเป็นผู้กำหนดประเภทเหตุการณ์ (ต้องสำรองข้อมูลก่อน ดู [Runbook](./docs/deployment-runbook.md) ข้อ 3.6)
 
 ### API Endpoints (`/api/*`)
 
@@ -133,7 +135,7 @@ flowchart LR
 
 ```text
 thaiphc-portal/
-├── migrations/          # Forward-only D1 SQL migrations (0001–0004)
+├── migrations/          # Forward-only D1 SQL migrations (0001–0005)
 ├── shared/
 │   └── contracts.ts     # Shared TypeScript contracts, geographic scope, 27 Quality Rules
 ├── worker/
