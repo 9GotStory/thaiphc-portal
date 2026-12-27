@@ -2022,4 +2022,222 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     ]);
     expect([r1.status, r2.status].sort((a, b) => a - b)).toEqual([200, 409]);
   });
+
+  describe("audit log entries for pauses, failures and takeovers", () => {
+    const OPERATOR_A = "operator.a@moph.go.th";
+    const OPERATOR_B = "operator.b@moph.go.th";
+    const FIFTEEN_MINUTES_MS = 15 * 60 * 1000;
+
+    /** A portal whose signed-in operator, clock and ThaiPHC failures the test controls. */
+    function createSyncPortal(volunteerCount = 23) {
+      const server = createFakeThaiPhcServer(makeVolunteerFixtures(volunteerCount));
+      const state = {
+        operatorEmail: OPERATOR_A,
+        nowMs: Date.parse("2026-11-26T10:00:00.000Z"),
+        failingPath: null as string | null,
+      };
+      const app = createApp({
+        verifyAccessJwt: async () => ({ email: state.operatorEmail, subject: "sub-op" }),
+        thaiPhcFetch: async (input, init) => {
+          const url = new URL(input instanceof Request ? input.url : input);
+          if (url.pathname === state.failingPath) {
+            return new Response("secret-upstream-body", { status: 502 });
+          }
+          return server.fetchImpl(input, init);
+        },
+        now: () => state.nowMs,
+      });
+
+      const post = async (path: string, body?: unknown) =>
+        app.fetch(
+          portalRequest(`https://portal.example/api/sync/${path}`, {
+            method: "POST",
+            headers: { "Cf-Access-Jwt-Assertion": "valid-jwt", "Content-Type": "application/json" },
+            body: body === undefined ? undefined : JSON.stringify(body),
+          }),
+          makeEnv(),
+        );
+
+      const plan = async () => {
+        const response = await post("plan", { mode: "FULL_REFRESH" });
+        expect(response.status).toBe(200);
+        return ((await response.json()) as { run: { runId: string } }).run.runId;
+      };
+
+      return { state, post, plan };
+    }
+
+    async function readAuditRows(actionTypes: string[]) {
+      const rows = await d1.db
+        .prepare(
+          "SELECT actor_email, action_type, target_id, metadata_json, created_at_utc FROM audit_logs ORDER BY id ASC",
+        )
+        .all<{
+          actor_email: string;
+          action_type: string;
+          target_id: string;
+          metadata_json: string;
+          created_at_utc: string;
+        }>();
+      return rows.results
+        .filter((row) => actionTypes.includes(row.action_type))
+        .map(({ metadata_json, ...row }) => ({
+          ...row,
+          metadata: JSON.parse(metadata_json) as Record<string, unknown>,
+        }));
+    }
+
+    it("records who paused a run, once, even when the request is repeated or sent twice at once", async () => {
+      const { state, post, plan } = createSyncPortal();
+      const runId = await plan();
+      expect((await post(`${runId}/step`)).status).toBe(200);
+
+      state.operatorEmail = OPERATOR_B;
+      const responses = await Promise.all([post(`${runId}/pause`), post(`${runId}/pause`)]);
+      responses.push(await post(`${runId}/pause`));
+      expect(responses.map((response) => response.status)).toEqual([200, 200, 200]);
+
+      expect(await readAuditRows(["SYNC_PAUSE"])).toEqual([
+        {
+          actor_email: OPERATOR_B,
+          action_type: "SYNC_PAUSE",
+          target_id: runId,
+          created_at_utc: "2026-11-26T10:00:00.000Z",
+          metadata: {
+            syncMode: "FULL_REFRESH",
+            targetSubdistrictCode: null,
+            startedByEmail: OPERATOR_A,
+            totalQueued: 23,
+            processedCount: 20,
+            succeededCount: 20,
+            failedCount: 0,
+          },
+        },
+      ]);
+
+      // A run that can no longer be paused adds nothing
+      expect((await post(`${runId}/step`)).status).toBe(200);
+      expect((await post(`${runId}/pause`)).status).toBe(409);
+      expect(await readAuditRows(["SYNC_PAUSE"])).toHaveLength(1);
+    });
+
+    it("records a run that fails while it is being planned, with its error code and no upstream content", async () => {
+      const { state, post } = createSyncPortal();
+      const failures = [
+        ["/api/v1/auth/login/json", "UPSTREAM_LOGIN_HTTP_502"],
+        ["/api/v1/lookups/banks", "LOOKUP_FETCH_FAILED_BANKS"],
+        ["/api/v1/dashboard/assignments", "ASSIGNMENTS_FETCH_FAILED_HTTP_502"],
+      ] as const;
+      for (const [path] of failures) {
+        state.failingPath = path;
+        expect((await post("plan")).status).toBe(502);
+      }
+
+      const rows = await readAuditRows(["SYNC_FAIL"]);
+      expect(rows.map((row) => row.metadata.errorCode)).toEqual(failures.map(([, code]) => code));
+      expect(rows.map((row) => row.actor_email)).toEqual([OPERATOR_A, OPERATOR_A, OPERATOR_A]);
+      const failedRuns = await d1.db
+        .prepare("SELECT run_id FROM sync_runs WHERE status = 'FAILED' ORDER BY rowid ASC")
+        .all<{ run_id: string }>();
+      expect(rows.map((row) => row.target_id)).toEqual(failedRuns.results.map((run) => run.run_id));
+      expect(JSON.stringify(rows)).not.toMatch(/secret-|fake-(access|refresh)-token/);
+    });
+
+    it("records a stalled run as failed, and who took over, when another operator starts a new one", async () => {
+      const { state, post, plan } = createSyncPortal();
+      const stalledRunId = await plan();
+
+      state.nowMs += FIFTEEN_MINUTES_MS;
+      state.operatorEmail = OPERATOR_B;
+      const responses = await Promise.all([post("plan"), post("plan")]);
+      expect(responses.map((response) => response.status).sort()).toEqual([200, 409]);
+
+      const rows = await readAuditRows(["SYNC_TAKEOVER", "SYNC_FAIL"]);
+      expect(rows).toMatchObject([
+        {
+          actor_email: OPERATOR_B,
+          action_type: "SYNC_TAKEOVER",
+          target_id: stalledRunId,
+          metadata: { startedByEmail: OPERATOR_A, outcome: "EXPIRED" },
+        },
+        {
+          actor_email: OPERATOR_A,
+          action_type: "SYNC_FAIL",
+          target_id: stalledRunId,
+          metadata: { startedByEmail: OPERATOR_A, errorCode: "STALE_LOCK_EXPIRED" },
+        },
+      ]);
+    });
+
+    it("records who took over when a stalled run is continued", async () => {
+      const { state, post, plan } = createSyncPortal();
+      const runId = await plan();
+
+      state.nowMs += FIFTEEN_MINUTES_MS;
+      state.operatorEmail = OPERATOR_B;
+      const responses = await Promise.all([post(`${runId}/step`), post(`${runId}/step`)]);
+      expect(responses.map((response) => response.status)).toContain(200);
+      // The next chunk belongs to the same takeover
+      expect((await post(`${runId}/step`)).status).toBe(200);
+
+      const rows = await readAuditRows(["SYNC_TAKEOVER", "SYNC_FAIL"]);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        actor_email: OPERATOR_B,
+        action_type: "SYNC_TAKEOVER",
+        target_id: runId,
+        metadata: { startedByEmail: OPERATOR_A, outcome: "CONTINUED" },
+      });
+    });
+
+    it("records who took over when the failed items of a stalled run are retried", async () => {
+      const { state, post, plan } = createSyncPortal();
+      const runId = await plan();
+      state.failingPath = "/api/v1/osm/osm-5406-001";
+      expect((await post(`${runId}/step`)).status).toBe(200);
+
+      state.failingPath = null;
+      state.nowMs += FIFTEEN_MINUTES_MS;
+      state.operatorEmail = OPERATOR_B;
+      expect((await post(`${runId}/retry-failed`)).status).toBe(200);
+      expect((await post(`${runId}/retry-failed`)).status).toBe(409);
+
+      const rows = await readAuditRows(["SYNC_TAKEOVER", "SYNC_FAIL"]);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        actor_email: OPERATOR_B,
+        target_id: runId,
+        metadata: { startedByEmail: OPERATOR_A, outcome: "RETRIED" },
+      });
+    });
+
+    it("records a pause that the portal makes itself when ThaiPHC sign-in fails, apart from operator pauses", async () => {
+      const { state, post, plan } = createSyncPortal();
+      const runId = await plan();
+      expect((await post(`${runId}/step`)).status).toBe(200);
+
+      // The access token has expired, and neither refreshing it nor signing in again works
+      state.nowMs += 10 * 60 * 1000;
+      state.operatorEmail = OPERATOR_B;
+      state.failingPath = "/api/v1/auth/login/json";
+      expect((await post(`${runId}/step`)).status).toBe(502);
+
+      const pauses = await readAuditRows(["SYNC_PAUSE", "SYNC_AUTO_PAUSE"]);
+      expect(pauses).toHaveLength(1);
+      expect(pauses[0]).toMatchObject({
+        actor_email: OPERATOR_B,
+        action_type: "SYNC_AUTO_PAUSE",
+        target_id: runId,
+        metadata: { startedByEmail: OPERATOR_A, errorCode: "UPSTREAM_TOKEN_REFRESH_FAILED" },
+      });
+
+      // Resuming without a stored session fails at sign-in, which is a new pause
+      await d1.db.prepare("DELETE FROM sync_sessions WHERE run_id = ?").bind(runId).run();
+      expect((await post(`${runId}/step`)).status).toBe(502);
+      const errorCodes = (await readAuditRows(["SYNC_AUTO_PAUSE"])).map(
+        (row) => row.metadata.errorCode,
+      );
+      expect(errorCodes).toEqual(["UPSTREAM_TOKEN_REFRESH_FAILED", "UPSTREAM_LOGIN_HTTP_502"]);
+    });
+  });
 });

@@ -293,7 +293,7 @@ npx wrangler d1 execute thaiphc-d1-portal-db-staging --env staging --remote \
   --command "UPDATE audit_logs SET action_type = action_type WHERE id = (SELECT MAX(id) FROM audit_logs);"
 ```
 
-Confirm expected audit actions (`GATE0_PROBE`, `SYNC_START`, `SYNC_COMPLETE`, `PROFILE_VIEW`, `CITIZEN_ID_SEARCH`, `PII_REVEAL`, `NOTE_UPSERT`, `EXPORT_SAFE`, `EXPORT_FULL`) are recorded and `remaining_sessions` returns `0` once no runs remain `RUNNING` or `PAUSED`.
+Confirm expected audit actions (`GATE0_PROBE`, `SYNC_START`, `SYNC_COMPLETE`, `SYNC_PAUSE`, `PROFILE_VIEW`, `CITIZEN_ID_SEARCH`, `PII_REVEAL`, `NOTE_UPSERT`, `EXPORT_SAFE`, `EXPORT_FULL`) are recorded. `SYNC_AUTO_PAUSE`, `SYNC_FAIL` and `SYNC_TAKEOVER` appear only if a `Manual Sync` was interrupted. `remaining_sessions` returns `0` once no runs remain `RUNNING` or `PAUSED`.
 
 ---
 
@@ -406,6 +406,37 @@ ORDER BY a.created_at_utc DESC;"
 ```
 
 Only searches with all 13 digits are recorded, from the list and from exports, and never with the digits. Finding the same volunteer again within 10 minutes of a recorded search adds no new row. Every search that finds nobody adds one, so many of them from one operator in a short time can mean guessing. "Nobody found" applies to the filters in use: the volunteer may exist outside them. Changing a filter or page, saving a `Tracking Note`, or reopening the list after a `Manual Sync` or a few minutes away can repeat the current search and add a row.
+
+**History of a `Manual Sync` run** (replace `<RUN_ID>` with the run ID shown on the `Manual Sync` page):
+
+```bash
+npx wrangler d1 execute thaiphc-portal-db-prod --remote --command "
+SELECT datetime(created_at_utc, '+7 hours') AS happened_at_th,
+       action_type,
+       actor_email,
+       json_extract(metadata_json, '$.startedByEmail') AS started_by,
+       json_extract(metadata_json, '$.outcome') AS takeover_outcome,
+       json_extract(metadata_json, '$.errorCode') AS error_code,
+       json_extract(metadata_json, '$.processedCount') AS processed,
+       json_extract(metadata_json, '$.totalQueued') AS queued
+FROM audit_logs
+WHERE target_id = '<RUN_ID>'
+  AND action_type LIKE 'SYNC_%'
+ORDER BY id;"
+```
+
+To list the pauses, failures and takeovers of every run instead, add `target_id` to the selected columns and replace the `WHERE` conditions with `action_type IN ('SYNC_PAUSE', 'SYNC_AUTO_PAUSE', 'SYNC_FAIL', 'SYNC_TAKEOVER')`.
+
+| `action_type` | Meaning | `actor_email` |
+|---|---|---|
+| `SYNC_START` | The run was planned, or its failed items were queued again | who did it |
+| `SYNC_PAUSE` | An operator paused the run | who paused it |
+| `SYNC_AUTO_PAUSE` | The portal paused the run itself because signing in to ThaiPHC failed | who was running it, **not** someone who chose to pause |
+| `SYNC_TAKEOVER` | Someone acted on a run that had been silent for 15 minutes or more. `takeover_outcome` is `CONTINUED`, `RETRIED` (its failed items were queued again) or `EXPIRED` (it was ended so that another run could go ahead) | who took over, which can be the operator who started it |
+| `SYNC_FAIL` | The run ended without finishing | who started the run, even if someone else's action ended it |
+| `SYNC_COMPLETE` | The run finished; some volunteers may still have failed | who ran the last step |
+
+A run that fails while it is being planned has `SYNC_FAIL` and no `SYNC_START`. An expired run has both `SYNC_TAKEOVER` and `SYNC_FAIL`. Resuming a paused run adds no row of its own. Pauses, failures and takeovers from before these events were released were not recorded.
 
 **Every version of the `Tracking Note` entries on a given `Volunteer Profile`** (replace `<OSM_CODE>` as above; the row with `is_current` 1 is the one on screen):
 
