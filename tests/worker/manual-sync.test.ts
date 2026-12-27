@@ -2409,16 +2409,13 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     });
 
     it("stores no session when an operator pauses while the portal is signing in or refreshing", async () => {
-      const { state, post, plan } = createSyncPortal(60);
+      const portal = createSyncPortal(60);
+      const { state, post, plan } = portal;
       const runId = await plan();
-      const pauseDuring = (pathToInterrupt: string) => {
-        state.beforeAnswer = async (path) => {
-          if (path === pathToInterrupt) {
-            state.beforeAnswer = async () => {};
-            expect((await post(`${runId}/pause`)).status).toBe(200);
-          }
-        };
-      };
+      const pauseDuring = (path: string) =>
+        actDuring(portal, path, async () => {
+          expect((await post(`${runId}/pause`)).status).toBe(200);
+        });
 
       // The access token has expired, so the step refreshes it first
       state.nowMs += 10 * 60 * 1000;
@@ -2938,6 +2935,54 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
       expect(requested).toEqual(requestedBeforePause);
       expect(await readAuditRows(["SYNC_AUTO_PAUSE"])).toHaveLength(1);
       expect(await countByQueueStatus(runId)).toEqual({ PENDING: 23 });
+    });
+
+    it("asks for nothing more when a late answer refuses a token that was already replaced", async () => {
+      const portal = createSyncPortal(23);
+      const { state, post, plan } = portal;
+      const runId = await plan();
+
+      let answerLateProfile = () => {};
+      const stepHasEnded = new Promise<void>((resolve) => {
+        answerLateProfile = resolve;
+      });
+      const lateProfile = `${PROFILE_PREFIX}osm-5406-002`;
+      const requested: string[] = [];
+      let lateAnswers = 0;
+      state.beforeAnswer = async (path) => {
+        requested.push(path);
+        if (path === lateProfile) {
+          await stepHasEnded;
+          lateAnswers += 1;
+        }
+      };
+      // The first refresh works. Later the new token is refused too, and nothing replaces it.
+      const refused = new Set([lateProfile, `${PROFILE_PREFIX}osm-5406-010`]);
+      let isRenewed = false;
+      state.answerInstead = (path) => {
+        if (path === REFRESH_PATH && !isRenewed) {
+          isRenewed = true;
+          return Response.json({ access_token: "fake-access-token-renewed", expires_in: 600 });
+        }
+        if (path === REFRESH_PATH || path === SIGN_IN_PATH) {
+          return new Response("secret-upstream-body", { status: 502 });
+        }
+        return refused.has(path) || !isRenewed
+          ? new Response("secret-upstream-body", { status: 401 })
+          : null;
+      };
+
+      expect((await post(`${runId}/step`)).status).toBe(502);
+      expect(isRenewed).toBe(true);
+      expect(await readRunStatus(runId)).toBe("PAUSED");
+      const requestedBeforePause = [...requested];
+
+      answerLateProfile();
+      await vi.waitFor(() => expect(lateAnswers).toBe(1));
+      await new Promise((resolve) => setTimeout(resolve, 100));
+
+      expect(requested).toEqual(requestedBeforePause);
+      expect(await readAuditRows(["SYNC_AUTO_PAUSE"])).toHaveLength(1);
     });
 
     it.each<[string, string, string[], (portal: SyncPortal, runId: string) => Promise<void>]>([

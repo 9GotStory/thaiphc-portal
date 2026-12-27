@@ -284,7 +284,7 @@ function extractTokenResponse(payload: unknown): {
   return { accessToken, refreshToken, expiresInSeconds };
 }
 
-/** Once a worker fails, no further item is started; requests already sent are left to end alone. */
+/** Once a worker fails, no further item is started. The call does not wait for the other workers. */
 async function runWithConcurrency<T, R>(
   items: readonly T[],
   limit: number,
@@ -1255,9 +1255,9 @@ export async function stepManualSync(
   let activeRefreshPromise: Promise<string> | null = null;
 
   /**
-   * Gets a new access token, or pauses the run if ThaiPHC gives none. Profile requests that are
-   * refused together share one attempt. A failed attempt is final for this step: requests refused
-   * later get the same error, so that nothing signs in again for a paused run.
+   * Gets and stores a new access token. If that fails, pauses the run while this step holds it.
+   * Profile requests that are refused together share one attempt. A failed attempt is final for
+   * this step: requests refused later get the same error, so that nothing is asked for a paused run.
    */
   async function refreshOrRelogin(): Promise<string> {
     if (activeRefreshPromise) {
@@ -1350,8 +1350,8 @@ export async function stepManualSync(
       let res = await gateway.fetchVolunteerProfile(currentToken, item.osm_id);
 
       if (!res.ok && res.httpStatus === 401) {
-        currentToken =
-          tokens.accessToken !== currentToken ? tokens.accessToken : await refreshOrRelogin();
+        const isAlreadyReplaced = !activeRefreshPromise && tokens.accessToken !== currentToken;
+        currentToken = isAlreadyReplaced ? tokens.accessToken : await refreshOrRelogin();
         res = await gateway.fetchVolunteerProfile(currentToken, item.osm_id);
       }
 
