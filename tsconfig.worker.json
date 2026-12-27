@@ -18,5 +18,12 @@
     "noUncheckedIndexedAccess": true,
     "types": ["@cloudflare/workers-types", "node", "vitest/globals"]
   },
-  "include": ["worker", "shared", "tests/worker", "src/api/portal-api-client.ts"]
+  "include": [
+    "worker",
+    "shared",
+    "tests/worker",
+    "src/api/portal-api-client.ts",
+    "src/lib/excel-export.ts",
+    "src/lib/formatters.ts"
+  ]
 }

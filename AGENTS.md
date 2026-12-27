@@ -12,7 +12,7 @@ Canonical Layer 2 project rules for the Song District (`Geographic Scope (54 / 5
 
 - `src/` — React 19 SPA (`api/`, `components/`, `lib/`, Tailwind CSS v4, TanStack Query, and client-side `.xlsx` export generation via `write-excel-file`).
 - `worker/` — Cloudflare Worker Hono API (`app.ts`, `env.ts`, `auth/`, `audit/`, `dashboard/`, `gate0/`, `http/`, `privacy/`, `quality/`, `sync/`, `upstream/`, `volunteers/`).
-- `shared/` — Runtime-agnostic API contracts and domain types (`contracts.ts`).
+- `shared/` — Runtime-agnostic API contracts and domain types (`contracts.ts`) and the detection of citizen IDs and bank accounts in free text (`sensitive-numbers.ts`).
 - `migrations/` — Forward-only Cloudflare D1 SQL migrations (`0001_*.sql`–`0006_*.sql`).
 - `tests/` — Seam 1 Worker + Miniflare D1 suites (`tests/worker/`) and Seam 2 React UI + `PortalApiClient` + `.xlsx` suites (`tests/web/`).
 - `.github/` — CI workflow (`workflows/ci.yml`: check gate, dependency audit, secret scan), Dependabot, and the PR template. See [docs/sdlc-workflow.md](./docs/sdlc-workflow.md).

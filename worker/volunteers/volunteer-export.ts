@@ -2,7 +2,6 @@ import type { D1Database } from "@cloudflare/workers-types";
 import {
   getQualityDefectReasonLabelTh,
   getQualityRuleDefinition,
-  isValidTrackingFollowUpStatus,
   SONG_GEOGRAPHIC_SCOPE,
   SONG_SUBDISTRICTS,
   UNASSIGNED_HEALTH_SERVICE_CODE,
@@ -19,12 +18,10 @@ import {
   type SafeHandoffExportDefect,
   type SafeHandoffExportResponse,
   type SafeHandoffExportRow,
-  type TrackingFollowUpStatus,
   type VolunteerClubPositionDetail,
   type VolunteerElearningCourseDetail,
   type VolunteerExportMode,
   type VolunteerExportResponse,
-  type VolunteerLatestNotePreview,
   type VolunteerOfficialPositionDetail,
   type VolunteerSeverityFilter,
   type VolunteerSpecialSkillDetail,
@@ -48,9 +45,13 @@ import {
   type RawVolunteerFilterQueryParams,
 } from "./volunteer-filters.ts";
 import {
+  buildFullLatestNotes,
+  buildMaskedLatestNotes,
   normalizeAllowanceStatus,
   resolveVolunteerFullName,
   trimOrNull,
+  type LatestNoteDbRow,
+  type MaskableNoteDbRow,
 } from "./volunteer-helpers.ts";
 
 export interface RawVolunteerExportQueryParams extends RawVolunteerFilterQueryParams {
@@ -115,15 +116,6 @@ interface ExportDefectDbRow {
   defect_reason: string;
   first_detected_at_utc: string;
   last_detected_at_utc: string;
-}
-
-interface ExportLatestNoteDbRow {
-  id: number;
-  osm_id: string;
-  follow_up_status: string;
-  note_text: string;
-  author_email: string;
-  updated_at_utc: string;
 }
 
 interface ExportFamilyDbRow {
@@ -303,29 +295,6 @@ function resolveDistrictName(
   );
 }
 
-function buildLatestNotesMap(
-  noteRows: readonly ExportLatestNoteDbRow[],
-): Map<string, VolunteerLatestNotePreview> {
-  const latestNoteByOsmId = new Map<string, VolunteerLatestNotePreview>();
-  for (const note of noteRows) {
-    if (!latestNoteByOsmId.has(note.osm_id)) {
-      const followUpStatus: TrackingFollowUpStatus = isValidTrackingFollowUpStatus(
-        note.follow_up_status,
-      )
-        ? note.follow_up_status
-        : "NOT_STARTED";
-      latestNoteByOsmId.set(note.osm_id, {
-        id: note.id,
-        followUpStatus,
-        noteText: note.note_text,
-        authorEmail: note.author_email,
-        updatedAtUtc: note.updated_at_utc,
-      });
-    }
-  }
-  return latestNoteByOsmId;
-}
-
 function buildVillageMaps(villageRows: readonly LookupVillageRow[]): {
   villagesByCode: Map<string, LookupVillageRow>;
   villagesBySubdistrictNo: Map<string, LookupVillageRow>;
@@ -463,7 +432,8 @@ export async function exportVolunteers(
       : `SELECT p.osm_id FROM osm_profiles p ${whereSql}`;
 
   if (mode === "safe") {
-    // Strictly safe columns only: never SELECT bank_account_number, bank_id, osm_spouses, or osm_children
+    // Strictly safe columns only: never SELECT bank_id, osm_spouses, or osm_children. The notes query
+    // reads bank_account_number only to mask it inside note text, and never returns it.
     const batch = await db.batch([
       db
         .prepare(
@@ -503,8 +473,10 @@ export async function exportVolunteers(
         .bind(...params),
       db
         .prepare(
-          `SELECT tn.id, tn.osm_id, tn.follow_up_status, tn.note_text, tn.author_email, tn.updated_at_utc
+          `SELECT tn.id, tn.osm_id, tn.follow_up_status, tn.note_text, tn.author_email,
+                  tn.updated_at_utc, p.bank_account_number
            FROM tracking_notes tn
+           JOIN osm_profiles p ON p.osm_id = tn.osm_id
            WHERE tn.osm_id IN (${matchingOsmIdsSubquery})
            ORDER BY tn.updated_at_utc DESC, tn.id DESC`,
         )
@@ -519,7 +491,7 @@ export async function exportVolunteers(
 
     const profileRows = (batch[0]?.results ?? []) as unknown as SafeProfileRow[];
     const defectRows = (batch[1]?.results ?? []) as unknown as ExportDefectDbRow[];
-    const noteRows = (batch[2]?.results ?? []) as unknown as ExportLatestNoteDbRow[];
+    const noteRows = (batch[2]?.results ?? []) as unknown as MaskableNoteDbRow[];
     const subdistrictRows = (batch[3]?.results ?? []) as unknown as LookupCodeNameRow[];
     const villageRows = (batch[4]?.results ?? []) as unknown as LookupVillageRow[];
     const healthServiceRows = (batch[5]?.results ?? []) as unknown as LookupCodeNameRow[];
@@ -552,7 +524,7 @@ export async function exportVolunteers(
       defectsByOsmId.set(row.osm_id, list);
     }
 
-    const latestNoteByOsmId = buildLatestNotesMap(noteRows);
+    const latestNoteByOsmId = buildMaskedLatestNotes(noteRows);
 
     const geoLookups: GeoAndHealthLookups = {
       subdistricts: subdistrictMap,
@@ -760,7 +732,7 @@ export async function exportVolunteers(
   const trainingRows = (dataBatch[6]?.results ?? []) as unknown as ExportTrainingDbRow[];
   const elearningRows = (dataBatch[7]?.results ?? []) as unknown as ExportElearningDbRow[];
   const defectRows = (dataBatch[8]?.results ?? []) as unknown as ExportDefectDbRow[];
-  const noteRows = (dataBatch[9]?.results ?? []) as unknown as ExportLatestNoteDbRow[];
+  const noteRows = (dataBatch[9]?.results ?? []) as unknown as LatestNoteDbRow[];
 
   const subdistrictLookupRows = (lookupBatch[0]?.results ??
     []) as unknown as LookupSubdistrictRow[];
@@ -920,7 +892,7 @@ export async function exportVolunteers(
     defectsByOsmId.set(row.osm_id, list);
   }
 
-  const latestNoteByOsmId = buildLatestNotesMap(noteRows);
+  const latestNoteByOsmId = buildFullLatestNotes(noteRows);
 
   const items: FullAuditExportRow[] = profileRows.map((row) => {
     const resolved = resolveProfileSummaryMetadata(row, lookups);

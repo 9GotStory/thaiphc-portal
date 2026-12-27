@@ -1,6 +1,13 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, Pencil, Save, StickyNote, X } from "lucide-react";
-import { useLayoutEffect, useState, type FormEvent } from "react";
+import { AlertTriangle, Check, Pencil, Save, StickyNote, X } from "lucide-react";
+import {
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type Ref,
+} from "react";
 import {
   getTrackingFollowUpLabel,
   TRACKING_FOLLOW_UP_STATUS_LABELS,
@@ -9,6 +16,7 @@ import {
   type UpsertTrackingNoteRequest,
   type VolunteerProfileDetailResponse,
 } from "../../../shared/contracts.ts";
+import { mayContainSensitiveNumber } from "../../../shared/sensitive-numbers.ts";
 import type { PortalApiClient } from "../../api/portal-api-client.ts";
 import { formatBangkokDate, formatBangkokTimestamp } from "../../lib/formatters.ts";
 import { PortalErrorAlert } from "../PortalErrorAlert.tsx";
@@ -26,6 +34,68 @@ export const FOLLOW_UP_STATUS_BADGE_CLASSES: Readonly<Record<TrackingFollowUpSta
 
 export const TRACKING_NOTES_HEADING_ID = "volunteer-tracking-notes-title";
 
+const CREATE_TEXT_INPUT_ID = "tracking-note-text-input";
+
+function getEditTextInputId(noteId: number): string {
+  return `edit-note-text-${noteId}`;
+}
+
+interface SensitiveNumberWarningProps {
+  textId: string;
+  disabled: boolean;
+  onGoBack: () => void;
+  onSaveAnyway: () => void;
+}
+
+function SensitiveNumberWarning({
+  textId,
+  disabled,
+  onGoBack,
+  onSaveAnyway,
+}: SensitiveNumberWarningProps) {
+  const goBackRef = useRef<HTMLButtonElement | null>(null);
+  const boxRef = useRef<HTMLDivElement | null>(null);
+
+  useLayoutEffect(() => {
+    goBackRef.current?.focus({ preventScroll: true });
+    boxRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, []);
+
+  return (
+    <div
+      ref={boxRef}
+      className="space-y-2.5 rounded-lg border border-warning-border bg-warning-bg px-3.5 py-2.5 text-sm text-warning-fg"
+    >
+      <p id={textId} className="flex items-start gap-2 leading-relaxed">
+        <AlertTriangle className="mt-1 h-4 w-4 shrink-0" aria-hidden="true" />
+        <span>
+          โน้ตนี้อาจมีเลขบัตรประชาชนหรือเลขบัญชีธนาคาร ถ้าบันทึกต่อ ระบบจะปิดบังเลขในรายชื่อ อสม. และ Safe Handoff
+          Export แต่จะแสดงเลขเต็มใน Volunteer Profile และ Full Audit Export
+        </span>
+      </p>
+      <div className="flex flex-wrap justify-end gap-2">
+        <button
+          ref={goBackRef}
+          type="button"
+          aria-describedby={textId}
+          onClick={onGoBack}
+          className="inline-flex min-h-11 items-center rounded-md border border-input bg-card px-3 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-muted motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+        >
+          กลับไปแก้
+        </button>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={onSaveAnyway}
+          className="inline-flex min-h-11 items-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground transition-colors duration-150 hover:bg-primary-hover disabled:opacity-60 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+        >
+          บันทึกต่อ
+        </button>
+      </div>
+    </div>
+  );
+}
+
 interface NoteEditorFieldsProps {
   statusInputId: string;
   textInputId: string;
@@ -37,8 +107,11 @@ interface NoteEditorFieldsProps {
   error: unknown;
   fallbackErrorMessage: string;
   disabled: boolean;
+  showNumberWarning: boolean;
   onChangeStatus: (status: TrackingFollowUpStatus) => void;
   onChangeText: (text: string) => void;
+  onGoBack: () => void;
+  onSaveAnyway: () => void;
 }
 
 function NoteEditorFields({
@@ -52,8 +125,11 @@ function NoteEditorFields({
   error,
   fallbackErrorMessage,
   disabled,
+  showNumberWarning,
   onChangeStatus,
   onChangeText,
+  onGoBack,
+  onSaveAnyway,
 }: NoteEditorFieldsProps) {
   const errorId = `${textInputId}-error`;
   const hasError = Boolean(error);
@@ -100,6 +176,15 @@ function NoteEditorFields({
         </div>
       </div>
 
+      {showNumberWarning ? (
+        <SensitiveNumberWarning
+          textId={`${textInputId}-number-warning`}
+          disabled={disabled}
+          onGoBack={onGoBack}
+          onSaveAnyway={onSaveAnyway}
+        />
+      ) : null}
+
       {error ? (
         <PortalErrorAlert
           variant="plain"
@@ -132,15 +217,24 @@ function NoteAuthorLine({ note }: { note: TrackingNoteItem }) {
   );
 }
 
+export interface TrackingNotesPanelHandle {
+  /** Closes the number warning, if one is open. Returns whether it did. */
+  dismissNumberWarning: () => boolean;
+}
+
 interface VolunteerTrackingNotesPanelProps {
+  ref?: Ref<TrackingNotesPanelHandle>;
   osmId: string;
+  bankAccountMasked: string | null;
   notes: readonly TrackingNoteItem[];
   apiClient: PortalApiClient;
   onDraftChange: (isDirty: boolean, isSaving: boolean) => void;
 }
 
 export function VolunteerTrackingNotesPanel({
+  ref,
   osmId,
+  bankAccountMasked,
   notes,
   apiClient,
   onDraftChange,
@@ -159,6 +253,8 @@ export function VolunteerTrackingNotesPanel({
   const [editError, setEditError] = useState<unknown>(null);
   const [savedEditor, setSavedEditor] = useState<"create" | number | null>(null);
   const [isWriting, setIsWriting] = useState(false);
+  const [warnedEditor, setWarnedEditor] = useState<"create" | "edit" | null>(null);
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
 
   async function refreshSavedNote(note: TrackingNoteItem) {
     queryClient.setQueryData<VolunteerProfileDetailResponse>(
@@ -233,6 +329,41 @@ export function VolunteerTrackingNotesPanel({
     onDraftChange(hasUnsavedNote, isWriting);
   }, [hasUnsavedNote, isWriting, onDraftChange]);
 
+  function dismissNumberWarning(): boolean {
+    if (warnedEditor === null) {
+      return false;
+    }
+    setWarnedEditor(null);
+    const textInputId =
+      warnedEditor === "edit" && editingNote
+        ? getEditTextInputId(editingNote.id)
+        : CREATE_TEXT_INPUT_ID;
+    document.getElementById(textInputId)?.focus();
+    return true;
+  }
+  useImperativeHandle(ref, () => ({ dismissNumberWarning }));
+
+  function closeNumberWarning(editor: "create" | "edit") {
+    setWarnedEditor((current) => (current === editor ? null : current));
+  }
+
+  /** The button that was pressed goes away, so the focus must not fall back to the page. */
+  function saveAnyway(save: () => void) {
+    setWarnedEditor(null);
+    headingRef.current?.focus({ preventScroll: true });
+    save();
+  }
+
+  function saveNewNote() {
+    setIsWriting(true);
+    createMutation.mutate({ followUpStatus, noteText: noteText.trim() });
+  }
+
+  function saveEditedNote(noteId: number) {
+    setIsWriting(true);
+    updateMutation.mutate({ noteId, followUpStatus: editStatus, noteText: editText.trim() });
+  }
+
   function handleCreateSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (isPending) {
@@ -245,8 +376,11 @@ export function VolunteerTrackingNotesPanel({
       return;
     }
     setFormError(null);
-    setIsWriting(true);
-    createMutation.mutate({ followUpStatus, noteText: trimmed });
+    if (mayContainSensitiveNumber(trimmed, bankAccountMasked)) {
+      setWarnedEditor("create");
+      return;
+    }
+    saveNewNote();
   }
 
   function startEdit(note: TrackingNoteItem) {
@@ -268,12 +402,11 @@ export function VolunteerTrackingNotesPanel({
       return;
     }
     setEditError(null);
-    setIsWriting(true);
-    updateMutation.mutate({
-      noteId,
-      followUpStatus: editStatus,
-      noteText: trimmed,
-    });
+    if (mayContainSensitiveNumber(trimmed, bankAccountMasked)) {
+      setWarnedEditor("edit");
+      return;
+    }
+    saveEditedNote(noteId);
   }
 
   return (
@@ -283,6 +416,7 @@ export function VolunteerTrackingNotesPanel({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3
+          ref={headingRef}
           id={TRACKING_NOTES_HEADING_ID}
           tabIndex={-1}
           className="flex scroll-mt-3 items-center gap-1.5 rounded text-base font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-ring"
@@ -303,7 +437,7 @@ export function VolunteerTrackingNotesPanel({
       >
         <NoteEditorFields
           statusInputId="tracking-note-status-select"
-          textInputId="tracking-note-text-input"
+          textInputId={CREATE_TEXT_INPUT_ID}
           statusLabel="สถานะติดตามงาน"
           textLabel="รายละเอียดบันทึกติดตาม"
           placeholder="เช่น แจ้ง รพ.สต. ให้ตรวจสอบข้อมูลแล้ว"
@@ -319,21 +453,27 @@ export function VolunteerTrackingNotesPanel({
           onChangeText={(text) => {
             setSavedEditor(null);
             setNoteText(text);
+            closeNumberWarning("create");
           }}
+          showNumberWarning={warnedEditor === "create"}
+          onGoBack={dismissNumberWarning}
+          onSaveAnyway={() => saveAnyway(saveNewNote)}
         />
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p role="status" className="text-sm font-medium text-clean-fg">
             {savedEditor === "create" ? "บันทึกติดตามสำเร็จ" : null}
           </p>
-          <button
-            type="submit"
-            disabled={isPending}
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-sm font-medium text-primary-foreground transition-colors duration-150 hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-          >
-            <Save className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>{createMutation.isPending && isWriting ? "กำลังบันทึก..." : "บันทึกโน้ต"}</span>
-          </button>
+          {warnedEditor !== "create" ? (
+            <button
+              type="submit"
+              disabled={isPending}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-primary px-3.5 text-sm font-medium text-primary-foreground transition-colors duration-150 hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            >
+              <Save className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>{createMutation.isPending && isWriting ? "กำลังบันทึก..." : "บันทึกโน้ต"}</span>
+            </button>
+          ) : null}
         </div>
       </form>
 
@@ -356,7 +496,7 @@ export function VolunteerTrackingNotesPanel({
                   >
                     <NoteEditorFields
                       statusInputId={`edit-note-status-${note.id}`}
-                      textInputId={`edit-note-text-${note.id}`}
+                      textInputId={getEditTextInputId(note.id)}
                       statusLabel="แก้ไขสถานะติดตามงาน"
                       textLabel="แก้ไขรายละเอียดบันทึกติดตาม"
                       followUpStatus={editStatus}
@@ -371,7 +511,11 @@ export function VolunteerTrackingNotesPanel({
                       onChangeText={(text) => {
                         setSavedEditor(null);
                         setEditText(text);
+                        closeNumberWarning("edit");
                       }}
+                      showNumberWarning={warnedEditor === "edit"}
+                      onGoBack={dismissNumberWarning}
+                      onSaveAnyway={() => saveAnyway(() => saveEditedNote(note.id))}
                     />
 
                     <div className="flex justify-end gap-2">
@@ -382,20 +526,23 @@ export function VolunteerTrackingNotesPanel({
                           setEditingNote(null);
                           setEditText("");
                           setEditError(null);
+                          closeNumberWarning("edit");
                         }}
                         className="inline-flex min-h-11 items-center gap-1 rounded-md border border-input bg-card px-2.5 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-muted motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60"
                       >
                         <X className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                         <span>ยกเลิก</span>
                       </button>
-                      <button
-                        type="submit"
-                        disabled={isPending}
-                        className="inline-flex min-h-11 items-center gap-1 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground transition-colors duration-150 hover:bg-primary-hover disabled:opacity-60 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                      >
-                        <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        <span>{updateMutation.isPending ? "กำลังบันทึก..." : "บันทึกการแก้ไข"}</span>
-                      </button>
+                      {warnedEditor !== "edit" ? (
+                        <button
+                          type="submit"
+                          disabled={isPending}
+                          className="inline-flex min-h-11 items-center gap-1 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground transition-colors duration-150 hover:bg-primary-hover disabled:opacity-60 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                        >
+                          <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          <span>{updateMutation.isPending ? "กำลังบันทึก..." : "บันทึกการแก้ไข"}</span>
+                        </button>
+                      ) : null}
                     </div>
                   </form>
                 ) : (

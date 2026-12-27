@@ -1178,6 +1178,129 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
     expect(table).toHaveTextContent("รพ.สต. แก้ไขใน ThaiPHC แล้ว รอซิงก์ยืนยัน");
   });
 
+  describe("warning about a citizen ID or bank account in a Tracking Note", () => {
+    const WARNING = /โน้ตนี้อาจมีเลขบัตรประชาชนหรือเลขบัญชีธนาคาร/;
+    const NOTE_WITH_ID = "บัตร 1-5406-00001-23-4 แจ้งแล้ว";
+    const SAVED_NOTE: TrackingNoteItem = {
+      id: 1,
+      osmId: MOCK_LIST_ITEM.osmId,
+      followUpStatus: "NOTIFIED_FACILITY",
+      noteText: "บันทึกเดิม",
+      authorEmail: "qa@example.test",
+      originalAuthorEmail: "qa@example.test",
+      createdAtUtc: "2026-11-26T09:00:00.000Z",
+      updatedAtUtc: "2026-11-26T09:00:00.000Z",
+    };
+
+    async function openProfile() {
+      const user = userEvent.setup();
+      const api = createMockPortalApi({
+        volunteers: MOCK_LIST_RESPONSE,
+        volunteerDetails: {
+          [MOCK_LIST_ITEM.osmId]: { ...makeMockDetail(), trackingNotes: [SAVED_NOTE] },
+        },
+      });
+      const createTrackingNote = vi.spyOn(api, "createTrackingNote");
+      const updateTrackingNote = vi.spyOn(api, "updateTrackingNote");
+      renderApp(api);
+      await user.click(await screen.findByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ }));
+      await user.click(await screen.findByRole("button", { name: /เปิดโปรไฟล์ นายสมชาย ใจดี/ }));
+      await screen.findByLabelText("รายละเอียดบันทึกติดตาม");
+      return { user, createTrackingNote, updateTrackingNote };
+    }
+
+    it.each([
+      { action: "creating", editorLabel: "รายละเอียดบันทึกติดตาม", saveLabel: "บันทึกโน้ต" },
+      { action: "editing", editorLabel: "แก้ไขรายละเอียดบันทึกติดตาม", saveLabel: "บันทึกการแก้ไข" },
+    ])(
+      "goes back to the kept text, or saves it anyway, by keyboard when $action",
+      async ({ action, editorLabel, saveLabel }) => {
+        const { user, createTrackingNote, updateTrackingNote } = await openProfile();
+        const save = action === "creating" ? createTrackingNote : updateTrackingNote;
+        if (action === "editing") {
+          await user.click(screen.getByRole("button", { name: /แก้ไขบันทึกติดตาม/ }));
+        }
+        const editor = screen.getByLabelText(editorLabel);
+        await user.clear(editor);
+        await user.type(editor, NOTE_WITH_ID);
+        expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
+
+        screen.getByRole("button", { name: saveLabel }).focus();
+        await user.keyboard("{Enter}");
+        const goBack = screen.getByRole("button", { name: "กลับไปแก้" });
+        expect(goBack).toHaveFocus();
+        expect(goBack).toHaveAccessibleDescription(WARNING);
+        await user.keyboard("{Enter}");
+        expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
+        expect(editor).toHaveFocus();
+        expect(editor).toHaveValue(NOTE_WITH_ID);
+        expect(save).not.toHaveBeenCalled();
+
+        screen.getByRole("button", { name: saveLabel }).focus();
+        await user.keyboard("{Enter}{Tab}");
+        expect(screen.getByRole("button", { name: "บันทึกต่อ" })).toHaveFocus();
+        await user.keyboard("{Enter}");
+        expect(await screen.findByText(NOTE_WITH_ID, { selector: "p" })).toBeVisible();
+        expect(save).toHaveBeenCalledTimes(1);
+        expect(save.mock.lastCall?.at(-1)).toMatchObject({ noteText: NOTE_WITH_ID });
+        expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
+      },
+    );
+
+    it("keeps the text when saving anyway fails", async () => {
+      const { user, createTrackingNote } = await openProfile();
+      createTrackingNote.mockRejectedValueOnce(new Error("บันทึกไม่ได้ กรุณาลองอีกครั้ง"));
+      const editor = screen.getByLabelText("รายละเอียดบันทึกติดตาม");
+      await user.type(editor, NOTE_WITH_ID);
+      await user.click(screen.getByRole("button", { name: "บันทึกโน้ต" }));
+      await user.click(screen.getByRole("button", { name: "บันทึกต่อ" }));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent("บันทึกไม่ได้ กรุณาลองอีกครั้ง");
+      expect(editor).toHaveValue(NOTE_WITH_ID);
+    });
+
+    it("closes on Escape without closing the profile, wherever the focus is", async () => {
+      const { user } = await openProfile();
+      const editor = screen.getByLabelText("รายละเอียดบันทึกติดตาม");
+      await user.type(editor, NOTE_WITH_ID);
+      await user.click(screen.getByRole("button", { name: "บันทึกโน้ต" }));
+      screen.getByRole("button", { name: "ปิดหน้าต่างรายละเอียด อสม." }).focus();
+      await user.keyboard("{Escape}");
+
+      expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(editor).toHaveFocus();
+      expect(editor).toHaveValue(NOTE_WITH_ID);
+    });
+
+    it("goes away when the text changes, and checks the new text", async () => {
+      const { user, createTrackingNote } = await openProfile();
+      const editor = screen.getByLabelText("รายละเอียดบันทึกติดตาม");
+      await user.type(editor, NOTE_WITH_ID);
+      await user.click(screen.getByRole("button", { name: "บันทึกโน้ต" }));
+      await user.clear(editor);
+      expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
+      await user.type(editor, "โทร 081-234-5678");
+      await user.click(screen.getByRole("button", { name: "บันทึกโน้ต" }));
+
+      expect(await screen.findByText("โทร 081-234-5678")).toBeVisible();
+      expect(createTrackingNote).toHaveBeenCalledTimes(1);
+    });
+
+    // The mock profile shows its account as xxx-x-xx432-1.
+    it.each(["โอนเข้า 0987654321", "โอนเข้า ๐๙๘-๗-๖๕๔๓๒-๑", "โอนเข้า 654321"])(
+      "recognizes the stored bank account by its last four digits in %s",
+      async (noteText) => {
+        const { user, createTrackingNote } = await openProfile();
+        await user.type(screen.getByLabelText("รายละเอียดบันทึกติดตาม"), noteText);
+        await user.click(screen.getByRole("button", { name: "บันทึกโน้ต" }));
+
+        expect(screen.getByText(WARNING)).toBeVisible();
+        expect(createTrackingNote).not.toHaveBeenCalled();
+      },
+    );
+  });
+
   it("supports Previous/Next sequential stepping in the drawer and associates Tracking Note validation errors via aria-invalid and aria-describedby", async () => {
     const user = userEvent.setup();
     const secondItem: VolunteerAuditListItem = {
