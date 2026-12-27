@@ -699,6 +699,37 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
     expect(revealedCalls).toHaveLength(1);
   });
 
+  it("shows when the next reveal is possible after the limit, and keeps the profile usable and masked", async () => {
+    const user = userEvent.setup();
+    const api = createMockPortalApi({
+      volunteers: MOCK_LIST_RESPONSE,
+      volunteerDetails: { "osm-drawer-01": makeMockDetail() },
+      volunteerPiiRevealError: new PortalApiError(
+        429,
+        "ACTION_LIMIT_REACHED",
+        "The PII_REVEAL limit for this operator is used up.",
+        // 14:29:00.001 in Thailand: at 14:29 an attempt would still be refused.
+        { retryAtUtc: "2026-12-27T07:29:00.001Z" },
+      ),
+    });
+
+    renderApp(api);
+    await user.click(await screen.findByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ }));
+    await user.click(await screen.findByRole("button", { name: /เปิดโปรไฟล์ นายสมชาย ใจดี/ }));
+    const dialog = await screen.findByRole("dialog", { name: /นายสมชาย ใจดี/ });
+    await user.click(within(dialog).getByRole("button", { name: /แสดงข้อมูลเต็ม/ }));
+    await user.click(within(dialog).getByRole("button", { name: "ยืนยันแสดงข้อมูลเต็ม" }));
+
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert.textContent).toBe("ใช้ครบจำนวนที่กำหนดแล้ว ลองใหม่ได้เวลา 14:30 น.");
+    expect(dialog).toHaveTextContent("1-5406-xxxxx-xx-x");
+    await user.click(within(dialog).getByRole("tab", { name: /2\. ตำแหน่งทางการ/ }));
+    expect(within(dialog).getByRole("tab", { name: /2\. ตำแหน่งทางการ/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+
   it("returns from a Volunteer Profile with browser Back and reopens it with Forward", async () => {
     const user = userEvent.setup();
     renderApp(

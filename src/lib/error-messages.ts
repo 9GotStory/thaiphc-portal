@@ -1,11 +1,18 @@
 import { MAX_VOLUNTEER_SEARCH_LENGTH } from "../../shared/contracts.ts";
 import { PortalApiError } from "../api/portal-api-client.ts";
+import { formatBangkokRetryTime } from "./formatters.ts";
 
 export interface LocalizedErrorAdvice {
   titleTh: string;
   guidanceTh: string;
   rawCode: string | null;
   requiresReauth: boolean;
+}
+
+/** `guidanceTh` is null when the title already says what to do next. */
+export interface PortalErrorAlertAdvice extends Omit<LocalizedErrorAdvice, "guidanceTh"> {
+  guidanceTh: string | null;
+  detailMessage?: string | null;
 }
 
 const KNOWN_ERROR_MAP: ReadonlyArray<{
@@ -100,7 +107,21 @@ export function describePortalError(
 export function describePortalUnknownError(
   error: unknown,
   fallbackMessage?: string | null,
-): LocalizedErrorAdvice & { detailMessage: string | null } {
+): PortalErrorAlertAdvice {
+  if (
+    error instanceof PortalApiError &&
+    error.code === "ACTION_LIMIT_REACHED" &&
+    error.retryAtUtc
+  ) {
+    return {
+      // The wording the Product Owner approved, so nothing is added to it.
+      titleTh: `ใช้ครบจำนวนที่กำหนดแล้ว ลองใหม่ได้เวลา ${formatBangkokRetryTime(error.retryAtUtc)} น.`,
+      guidanceTh: null,
+      rawCode: error.code,
+      requiresReauth: false,
+      detailMessage: null,
+    };
+  }
   const isApiError = error instanceof PortalApiError;
   const effectiveCode =
     isApiError && error.status === 401 && /^HTTP_401$/i.test(error.code)

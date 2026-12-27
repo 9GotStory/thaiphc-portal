@@ -1,6 +1,6 @@
 import { LogIn, OctagonAlert, RefreshCw } from "lucide-react";
 import type { ReactNode, Ref } from "react";
-import { describePortalUnknownError, type LocalizedErrorAdvice } from "../lib/error-messages.ts";
+import { describePortalUnknownError, type PortalErrorAlertAdvice } from "../lib/error-messages.ts";
 import { useReauthenticate } from "../lib/reauth-context.tsx";
 
 export function ReauthActionButton({ size = "md" }: { size?: "sm" | "md" }) {
@@ -29,7 +29,7 @@ export interface PortalErrorAlertProps {
   /** Pass raw error to compute advice automatically, or supply precomputed `advice`. */
   error?: unknown;
   fallbackMessage?: string;
-  advice?: LocalizedErrorAdvice & { detailMessage?: string | null };
+  advice?: PortalErrorAlertAdvice;
   /** Simple single-line message mode (e.g. export modal, tracking notes, PII reveal). */
   message?: string;
   requiresReauth?: boolean;
@@ -71,9 +71,8 @@ export function PortalErrorAlert({
     (error !== undefined ? describePortalUnknownError(error, fallbackMessage) : null);
   const requiresReauth = providedRequiresReauth ?? resolvedAdvice?.requiresReauth ?? false;
   const formattedAdviceLine = resolvedAdvice
-    ? resolvedAdvice.detailMessage
-      ? `${resolvedAdvice.titleTh} — ${resolvedAdvice.guidanceTh} (${resolvedAdvice.detailMessage})`
-      : `${resolvedAdvice.titleTh} — ${resolvedAdvice.guidanceTh}`
+    ? [resolvedAdvice.titleTh, resolvedAdvice.guidanceTh].filter(Boolean).join(" — ") +
+      (resolvedAdvice.detailMessage ? ` (${resolvedAdvice.detailMessage})` : "")
     : null;
   const buttonSize = variant === "card" ? "md" : "sm";
 
@@ -152,7 +151,9 @@ export function PortalErrorAlert({
             {resolvedAdvice ? (
               <>
                 <p className={isCard ? "text-sm" : "text-xs"}>{resolvedAdvice.titleTh}</p>
-                <p className="text-xs leading-relaxed">{resolvedAdvice.guidanceTh}</p>
+                {resolvedAdvice.guidanceTh ? (
+                  <p className="text-xs leading-relaxed">{resolvedAdvice.guidanceTh}</p>
+                ) : null}
                 {resolvedAdvice.detailMessage ? (
                   <p className="text-xs">{resolvedAdvice.detailMessage}</p>
                 ) : null}

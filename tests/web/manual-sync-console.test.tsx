@@ -297,7 +297,9 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
     const observeActive = vi.spyOn(raceApi, "getActiveSync");
     const plan = vi.spyOn(raceApi, "planSync").mockImplementation(async () => {
       observeActive.mockRejectedValue(new PortalApiError(503, "STATUS_UNAVAILABLE", ""));
-      throw new PortalApiError(409, "SYNC_ALREADY_RUNNING", "", otherActiveRun);
+      throw new PortalApiError(409, "SYNC_ALREADY_RUNNING", "", {
+        activeRun: otherActiveRun,
+      });
     });
 
     const raceView = renderApp(raceApi);

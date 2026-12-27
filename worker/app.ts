@@ -1,10 +1,12 @@
 import { Hono, type Context } from "hono";
 import {
   SONG_GEOGRAPHIC_SCOPE,
+  type ApiErrorResponse,
   type OperatorSessionResponse,
   type PlanSyncRequest,
   type SyncRunsResponse,
 } from "../shared/contracts.ts";
+import { ActionLimitError } from "./audit/action-limits.ts";
 import { writeAuditLog } from "./audit/audit-log.ts";
 import { createJoseAccessJwtVerifier, type AccessJwtVerifier } from "./auth/access-jwt.ts";
 import { createAccessAuthMiddleware } from "./auth/middleware.ts";
@@ -57,6 +59,12 @@ function mapSyncEngineError(c: Context<AppBindings>, error: unknown): Response {
 function mapVolunteerError(c: Context<AppBindings>, error: unknown): Response {
   if (error instanceof VolunteerQueryError) {
     return jsonApiError(c, error.status, error.code, error.message);
+  }
+  if (error instanceof ActionLimitError) {
+    const payload: ApiErrorResponse = {
+      error: { code: error.code, message: error.message, retryAtUtc: error.retryAtUtc },
+    };
+    return c.json(payload, 429);
   }
   throw error;
 }

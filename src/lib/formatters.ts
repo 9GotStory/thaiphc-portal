@@ -41,3 +41,17 @@ export function formatBangkokTimestamp(
     hour12: false,
   }).format(date);
 }
+
+/**
+ * Thai clock time (`14:30`) from which a retry succeeds. Rounded up to the next whole minute,
+ * because the seconds are not shown and trying at the start of that minute could be too early.
+ */
+export function formatBangkokRetryTime(isoUtc: string): string {
+  const minuteMs = 60_000;
+  return new Intl.DateTimeFormat("th-TH", {
+    timeZone: "Asia/Bangkok",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(Math.ceil(Date.parse(isoUtc) / minuteMs) * minuteMs);
+}

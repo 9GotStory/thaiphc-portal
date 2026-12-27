@@ -29,13 +29,21 @@ export class PortalApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly activeRun?: SyncRunSummary;
+  /** Set when a limit was reached: the earliest time at which another attempt succeeds. */
+  readonly retryAtUtc?: string;
 
-  constructor(status: number, code: string, message: string, activeRun?: SyncRunSummary) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    details?: { activeRun?: SyncRunSummary; retryAtUtc?: string },
+  ) {
     super(message);
     this.name = "PortalApiError";
     this.status = status;
     this.code = code;
-    this.activeRun = activeRun;
+    this.activeRun = details?.activeRun;
+    this.retryAtUtc = details?.retryAtUtc;
   }
 }
 
@@ -85,6 +93,7 @@ async function requestJson<T>(input: string, init?: RequestInit): Promise<T> {
     let code = `HTTP_${response.status}`;
     let message = `Request failed with status ${response.status}`;
     let activeRun: SyncRunSummary | undefined;
+    let retryAtUtc: string | undefined;
     try {
       const payload = (await response.json()) as ExtendedApiErrorResponse;
       if (payload.error?.code) {
@@ -93,13 +102,14 @@ async function requestJson<T>(input: string, init?: RequestInit): Promise<T> {
       if (payload.error?.message) {
         message = payload.error.message;
       }
+      retryAtUtc = payload.error?.retryAtUtc;
       if (payload.activeRun) {
         activeRun = payload.activeRun;
       }
     } catch {
       // Keep safe HTTP status fallback when response is non-JSON.
     }
-    throw new PortalApiError(response.status, code, message, activeRun);
+    throw new PortalApiError(response.status, code, message, { activeRun, retryAtUtc });
   }
 
   return (await response.json()) as T;

@@ -1,6 +1,6 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import type { VolunteerPiiRevealResponse } from "../../shared/contracts.ts";
-import { writeAuditLog } from "../audit/audit-log.ts";
+import { recordLimitedAction } from "../audit/action-limits.ts";
 import { trimOrNull } from "./volunteer-helpers.ts";
 import { VolunteerQueryError } from "./volunteer-list.ts";
 
@@ -53,21 +53,26 @@ export async function revealVolunteerPii(
 
   const spouse = ((batch[1]?.results ?? []) as unknown as RevealSpouseRow[])[0] ?? null;
   const children = (batch[2]?.results ?? []) as unknown as RevealChildRow[];
-  const revealedAtUtc = new Date(now()).toISOString();
+  const revealedAtMs = now();
+  const revealedAtUtc = new Date(revealedAtMs).toISOString();
 
   // Write PII_REVEAL audit entry BEFORE returning unmasked PII; NEVER store raw PII values in audit_logs.
-  await writeAuditLog(db, {
-    actorEmail,
-    actionType: "PII_REVEAL",
-    targetId: osmId,
-    metadata: {
-      hasCitizenId: trimOrNull(profile.citizen_id) !== null,
-      hasBankAccountNumber: trimOrNull(profile.bank_account_number) !== null,
-      hasSpouseCitizenId: trimOrNull(spouse?.citizen_id) !== null,
-      childrenWithCitizenIdCount: children.filter((c) => trimOrNull(c.citizen_id) !== null).length,
+  await recordLimitedAction(
+    db,
+    {
+      actorEmail,
+      actionType: "PII_REVEAL",
+      targetId: osmId,
+      metadata: {
+        hasCitizenId: trimOrNull(profile.citizen_id) !== null,
+        hasBankAccountNumber: trimOrNull(profile.bank_account_number) !== null,
+        hasSpouseCitizenId: trimOrNull(spouse?.citizen_id) !== null,
+        childrenWithCitizenIdCount: children.filter((c) => trimOrNull(c.citizen_id) !== null)
+          .length,
+      },
     },
-    createdAtUtc: revealedAtUtc,
-  });
+    revealedAtMs,
+  );
 
   return {
     osmId: profile.osm_id,

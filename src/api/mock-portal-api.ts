@@ -424,7 +424,7 @@ export function createMockPortalApi(options?: MockPortalApiOptions): PortalApiCl
           409,
           "SYNC_ALREADY_RUNNING",
           `Another Manual Sync run (${activeState.activeRun.runId}) is currently active.`,
-          activeState.activeRun,
+          { activeRun: activeState.activeRun },
         );
       }
 
