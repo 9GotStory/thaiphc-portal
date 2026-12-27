@@ -386,8 +386,9 @@ export function createApp(deps?: AppDependencies): Hono<AppBindings> {
       return jsonApiError(c, 400, "INVALID_RUN_ID", "Run ID is required.");
     }
 
+    const operator = c.get("operator");
     try {
-      const result = await pauseManualSync(c.env.DB, runId, nowFn);
+      const result = await pauseManualSync(c.env.DB, runId, operator.email, nowFn);
       return c.json(result, 200);
     } catch (error) {
       return mapSyncEngineError(c, error);

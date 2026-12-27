@@ -1,4 +1,4 @@
-import type { D1Database, D1PreparedStatement } from "@cloudflare/workers-types";
+import type { D1Database, D1PreparedStatement, D1Result } from "@cloudflare/workers-types";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import {
   isValidSongSubdistrictCode,
@@ -25,6 +25,15 @@ import {
   type NormalizedVolunteerProfile,
 } from "./profile-normalizer.ts";
 import { decryptSyncSessionTokens, encryptSyncSessionTokens } from "./session-crypto.ts";
+import {
+  buildSyncRunAuditStatement,
+  buildSyncTakeoverStatement,
+  RUN_IS_RUNNING,
+  RUN_HAS_NOT_FAILED,
+  runIsStaleSince,
+  type SyncRunGuard,
+  type SyncTakeoverOutcome,
+} from "./sync-audit.ts";
 import {
   buildLookupUpsertStatements,
   buildMarkMissingInSourceStatements,
@@ -262,22 +271,35 @@ async function runWithConcurrency<T, R>(
   return results;
 }
 
-async function failPlannedRun(
+/** Marks a run as failed and records it, unless the run has already left the guarded state. */
+function buildFailRunStatements(
   db: D1Database,
   runId: string,
+  guard: SyncRunGuard,
   nowIso: string,
   errorCode: string,
-): Promise<void> {
-  await db.batch([
+): D1PreparedStatement[] {
+  return [
+    buildSyncRunAuditStatement(db, runId, guard, {
+      actionType: "SYNC_FAIL",
+      actorEmail: null,
+      createdAtUtc: nowIso,
+      details: { errorCode: sanitizeDiagnosticCode(errorCode) },
+    }),
     db
       .prepare(
         `UPDATE sync_runs
          SET status = 'FAILED', finished_at_utc = ?, heartbeat_at_utc = ?, error_summary = ?
-         WHERE run_id = ?`,
+         WHERE run_id = ? AND ${guard.sql}`,
       )
-      .bind(nowIso, nowIso, errorCode, runId),
-    db.prepare("DELETE FROM sync_sessions WHERE run_id = ?").bind(runId),
-  ]);
+      .bind(nowIso, nowIso, errorCode, runId, ...guard.params),
+    db
+      .prepare(
+        `DELETE FROM sync_sessions
+         WHERE run_id = (SELECT run_id FROM sync_runs WHERE run_id = ? AND status = 'FAILED')`,
+      )
+      .bind(runId),
+  ];
 }
 
 async function loginAndPersistSession(
@@ -352,6 +374,7 @@ async function throwRunningLockConflict(db: D1Database): Promise<never> {
 
 async function expireStaleOrThrowLockConflict(
   db: D1Database,
+  operatorEmail: string,
   nowMs: number,
   nowIso: string,
   excludeRunId?: string,
@@ -368,7 +391,42 @@ async function expireStaleOrThrowLockConflict(
       toSyncRunSummary(activeRow),
     );
   }
-  await failPlannedRun(db, activeRow.run_id, nowIso, "STALE_LOCK_EXPIRED");
+
+  const guard = runIsStaleSince(activeRow.heartbeat_at_utc);
+  await db.batch([
+    buildSyncTakeoverStatement(db, activeRow.run_id, guard, {
+      operatorEmail,
+      outcome: "EXPIRED",
+      createdAtUtc: nowIso,
+    }),
+    ...buildFailRunStatements(db, activeRow.run_id, guard, nowIso, "STALE_LOCK_EXPIRED"),
+  ]);
+}
+
+/** Renews a stale lock and records who took it over. Changes nothing if another request was first. */
+async function takeOverStaleRun(
+  db: D1Database,
+  runRow: SyncRunDbRow,
+  operatorEmail: string,
+  outcome: SyncTakeoverOutcome,
+  nowIso: string,
+): Promise<D1Result> {
+  const guard = runIsStaleSince(runRow.heartbeat_at_utc);
+  const [, lockResult] = await db.batch([
+    buildSyncTakeoverStatement(db, runRow.run_id, guard, {
+      operatorEmail,
+      outcome,
+      createdAtUtc: nowIso,
+    }),
+    db
+      .prepare(
+        `UPDATE sync_runs
+         SET heartbeat_at_utc = ?, finished_at_utc = NULL, error_summary = NULL
+         WHERE run_id = ? AND ${guard.sql}`,
+      )
+      .bind(nowIso, runRow.run_id, ...guard.params),
+  ]);
+  return lockResult!;
 }
 
 async function loadRunningSyncRow(db: D1Database): Promise<SyncRunDbRow | null> {
@@ -456,7 +514,7 @@ export async function planManualSync(
 
   // Single Active Sync Lock: check stale lock first, then rely on partial UNIQUE index
   // idx_sync_runs_single_running_lock (WHERE status = 'RUNNING') for race-free atomic acquisition.
-  await expireStaleOrThrowLockConflict(db, nowMs, nowIso);
+  await expireStaleOrThrowLockConflict(db, operatorEmail, nowMs, nowIso);
 
   const runId = `sync_${crypto.randomUUID()}`;
 
@@ -711,14 +769,26 @@ export async function planManualSync(
     };
   } catch (error) {
     const errorCode = error instanceof SyncEngineError ? error.code : "PLAN_UNEXPECTED_ERROR";
-    await failPlannedRun(db, runId, new Date(nowFn()).toISOString(), errorCode);
+    const failedAtIso = new Date(nowFn()).toISOString();
+    await db.batch(buildFailRunStatements(db, runId, RUN_HAS_NOT_FAILED, failedAtIso, errorCode));
     throw error;
   }
+}
+
+function buildPauseStatement(db: D1Database, runId: string, nowIso: string): D1PreparedStatement {
+  return db
+    .prepare(
+      `UPDATE sync_runs
+       SET status = 'PAUSED', heartbeat_at_utc = ?
+       WHERE run_id = ? AND ${RUN_IS_RUNNING.sql}`,
+    )
+    .bind(nowIso, runId, ...RUN_IS_RUNNING.params);
 }
 
 export async function pauseManualSync(
   db: D1Database,
   runId: string,
+  operatorEmail: string,
   nowFn: () => number = Date.now,
 ): Promise<PauseSyncResponse> {
   const runRow = await db
@@ -743,14 +813,14 @@ export async function pauseManualSync(
   }
 
   const nowIso = new Date(nowFn()).toISOString();
-  await db
-    .prepare(
-      `UPDATE sync_runs
-       SET status = 'PAUSED', heartbeat_at_utc = ?
-       WHERE run_id = ? AND status = 'RUNNING'`,
-    )
-    .bind(nowIso, runId)
-    .run();
+  await db.batch([
+    buildSyncRunAuditStatement(db, runId, RUN_IS_RUNNING, {
+      actionType: "SYNC_PAUSE",
+      actorEmail: operatorEmail,
+      createdAtUtc: nowIso,
+    }),
+    buildPauseStatement(db, runId, nowIso),
+  ]);
 
   const updatedRow = await db
     .prepare("SELECT * FROM sync_runs WHERE run_id = ?")
@@ -847,7 +917,7 @@ export async function retryFailedSyncRun(
     );
   }
 
-  await expireStaleOrThrowLockConflict(db, nowMs, nowIso, runId);
+  await expireStaleOrThrowLockConflict(db, operatorEmail, nowMs, nowIso, runId);
 
   const failedCountRow = await db
     .prepare("SELECT COUNT(*) AS cnt FROM sync_queue WHERE run_id = ? AND status = 'FAILED'")
@@ -867,14 +937,7 @@ export async function retryFailedSyncRun(
   try {
     const lockResult =
       runRow.status === "RUNNING"
-        ? await db
-            .prepare(
-              `UPDATE sync_runs
-               SET status = 'RUNNING', heartbeat_at_utc = ?, finished_at_utc = NULL, error_summary = NULL
-               WHERE run_id = ? AND status = 'RUNNING' AND heartbeat_at_utc = ?`,
-            )
-            .bind(nowIso, runId, runRow.heartbeat_at_utc)
-            .run()
+        ? await takeOverStaleRun(db, runRow, operatorEmail, "RETRIED", nowIso)
         : await db
             .prepare(
               `UPDATE sync_runs
@@ -974,7 +1037,7 @@ export async function stepManualSync(
   const stepStartIso = new Date(stepStartMs).toISOString();
 
   if (runRow.status === "PAUSED") {
-    await expireStaleOrThrowLockConflict(db, stepStartMs, stepStartIso, runId);
+    await expireStaleOrThrowLockConflict(db, operatorEmail, stepStartMs, stepStartIso, runId);
     try {
       const resumeResult = await db
         .prepare(
@@ -995,14 +1058,13 @@ export async function stepManualSync(
     }
   } else if (isRunStale(runRow.heartbeat_at_utc, stepStartMs)) {
     // Atomic CAS takeover of a stale lock: prevents two operators from double-stepping the same chunk
-    const takeoverResult = await db
-      .prepare(
-        `UPDATE sync_runs
-         SET heartbeat_at_utc = ?
-         WHERE run_id = ? AND status = 'RUNNING' AND heartbeat_at_utc = ?`,
-      )
-      .bind(stepStartIso, runId, runRow.heartbeat_at_utc)
-      .run();
+    const takeoverResult = await takeOverStaleRun(
+      db,
+      runRow,
+      operatorEmail,
+      "CONTINUED",
+      stepStartIso,
+    );
     if ((takeoverResult.meta.changes ?? 0) !== 1) {
       await throwRunningLockConflict(db);
     }
@@ -1020,15 +1082,21 @@ export async function stepManualSync(
   let accessTokenExpiresAtMs: number;
   let tokenRefreshed = false;
 
-  async function pauseRunOnAuthFailure(): Promise<void> {
-    await db
-      .prepare(
-        `UPDATE sync_runs
-         SET status = 'PAUSED', heartbeat_at_utc = ?
-         WHERE run_id = ? AND status = 'RUNNING'`,
-      )
-      .bind(new Date(nowFn()).toISOString(), runId)
-      .run();
+  async function pauseRunOnAuthFailure(error: unknown): Promise<void> {
+    const nowIso = new Date(nowFn()).toISOString();
+    await db.batch([
+      buildSyncRunAuditStatement(db, runId, RUN_IS_RUNNING, {
+        actionType: "SYNC_AUTO_PAUSE",
+        actorEmail: operatorEmail,
+        createdAtUtc: nowIso,
+        details: {
+          errorCode: sanitizeDiagnosticCode(
+            error instanceof SyncEngineError ? error.code : "AUTH_UNEXPECTED_ERROR",
+          ),
+        },
+      }),
+      buildPauseStatement(db, runId, nowIso),
+    ]);
   }
 
   if (sessionRow) {
@@ -1051,7 +1119,7 @@ export async function stepManualSync(
       tokenRefreshed = true;
     } catch (error) {
       // Revert to PAUSED so operators are never locked out for 15 minutes on transient upstream auth failure
-      await pauseRunOnAuthFailure();
+      await pauseRunOnAuthFailure(error);
       throw error;
     }
   }
@@ -1130,7 +1198,7 @@ export async function stepManualSync(
     try {
       await refreshOrRelogin();
     } catch (error) {
-      await pauseRunOnAuthFailure();
+      await pauseRunOnAuthFailure(error);
       throw error;
     }
   }
@@ -1278,7 +1346,8 @@ export async function stepManualSync(
   );
 
   // Conditionally purge sync_sessions and write SYNC_COMPLETE audit log once zero PENDING items remain.
-  // Matching finished_at_utc = commitNowIso prevents duplicate entries while still auditing completions after retry-failed.
+  // Matching finished_at_utc = commitNowIso prevents duplicate entries while still auditing completions after retry-failed;
+  // NOT EXISTS covers two final steps that commit in the same millisecond.
   batchStmts.push(
     db
       .prepare(
@@ -1308,7 +1377,11 @@ export async function stepManualSync(
          FROM sync_runs r
          WHERE r.run_id = ?
            AND r.status = 'COMPLETED'
-           AND r.finished_at_utc = ?`,
+           AND r.finished_at_utc = ?
+           AND NOT EXISTS (
+             SELECT 1 FROM audit_logs
+             WHERE action_type = ? AND target_id = r.run_id AND created_at_utc = ?
+           )`,
       )
       .bind(
         operatorEmail,
@@ -1317,6 +1390,8 @@ export async function stepManualSync(
         sortedUnexpectedFields.length,
         commitNowIso,
         runId,
+        commitNowIso,
+        "SYNC_COMPLETE" satisfies AuditActionType,
         commitNowIso,
       ),
   );

@@ -115,7 +115,7 @@ flowchart LR
 | `GET`   | `/api/sync/active`                     | ตรวจสอบสถานะการซิงก์ที่กำลังรัน/หยุดชั่วคราวอยู่                                                      |
 | `POST`  | `/api/sync/plan`                       | เริ่มต้น Phase 1 (Plan + รีเฟรช 11 Lookups + สร้าง `Sync Queue`)                                |
 | `POST`  | `/api/sync/:runId/step`                | ประมวลผล Phase 2 ทีละชุด (20 คน/ครั้ง)                                                         |
-| `POST`  | `/api/sync/:runId/pause`               | หยุดการซิงก์ชั่วคราวโดยคงคิวที่เหลือไว้                                                              |
+| `POST`  | `/api/sync/:runId/pause`               | หยุดการซิงก์ชั่วคราวโดยคงคิวที่เหลือไว้ พร้อมบันทึก Audit Log                                           |
 | `GET`   | `/api/sync/:runId/failures`            | ดูรายการ อสม. ที่ดึงข้อมูลไม่สำเร็จในรอบนั้น                                                         |
 | `POST`  | `/api/sync/:runId/retry-failed`        | นำรายการที่ล้มเหลวกลับเข้าคิวเพื่อลองใหม่                                                           |
 | `POST`  | `/api/gate0/probe`                     | ทดสอบการเชื่อมต่อต้นทางแบบ Read-Only (เปิดเฉพาะ `local`/`staging` และล็อก `403` ใน `production`) |
@@ -151,7 +151,7 @@ thaiphc-portal/
 │   ├── logging/         # The only entries the Worker writes to Workers Logs
 │   ├── privacy/         # PII masking helpers
 │   ├── quality/         # 27 Quality Rules evaluator & defect persistence
-│   ├── sync/            # 2-phase chunked Manual Sync engine, normalizer, AES-256-GCM session crypto
+│   ├── sync/            # 2-phase chunked Manual Sync engine, normalizer, AES-256-GCM session crypto, run audit entries
 │   ├── upstream/        # Allowlisted read-only ThaiPHC HTTP client
 │   └── volunteers/      # Audit list filters, 6-section detail, reveal, notes, export payloads
 ├── src/
