@@ -31,6 +31,11 @@ const KNOWN_ERROR_MAP: ReadonlyArray<{
     guidanceTh: "กดลองใหม่เฉพาะรายการที่ล้มเหลว หรือลองอีกครั้งเมื่อเครือข่ายเสถียร",
   },
   {
+    match: /^RESPONSE_TOO_LARGE$/i,
+    titleTh: "ระบบต้นทาง ThaiPHC ส่งข้อมูลกลับมามากเกินกำหนด",
+    guidanceTh: "กดลองใหม่เฉพาะรายการที่ล้มเหลว หากยังพบปัญหาให้แจ้งผู้ดูแลระบบ",
+  },
+  {
     match: /^(HTTP_401|HTTP_403|UPSTREAM_AUTH_FAILED|THAIPHC_AUTH_FAILED|UNAUTHORIZED)$/i,
     titleTh: "ไม่สามารถยืนยันตัวตนกับระบบต้นทาง ThaiPHC ได้",
     guidanceTh: "แจ้งผู้ดูแลระบบตรวจสอบบัญชีเชื่อมต่อ ThaiPHC แล้วเริ่มรอบซิงก์ใหม่",

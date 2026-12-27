@@ -798,10 +798,10 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
       startedByEmail: "other@example.test",
       totalInSource: 2,
       unchangedCount: 0,
-      totalQueued: 2,
-      processedCount: 1,
+      totalQueued: 3,
+      processedCount: 2,
       succeededCount: 0,
-      failedCount: 1,
+      failedCount: 2,
       missingInSourceCount: 0,
       remainingPending: 1,
       unexpectedFields: [],
@@ -822,6 +822,16 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
             subdistrictCode: null,
             attempts: 1,
             lastErrorCode: "TIMEOUT",
+            processedAtUtc: null,
+          },
+          {
+            runId: active.runId,
+            osmId: "synthetic-oversized-profile",
+            volunteerName: null,
+            osmCode: null,
+            subdistrictCode: null,
+            attempts: 1,
+            lastErrorCode: "RESPONSE_TOO_LARGE",
             processedAtUtc: null,
           },
         ],
@@ -855,6 +865,7 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
 
     expect(await within(inspector).findByText("TIMEOUT")).toBeInTheDocument();
     expect(within(inspector).getByText(/ใช้เวลานานเกินกำหนด/)).toBeInTheDocument();
+    expect(within(inspector).getByText(/ส่งข้อมูลกลับมามากเกินกำหนด/)).toBeInTheDocument();
     expect(getFailures.mock.calls).toEqual([[active.runId], [active.runId]]);
     expect(within(status).getByText("SYNC_ALREADY_RUNNING")).toBeInTheDocument();
     const retry = within(inspector).getByRole("button", { name: /ลองใหม่เฉพาะรายการที่ล้มเหลว/ });
