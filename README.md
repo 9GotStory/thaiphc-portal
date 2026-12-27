@@ -253,3 +253,4 @@ thaiphc-portal/
   - [ADR-0002: Two-Phase Chunked Manual Sync with Worker Secrets Authentication](./docs/adr/0002-chunked-manual-sync-and-worker-secrets-auth.md)
   - [ADR-0003: Cloudflare Access Email OTP and Dual-Mode PDPA Export](./docs/adr/0003-cloudflare-access-otp-and-dual-mode-pdpa-export.md)
   - [ADR-0004: Adopt Global-First Multi-Agent and Frontend Design Baseline](./docs/adr/0004-global-first-multi-agent-and-frontend-design-baseline.md)
+  - [ADR-0005: Audit Log Integrity Boundary and One-Time Table Rebuild](./docs/adr/0005-audit-log-integrity-boundary.md)

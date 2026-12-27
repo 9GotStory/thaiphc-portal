@@ -29,7 +29,7 @@
 
 ## Two-Axis Code Review Summary (vs `main`)
 
-- **Standards (`AGENTS.md`, `GLOSSARY.md`, `ADR-0001`–`0004`, `DESIGN.md`, `PRODUCT.md`):** <!-- Pass / findings resolved -->
+- **Standards (`AGENTS.md`, `GLOSSARY.md`, `ADR-0001`–`0005`, `DESIGN.md`, `PRODUCT.md`):** <!-- Pass / findings resolved -->
 - **Spec (originating issue acceptance criteria):** <!-- Pass / findings resolved -->
 
 ## Rollback & Blast Radius

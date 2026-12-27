@@ -4,9 +4,9 @@ Canonical Layer 2 project rules for the Song District (`Geographic Scope (54 / 5
 
 ## Domain Documentation
 
-- Read [GLOSSARY.md](./GLOSSARY.md), relevant ADRs under [docs/adr/](./docs/adr/) (`0001`–`0004`), [DESIGN.md](./DESIGN.md), workspace screen specs under [docs/design/](./docs/design/), and [PRODUCT.md](./PRODUCT.md) before planning or editing code.
-- Use exact `GLOSSARY.md` vocabulary (`ThaiPHC`, `Geographic Scope (54 / 5406)`, `Volunteer Profile`, `Profile Lookup`, `District Operator`, `Manual Sync`, `Sync Mode`, `Sync Queue`, `Missing in Source`, `Quality Rule`, `Quality Defect`, `Tracking Note`, `Safe Handoff Export`, `Full Audit Export`) and avoid `_Avoid_` synonyms.
-- Flag any conflict with existing ADRs (`0001`–`0004`) explicitly instead of silently overriding them.
+- Read [GLOSSARY.md](./GLOSSARY.md), relevant ADRs under [docs/adr/](./docs/adr/) (`0001`–`0005`), [DESIGN.md](./DESIGN.md), workspace screen specs under [docs/design/](./docs/design/), and [PRODUCT.md](./PRODUCT.md) before planning or editing code.
+- Use exact `GLOSSARY.md` vocabulary (`ThaiPHC`, `Geographic Scope (54 / 5406)`, `Volunteer Profile`, `Profile Lookup`, `District Operator`, `Profile View`, `Manual Sync`, `Sync Mode`, `Sync Queue`, `Missing in Source`, `Quality Rule`, `Quality Defect`, `Tracking Note`, `Safe Handoff Export`, `Full Audit Export`) and avoid `_Avoid_` synonyms.
+- Flag any conflict with existing ADRs (`0001`–`0005`) explicitly instead of silently overriding them.
 
 ## Repository Map
 
@@ -61,7 +61,7 @@ All checks must pass **100% offline** with zero Cloudflare credentials, `.dev.va
 
 ## Database & Deployment Rules
 
-- **Forward-only additive SQL migrations:** add new sequential SQL files in `migrations/` (`0005_*.sql`, etc.) and **never edit already-applied migrations**. Test locally with `npm run db:migrate:local`.
+- **Forward-only additive SQL migrations:** add new sequential SQL files in `migrations/` (`0005_*.sql`, etc.) and **never edit already-applied migrations**. The only approved exception to "additive" is the one-time `audit_logs` rebuild in [ADR-0005](./docs/adr/0005-audit-log-integrity-boundary.md). Test locally with `npm run db:migrate:local`.
 - **Dev → Staging → Production promotion & rollback:** follow [docs/sdlc-workflow.md](./docs/sdlc-workflow.md) and [docs/deployment-runbook.md](./docs/deployment-runbook.md). Deploy to Production **only from clean `main`** after explicit operator Go-Live approval.
 
 ## Agent skills
