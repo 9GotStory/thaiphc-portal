@@ -1,0 +1,8 @@
+# Security headers for the portal pages and their static files.
+# Cloudflare applies this file to static assets only. Worker responses (/api/*) do not get it.
+# `blob:` is for the worker in which write-excel-file compresses a large workbook.
+/*
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; connect-src 'self'; worker-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: same-origin
+  Strict-Transport-Security: max-age=31536000

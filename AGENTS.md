@@ -11,6 +11,7 @@ Canonical Layer 2 project rules for the Song District (`Geographic Scope (54 / 5
 ## Repository Map
 
 - `src/` — React 19 SPA (`api/`, `components/`, `lib/`, Tailwind CSS v4, TanStack Query, and client-side `.xlsx` export generation via `write-excel-file`).
+- `public/` — Files copied into the build unchanged: `_headers`, the security headers that Cloudflare adds to the portal pages.
 - `worker/` — Cloudflare Worker Hono API (`app.ts`, `env.ts`, `auth/`, `audit/`, `dashboard/`, `gate0/`, `http/`, `logging/`, `privacy/`, `quality/`, `sync/`, `upstream/`, `volunteers/`).
 - `shared/` — Runtime-agnostic API contracts and domain types (`contracts.ts`) and the detection of citizen IDs and bank accounts in free text (`sensitive-numbers.ts`).
 - `migrations/` — Forward-only Cloudflare D1 SQL migrations (`0001_*.sql`–`0006_*.sql`).

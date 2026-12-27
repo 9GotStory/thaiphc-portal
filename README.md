@@ -126,6 +126,7 @@ flowchart LR
 
 - **Fail-Closed Edge Auth:** ตรวจสอบ `Cf-Access-Jwt-Assertion` (RS256) กับ JWKS และ `CF_ACCESS_AUD` ทุกคำขอ API; การจำลองตัวตนสำหรับเครื่องพัฒนา (`LOCAL_DEV_AUTH_ENABLED`) จะถูกปฏิเสธอัตโนมัติทันทีหาก `APP_ENV !== "local"` หรือโฮสต์ไม่ใช่ loopback
 - **Same-Origin API:** ปฏิเสธคำขอ API ทุกชนิดที่มาจากเว็บไซต์อื่น รวมถึงการอ่านข้อมูลและเว็บไซต์ข้างเคียงใน `workers.dev` เดียวกัน (`403 CROSS_ORIGIN_REQUEST_REFUSED`) โดยไม่บันทึก Audit Log
+- **Portal Page Headers:** หน้าเว็บของพอร์ทัลส่ง Content Security Policy (ห้ามเว็บไซต์อื่นฝังหน้าเว็บ และโหลดได้เฉพาะไฟล์ของพอร์ทัลกับ Google Fonts) พร้อม header ด้าน content type, referrer และ HSTS จาก `public/_headers`
 - **Read-Only Upstream Boundary:** อนุญาตการเชื่อมต่อออกไปยัง `https://api-thaiphc.hss.moph.go.th` ด้วย `redirect: "manual"` เฉพาะ login/refresh และ GET endpoints ที่อยู่ใน allowlist เท่านั้น
 - **Encrypted Ephemeral Sync Sessions:** ข้อมูลรับรอง ThaiPHC เก็บเป็น Cloudflare Worker Secrets เท่านั้น และโทเคนชั่วคราวระหว่างการซิงก์ใน `sync_sessions` ถูกเข้ารหัสด้วย AES-256-GCM (`SYNC_SESSION_ENC_KEY`) ผูกกับรอบซิงก์ของตัวเอง และลบทิ้งทันทีเมื่อรอบซิงก์จบหรือถูกพัก (การซิงก์ต่อจะเข้าสู่ระบบ ThaiPHC ใหม่)
 - **Zero Browser Storage PII:** ไม่เก็บข้อมูลส่วนบุคคลหรือโทเคนใน `localStorage`, `sessionStorage`, หรือ cookies ของพอร์ทัล
@@ -138,6 +139,7 @@ flowchart LR
 ```text
 thaiphc-portal/
 ├── migrations/          # Forward-only D1 SQL migrations (0001–0006)
+├── public/_headers      # Security headers for the portal pages (Cloudflare static assets)
 ├── shared/
 │   ├── contracts.ts     # Shared TypeScript contracts, geographic scope, 27 Quality Rules
 │   └── sensitive-numbers.ts # Finds citizen IDs and bank accounts typed into free text
