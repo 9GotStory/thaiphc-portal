@@ -9,14 +9,14 @@ export interface SyncRunGuard {
 
 export const RUN_IS_RUNNING: SyncRunGuard = { sql: "status = 'RUNNING'", params: [] };
 
-/** Holding a stalled lock whose heartbeat nobody has renewed since the caller read it. */
-export function runIsStalledSince(heartbeatAtUtc: string): SyncRunGuard {
+/** Holding a stale lock whose heartbeat nobody has renewed since the caller read it. */
+export function runIsStaleSince(heartbeatAtUtc: string): SyncRunGuard {
   return { sql: "status = 'RUNNING' AND heartbeat_at_utc = ?", params: [heartbeatAtUtc] };
 }
 
-/** Still in progress: a run paused while it is being planned can fail too. */
-export const RUN_IS_UNFINISHED: SyncRunGuard = {
-  sql: "status IN ('RUNNING', 'PAUSED')",
+/** Planning can still fail after another request paused the run or stepped its empty queue. */
+export const RUN_HAS_NOT_FAILED: SyncRunGuard = {
+  sql: "status <> 'FAILED'",
   params: [],
 };
 
@@ -70,7 +70,7 @@ export function buildSyncRunAuditStatement(
     );
 }
 
-/** What the operator who took over a stalled run did with it. */
+/** What the operator who took over a stale run did with it. */
 export type SyncTakeoverOutcome = "EXPIRED" | "CONTINUED" | "RETRIED";
 
 export function buildSyncTakeoverStatement(

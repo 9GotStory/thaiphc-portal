@@ -29,8 +29,8 @@ import {
   buildSyncRunAuditStatement,
   buildSyncTakeoverStatement,
   RUN_IS_RUNNING,
-  RUN_IS_UNFINISHED,
-  runIsStalledSince,
+  RUN_HAS_NOT_FAILED,
+  runIsStaleSince,
   type SyncRunGuard,
   type SyncTakeoverOutcome,
 } from "./sync-audit.ts";
@@ -392,7 +392,7 @@ async function expireStaleOrThrowLockConflict(
     );
   }
 
-  const guard = runIsStalledSince(activeRow.heartbeat_at_utc);
+  const guard = runIsStaleSince(activeRow.heartbeat_at_utc);
   await db.batch([
     buildSyncTakeoverStatement(db, activeRow.run_id, guard, {
       operatorEmail,
@@ -403,15 +403,15 @@ async function expireStaleOrThrowLockConflict(
   ]);
 }
 
-/** Renews a stalled lock and records who took it over. Changes nothing if another request was first. */
-async function takeOverStalledRun(
+/** Renews a stale lock and records who took it over. Changes nothing if another request was first. */
+async function takeOverStaleRun(
   db: D1Database,
   runRow: SyncRunDbRow,
   operatorEmail: string,
   outcome: SyncTakeoverOutcome,
   nowIso: string,
 ): Promise<D1Result> {
-  const guard = runIsStalledSince(runRow.heartbeat_at_utc);
+  const guard = runIsStaleSince(runRow.heartbeat_at_utc);
   const [, lockResult] = await db.batch([
     buildSyncTakeoverStatement(db, runRow.run_id, guard, {
       operatorEmail,
@@ -770,7 +770,7 @@ export async function planManualSync(
   } catch (error) {
     const errorCode = error instanceof SyncEngineError ? error.code : "PLAN_UNEXPECTED_ERROR";
     const failedAtIso = new Date(nowFn()).toISOString();
-    await db.batch(buildFailRunStatements(db, runId, RUN_IS_UNFINISHED, failedAtIso, errorCode));
+    await db.batch(buildFailRunStatements(db, runId, RUN_HAS_NOT_FAILED, failedAtIso, errorCode));
     throw error;
   }
 }
@@ -937,7 +937,7 @@ export async function retryFailedSyncRun(
   try {
     const lockResult =
       runRow.status === "RUNNING"
-        ? await takeOverStalledRun(db, runRow, operatorEmail, "RETRIED", nowIso)
+        ? await takeOverStaleRun(db, runRow, operatorEmail, "RETRIED", nowIso)
         : await db
             .prepare(
               `UPDATE sync_runs
@@ -1058,7 +1058,7 @@ export async function stepManualSync(
     }
   } else if (isRunStale(runRow.heartbeat_at_utc, stepStartMs)) {
     // Atomic CAS takeover of a stale lock: prevents two operators from double-stepping the same chunk
-    const takeoverResult = await takeOverStalledRun(
+    const takeoverResult = await takeOverStaleRun(
       db,
       runRow,
       operatorEmail,
@@ -1346,7 +1346,8 @@ export async function stepManualSync(
   );
 
   // Conditionally purge sync_sessions and write SYNC_COMPLETE audit log once zero PENDING items remain.
-  // Matching finished_at_utc = commitNowIso prevents duplicate entries while still auditing completions after retry-failed.
+  // Matching finished_at_utc = commitNowIso prevents duplicate entries while still auditing completions after retry-failed;
+  // NOT EXISTS covers two final steps that commit in the same millisecond.
   batchStmts.push(
     db
       .prepare(
@@ -1376,7 +1377,11 @@ export async function stepManualSync(
          FROM sync_runs r
          WHERE r.run_id = ?
            AND r.status = 'COMPLETED'
-           AND r.finished_at_utc = ?`,
+           AND r.finished_at_utc = ?
+           AND NOT EXISTS (
+             SELECT 1 FROM audit_logs
+             WHERE action_type = ? AND target_id = r.run_id AND created_at_utc = ?
+           )`,
       )
       .bind(
         operatorEmail,
@@ -1385,6 +1390,8 @@ export async function stepManualSync(
         sortedUnexpectedFields.length,
         commitNowIso,
         runId,
+        commitNowIso,
+        "SYNC_COMPLETE" satisfies AuditActionType,
         commitNowIso,
       ),
   );

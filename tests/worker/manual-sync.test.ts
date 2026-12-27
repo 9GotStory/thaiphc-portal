@@ -2035,12 +2035,15 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
         operatorEmail: OPERATOR_A,
         nowMs: Date.parse("2026-11-26T10:00:00.000Z"),
         failingPath: null as string | null,
+        /** Runs before the failing path answers, to act while the portal waits for ThaiPHC. */
+        beforeFailure: async () => {},
       };
       const app = createApp({
         verifyAccessJwt: async () => ({ email: state.operatorEmail, subject: "sub-op" }),
         thaiPhcFetch: async (input, init) => {
           const url = new URL(input instanceof Request ? input.url : input);
           if (url.pathname === state.failingPath) {
+            await state.beforeFailure();
             return new Response("secret-upstream-body", { status: 502 });
           }
           return server.fetchImpl(input, init);
@@ -2238,6 +2241,36 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
         (row) => row.metadata.errorCode,
       );
       expect(errorCodes).toEqual(["UPSTREAM_TOKEN_REFRESH_FAILED", "UPSTREAM_LOGIN_HTTP_502"]);
+      expect(JSON.stringify(await readAuditRows(["SYNC_AUTO_PAUSE"]))).not.toMatch(
+        /secret-|fake-(access|refresh)-token/,
+      );
+    });
+
+    it("records a planning failure even if the run was stepped before its queue was ready", async () => {
+      const { state, post } = createSyncPortal();
+      state.failingPath = "/api/v1/dashboard/assignments";
+      state.beforeFailure = async () => {
+        const run = await d1.db.prepare("SELECT run_id FROM sync_runs").first<{ run_id: string }>();
+        expect((await post(`${run!.run_id}/step`)).status).toBe(200);
+      };
+
+      expect((await post("plan")).status).toBe(502);
+
+      expect(await readAuditRows(["SYNC_FAIL"])).toMatchObject([
+        { actor_email: OPERATOR_A, metadata: { errorCode: "ASSIGNMENTS_FETCH_FAILED_HTTP_502" } },
+      ]);
+      const run = await d1.db.prepare("SELECT status FROM sync_runs").first<{ status: string }>();
+      expect(run?.status).toBe("FAILED");
+    });
+
+    it("records one completion when the last step is sent twice at once", async () => {
+      const { post, plan } = createSyncPortal(3);
+      const runId = await plan();
+
+      const responses = await Promise.all([post(`${runId}/step`), post(`${runId}/step`)]);
+      expect(responses.map((response) => response.status)).toEqual([200, 200]);
+
+      expect(await readAuditRows(["SYNC_COMPLETE"])).toHaveLength(1);
     });
   });
 });
