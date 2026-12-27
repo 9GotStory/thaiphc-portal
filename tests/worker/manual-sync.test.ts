@@ -2915,6 +2915,54 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
       },
     );
 
+    it("keeps a pause that lands while a run whose planning is silent is being ended", async () => {
+      const portal = createSyncPortal(3);
+      const { state, post, plan } = portal;
+      actDuring(portal, ASSIGNMENTS_PATH, async (runId) => {
+        state.nowMs += FIFTEEN_MINUTES_MS;
+        const continued = await sendWhile(
+          () => post(`${runId}/step`),
+          async () => {
+            expect((await post(`${runId}/pause`)).status).toBe(200);
+          },
+        );
+        expect(continued.status).toBe(200);
+        expect(await continued.json()).toMatchObject({ done: false, run: { status: "PAUSED" } });
+      });
+
+      expect(await readRunStatus(await plan())).toBe("PAUSED");
+    });
+
+    it("counts the volunteers queued again when a pause lands during Retry Failed", async () => {
+      const { state, post, plan } = createSyncPortal(3);
+      const runId = await plan();
+      state.failingPath = "/api/v1/osm/osm-5406-002";
+      expect(await (await post(`${runId}/step`)).json()).toMatchObject({ done: true });
+      state.failingPath = null;
+
+      const retried = await sendWhile(
+        () => post(`${runId}/retry-failed`),
+        async () => {
+          expect((await post(`${runId}/pause`)).status).toBe(200);
+        },
+      );
+      expect(retried.status).toBe(200);
+      expect(await retried.json()).toMatchObject({
+        requeuedCount: 1,
+        run: { status: "PAUSED", processedCount: 2, failedCount: 0, remainingPending: 1 },
+      });
+
+      expect(await (await post(`${runId}/step`)).json()).toMatchObject({
+        done: false,
+        run: { status: "PAUSED" },
+      });
+      const resumed = await post(`${runId}/step`, { resume: true });
+      expect(await resumed.json()).toMatchObject({
+        done: true,
+        run: { succeededCount: 3, failedCount: 0 },
+      });
+    });
+
     it("tells the slower of two operators that a silent run has been ended", async () => {
       const portal = createSyncPortal(3);
       const { state, post } = portal;

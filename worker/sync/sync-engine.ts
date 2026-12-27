@@ -472,15 +472,15 @@ async function expireStaleOrThrowLockConflict(
   await expireSilentRun(db, activeRow, operatorEmail, nowIso);
 }
 
-/** Ends a silent run and records who did it. Returns false if another request changed it first. */
+/** Ends a silent run and records who did it. Changes nothing if another request was first. */
 async function expireSilentRun(
   db: D1Database,
   runRow: SyncRunDbRow,
   operatorEmail: string,
   nowIso: string,
-): Promise<boolean> {
+): Promise<void> {
   const guard = runIsUnchangedSince(runRow.status, runRow.heartbeat_at_utc);
-  const [takeover] = await db.batch([
+  await db.batch([
     buildSyncTakeoverStatement(db, runRow.run_id, guard, {
       operatorEmail,
       outcome: "EXPIRED",
@@ -488,7 +488,6 @@ async function expireSilentRun(
     }),
     ...buildFailRunStatements(db, runRow.run_id, guard, nowIso, "STALE_LOCK_EXPIRED"),
   ]);
-  return (takeover!.meta.changes ?? 0) > 0;
 }
 
 /** Renews a stale lock and records who took it over. Changes nothing if another request was first. */
@@ -1079,9 +1078,9 @@ export async function retryFailedSyncRun(
              succeeded_count = (SELECT COUNT(*) FROM sync_queue WHERE run_id = ? AND status = 'DONE'),
              failed_count = (SELECT COUNT(*) FROM sync_queue WHERE run_id = ? AND status = 'FAILED'),
              heartbeat_at_utc = ?
-         WHERE run_id = ? AND status = 'RUNNING'`,
+         WHERE run_id = ? AND ${RUN_HAS_NOT_ENDED.sql}`,
       )
-      .bind(runId, runId, runId, nowIso, runId),
+      .bind(runId, runId, runId, nowIso, runId, ...RUN_HAS_NOT_ENDED.params),
     buildAuditLogStatement(db, {
       actorEmail: operatorEmail,
       actionType: "SYNC_START",
@@ -1164,9 +1163,14 @@ export async function stepManualSync(
   // Stepping an empty queue would complete the run before its plan is stored
   if (!(await isRunPlanned(db, runRow))) {
     if (isStale) {
-      const isExpiredByThisStep = await expireSilentRun(db, runRow, operatorEmail, stepStartIso);
-      if (isExpiredByThisStep || (await loadSyncRunRow(db, runId))?.status === "FAILED") {
+      await expireSilentRun(db, runRow, operatorEmail, stepStartIso);
+      // Another request may have ended or paused the run first
+      const currentRow = await loadSyncRunRow(db, runId);
+      if (currentRow?.status === "FAILED") {
         throw planExpiredError(runId);
+      }
+      if (currentRow?.status === "PAUSED") {
+        return toPausedStepResponse(currentRow);
       }
     }
     throw new SyncEngineError(
