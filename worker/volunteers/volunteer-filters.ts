@@ -1,6 +1,7 @@
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import {
   isValidAllowanceStatusCode,
+  isValidHealthServiceFilterCode,
   isValidQualityRuleCode,
   isValidSongSubdistrictCode,
   MAX_VOLUNTEER_SEARCH_LENGTH,
@@ -80,15 +81,9 @@ const PARTIAL_MATCH_EXPRESSIONS = [
 
 // A village number, or the 8- or 9-digit code of a village in the district.
 const VILLAGE_FILTER_RE = /^(?:\d{1,3}|5406\d{4,5})$/;
-// For example GA0006419. Too short to hold a citizen ID.
-const HEALTH_SERVICE_CODE_RE = /^(?:[A-Z]{2})?\d{5,9}$/;
 
 export function isValidVillageFilter(value: string): boolean {
   return VILLAGE_FILTER_RE.test(value);
-}
-
-export function isValidHealthServiceFilter(value: string): boolean {
-  return value === UNASSIGNED_HEALTH_SERVICE_CODE || HEALTH_SERVICE_CODE_RE.test(value);
 }
 
 export function validateVolunteerFilterQuery(
@@ -114,7 +109,7 @@ export function validateVolunteerFilterQuery(
   }
 
   const healthServiceCode = trimOrNull(raw.healthService);
-  if (healthServiceCode !== null && !isValidHealthServiceFilter(healthServiceCode)) {
+  if (healthServiceCode !== null && !isValidHealthServiceFilterCode(healthServiceCode)) {
     throw new VolunteerQueryError(
       400,
       "INVALID_HEALTH_SERVICE",

@@ -336,6 +336,13 @@ describe("Seam 1 — finding volunteers by search and area filters", () => {
         "GA0006419",
         "GA0006420",
       ]);
+      const dashboard = await app.fetch(
+        portalRequest("http://127.0.0.1/api/dashboard/summary"),
+        envFor(FIRST_OPERATOR),
+      );
+      expect(await dashboard.json()).toMatchObject({
+        filterOptions: { healthServices: filterOptions.healthServices },
+      });
       for (const { villageNo } of filterOptions.villages) {
         expect((await list({ village: villageNo })).status).toBe(200);
       }

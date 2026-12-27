@@ -649,6 +649,13 @@ export interface VolunteerAuditDrilldownFilter {
   presenceStatus?: PresenceStatus;
 }
 
+// For example GA0006419. Too short to hold a citizen ID, because exports copy it into the audit log.
+const HEALTH_SERVICE_CODE_RE = /^(?:[A-Z]{2})?\d{5,9}$/;
+
+export function isValidHealthServiceFilterCode(value: string): boolean {
+  return value === UNASSIGNED_HEALTH_SERVICE_CODE || HEALTH_SERVICE_CODE_RE.test(value);
+}
+
 export const MAX_VOLUNTEER_SEARCH_LENGTH = 100;
 
 /**

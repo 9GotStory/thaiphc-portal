@@ -347,6 +347,7 @@ export function ManualSyncConsole({
   function refreshSyncQueries(runIdForFailures: string | null) {
     void queryClient.invalidateQueries({ queryKey: ["sync-runs"] });
     void queryClient.invalidateQueries({ queryKey: ["dashboard-summary"] });
+    void queryClient.invalidateQueries({ queryKey: ["volunteers-audit"] });
     void queryClient.invalidateQueries({
       queryKey: runIdForFailures ? ["sync-failures", runIdForFailures] : ["sync-failures"],
     });

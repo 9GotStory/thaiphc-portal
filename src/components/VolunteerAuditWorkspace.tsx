@@ -127,6 +127,8 @@ export function VolunteerAuditWorkspace({
     placeholderData: keepPreviousData,
     refetchOnWindowFocus: canRefetchByItself,
     refetchOnReconnect: canRefetchByItself,
+    // Reopening the workspace repeats one only when a sync or a saved note changed the data.
+    refetchOnMount: (query) => canRefetchByItself || query.state.isInvalidated,
   });
 
   function handleInspectVolunteer(volunteer: VolunteerAuditListItem) {

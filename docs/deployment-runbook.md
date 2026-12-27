@@ -397,4 +397,4 @@ WHERE a.action_type = 'CITIZEN_ID_SEARCH'
 ORDER BY a.created_at_utc DESC;"
 ```
 
-Only searches with all 13 digits are recorded, from the list and from exports, and never with the digits. Finding the same volunteer again within 10 minutes of a recorded search adds no new row. Every search that finds nobody adds one, so many of them from one operator in a short time can mean guessing. "Nobody found" applies to the filters in use: the volunteer may exist outside them. Changing a filter, saving a `Tracking Note`, or reopening the list can repeat the current search and add a row.
+Only searches with all 13 digits are recorded, from the list and from exports, and never with the digits. Finding the same volunteer again within 10 minutes of a recorded search adds no new row. Every search that finds nobody adds one, so many of them from one operator in a short time can mean guessing. "Nobody found" applies to the filters in use: the volunteer may exist outside them. Changing a filter or page, saving a `Tracking Note`, or reopening the list after a `Manual Sync` or a few minutes away can repeat the current search and add a row.

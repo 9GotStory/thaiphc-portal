@@ -28,7 +28,6 @@ import {
 import { recordCitizenIdSearch } from "./citizen-id-search.ts";
 import {
   buildVolunteerWhereClause,
-  isValidHealthServiceFilter,
   isValidVillageFilter,
   toAppliedFiltersSummary,
   validateVolunteerFilterQuery,
@@ -439,11 +438,11 @@ export async function listVolunteerAuditRows(
     };
   });
 
-  // Offer only codes that the filter accepts
+  // Health service filter options
   const healthServices = buildHealthServiceFilterOptions(
     lookupHealthServicesRes.results,
     distinctHealthServicesRes.results,
-  ).filter((option) => isValidHealthServiceFilter(option.code));
+  );
 
   const villages = Array.from(villageOptionMap.values()).sort(compareVillageOptions);
 

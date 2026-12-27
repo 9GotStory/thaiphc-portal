@@ -158,7 +158,10 @@ export function VolunteerFilterBar({
               </button>
             ) : null}
           </div>
-          <p id="volunteer-search-hint" className="mt-1 text-xs text-muted-foreground">
+          <p
+            id="volunteer-search-hint"
+            className="mt-1 text-xs leading-normal text-muted-foreground"
+          >
             เลขบัตรประชาชนต้องพิมพ์ครบ 13 หลัก
           </p>
         </div>

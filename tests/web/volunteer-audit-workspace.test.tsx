@@ -482,7 +482,7 @@ describe("Seam 2 — Volunteer Audit Workspace, Multi-Filter Search & Dashboard 
     expect(screen.getByText("เลขบัตรประชาชนต้องพิมพ์ครบ 13 หลัก")).not.toHaveClass("sr-only");
   });
 
-  it("does not repeat a citizen ID search by itself when the operator returns to the tab", async () => {
+  it("does not repeat a citizen ID search by itself when the operator returns to the tab or the workspace", async () => {
     const user = userEvent.setup();
     const getVolunteers = vi.fn(async (filters?: VolunteerListFilters) =>
       buildMockVolunteerResponse(filters),
@@ -509,6 +509,13 @@ describe("Seam 2 — Volunteer Audit Workspace, Multi-Filter Search & Dashboard 
       await screen.findByText(/พบ 0 จาก 3 รายการ/);
       getVolunteers.mockClear();
       await returnToTab();
+      expect(getVolunteers).not.toHaveBeenCalled();
+
+      // Reopening the workspace shows the same result without searching again.
+      await user.click(screen.getByRole("link", { name: /แดชบอร์ด/ }));
+      await waitFor(() => expect(searchInput).not.toBeInTheDocument());
+      await user.click(screen.getByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ }));
+      expect(await screen.findByText(/พบ 0 จาก 3 รายการ/)).toBeVisible();
       expect(getVolunteers).not.toHaveBeenCalled();
     } finally {
       focusManager.setFocused(undefined);
@@ -677,6 +684,25 @@ describe("Seam 2 — Volunteer Audit Workspace, Multi-Filter Search & Dashboard 
     expect(listRequests).toHaveBeenLastCalledWith(
       expect.objectContaining({ ruleCode: null, presenceStatus: null, page: 1 }),
     );
+  });
+
+  it("does not offer a Dashboard drill-down that the list would refuse", async () => {
+    const malformed = { healthServiceCode: "รอตรวจสอบ", healthServiceNameTh: "รอตรวจสอบ" };
+    renderApp(
+      createMockPortalApi({
+        dashboardSummary: {
+          ...POPULATED_DASHBOARD,
+          healthServices: [
+            ...POPULATED_DASHBOARD.healthServices,
+            { ...POPULATED_DASHBOARD.healthServices[1]!, ...malformed },
+          ],
+        },
+      }),
+    );
+
+    expect(await screen.findByText("รหัสหน่วยบริการไม่ถูกต้อง")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "ดูรายชื่อ รอตรวจสอบ" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "ดูรายชื่อ รพ.สต.บ้านกลาง" })).toBeEnabled();
   });
 
   it("waits for the confirmed Dashboard scope and opens the matching first page from Critical", async () => {
