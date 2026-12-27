@@ -467,8 +467,9 @@ Do this after the first Staging deployment with these settings, and again whenev
 3. Open each entry. The URL must end at `/api/volunteers`, with no `?` or anything after it. No other field, such as `search`, may show the query.
 4. Search all fields for `zzlogcheck`, for `1540600000011`, for `ทดสอบล็อก`, and for `%E0%B8%97%E0%B8%94%E0%B8%AA%E0%B8%AD%E0%B8%9A`, which is how a URL writes `ทดสอบ`. Each must find nothing.
 5. Clear the search box, choose one subdistrict, and download a `Safe Handoff Export`. (An export needs at least one volunteer, so the made-up text cannot be used here.) Its `POST` entry must end at `/api/export/volunteers`, with no `?`. The portal always sends `?mode=…` there, so this shows that the query was removed.
+6. In any of these entries, confirm that the request headers `cf-access-jwt-assertion`, `cf-access-authenticated-user-email` and `cookie` show `REDACTED` or are absent. Cloudflare hides them by header name; the portal has no setting for it.
 
-If any search text appears, do not release to Production. Record in the ticket only which field showed it, not a copy of the entry.
+If any search text, token or operator email appears, do not release to Production. Record in the ticket only which field showed it, not a copy of the entry.
 
 ### 8.3 What the Logs Still Hold
 
