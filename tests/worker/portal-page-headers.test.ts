@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Miniflare } from "miniflare";
 import { build } from "vite";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { unstable_getMiniflareWorkerOptions as getMiniflareWorkerOptions } from "wrangler";
 
 const PORTAL_URL = "https://portal.example";
@@ -25,7 +25,10 @@ describe("Seam 1 — security headers on the portal pages", () => {
 
   beforeAll(async () => {
     outDir = mkdtempSync(join(tmpdir(), "portal-page-headers-"));
+    // Vitest sets NODE_ENV to "test", which would give a development build.
+    vi.stubEnv("NODE_ENV", "production");
     await build({ logLevel: "silent", build: { outDir } });
+    vi.unstubAllEnvs();
 
     const { assets, compatibilityDate } = getMiniflareWorkerOptions("wrangler.jsonc").workerOptions;
     if (!assets) {
