@@ -1288,17 +1288,20 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
     });
 
     // The mock profile shows its account as xxx-x-xx432-1.
-    it.each(["โอนเข้า 0987654321", "โอนเข้า ๐๙๘-๗-๖๕๔๓๒-๑", "โอนเข้า 654321"])(
-      "recognizes the stored bank account by its last four digits in %s",
-      async (noteText) => {
-        const { user, createTrackingNote } = await openProfile();
-        await user.type(screen.getByLabelText("รายละเอียดบันทึกติดตาม"), noteText);
-        await user.click(screen.getByRole("button", { name: "บันทึกโน้ต" }));
+    it.each([
+      "โอนเข้า 0987654321",
+      "โอนเข้า ๐๙๘-๗-๖๕๔๓๒-๑",
+      "โอนเข้า 098.7.65432.1",
+      "โอนเข้า 09876/54321",
+      "โอนเข้า 654321",
+    ])("recognizes the stored bank account by its last four digits in %s", async (noteText) => {
+      const { user, createTrackingNote } = await openProfile();
+      await user.type(screen.getByLabelText("รายละเอียดบันทึกติดตาม"), noteText);
+      await user.click(screen.getByRole("button", { name: "บันทึกโน้ต" }));
 
-        expect(screen.getByText(WARNING)).toBeVisible();
-        expect(createTrackingNote).not.toHaveBeenCalled();
-      },
-    );
+      expect(screen.getByText(WARNING)).toBeVisible();
+      expect(createTrackingNote).not.toHaveBeenCalled();
+    });
   });
 
   it("supports Previous/Next sequential stepping in the drawer and associates Tracking Note validation errors via aria-invalid and aria-describedby", async () => {
