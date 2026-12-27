@@ -3,6 +3,7 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import {
   isValidSongSubdistrictCode,
   type ActiveSyncResponse,
+  type AuditActionType,
   type PauseSyncResponse,
   type PlanSyncRequest,
   type PlanSyncResponse,
@@ -1292,7 +1293,7 @@ export async function stepManualSync(
     db
       .prepare(
         `INSERT INTO audit_logs (actor_email, action_type, target_id, metadata_json, created_at_utc)
-         SELECT ?, 'SYNC_COMPLETE', ?,
+         SELECT ?, ?, ?,
            json_object(
              'syncMode', r.sync_mode,
              'targetSubdistrictCode', r.target_subdistrict_code,
@@ -1309,7 +1310,15 @@ export async function stepManualSync(
            AND r.status = 'COMPLETED'
            AND r.finished_at_utc = ?`,
       )
-      .bind(operatorEmail, runId, sortedUnexpectedFields.length, commitNowIso, runId, commitNowIso),
+      .bind(
+        operatorEmail,
+        "SYNC_COMPLETE" satisfies AuditActionType,
+        runId,
+        sortedUnexpectedFields.length,
+        commitNowIso,
+        runId,
+        commitNowIso,
+      ),
   );
 
   try {

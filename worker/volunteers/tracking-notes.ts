@@ -1,6 +1,7 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import {
   isValidTrackingFollowUpStatus,
+  type AuditActionType,
   type TrackingFollowUpStatus,
   type TrackingNoteMutationResponse,
 } from "../../shared/contracts.ts";
@@ -146,13 +147,19 @@ export async function createTrackingNote(
         `INSERT INTO audit_logs (actor_email, action_type, target_id, metadata_json, created_at_utc)
          VALUES (
            ?,
-           'NOTE_UPSERT',
+           ?,
            ?,
            json_object('operation', 'CREATE', 'noteId', last_insert_rowid(), 'followUpStatus', ?),
            ?
          )`,
       )
-      .bind(actorEmail, osmId, input.followUpStatus, nowIso),
+      .bind(
+        actorEmail,
+        "NOTE_UPSERT" satisfies AuditActionType,
+        osmId,
+        input.followUpStatus,
+        nowIso,
+      ),
   ]);
 
   const inserted = ((batchResults[0]?.results ?? []) as unknown as TrackingNoteDbRow[])[0];

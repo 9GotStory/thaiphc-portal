@@ -37,7 +37,7 @@ Follow [docs/agent-workflow.md](./agent-workflow.md) and [docs/agents/issue-trac
    ```
    Never develop new features or untested fixes directly on `main`.
 2. **Apply forward-only D1 schema migrations locally (when schema changes are included):**
-   - Add a **new sequential SQL file** in `migrations/` (`0005_*.sql`, etc.) — **never edit already-applied migration files** (`0001`–`0004`).
+   - Add a **new sequential SQL file** in `migrations/` (`0006_*.sql`, etc.) — **never edit already-applied migration files** (`0001`–`0005`).
    - Test locally against Miniflare D1 with `npm run db:migrate:local`.
 3. **Pass the Offline Verification Gate & Two-Axis `/code-review`:**
    - Run the full offline verification gate on **Node.js 26 (`>=26 <27`)**:
@@ -69,7 +69,7 @@ Follow [docs/agent-workflow.md](./agent-workflow.md) and [docs/agents/issue-trac
 
 *(Governance/documentation-only changes do not require Staging or Production deployment unless explicitly requested by the operator.)*
 
-1. **Apply any new SQL migrations to Staging D1 first:**
+1. **Apply any new SQL migrations to Staging D1 first** (before `0005_protect_audit_logs.sql`, take the backup in [Runbook Section 3.6](./deployment-runbook.md)):
    ```bash
    npm run db:migrate:staging
    npx wrangler d1 migrations list thaiphc-d1-portal-db-staging --env staging --remote
@@ -91,7 +91,7 @@ Follow [docs/agent-workflow.md](./agent-workflow.md) and [docs/agents/issue-trac
 1. **Merge approved branch to `main` and push:**
    - Merge the UAT-approved branch into `main` (PR or clean merge commit).
    - Confirm clean working tree on `main` and re-run `npm run check`.
-2. **Apply any new SQL migrations to Production D1 first (if added in this release):**
+2. **Apply any new SQL migrations to Production D1 first (if added in this release).** Before `0005_protect_audit_logs.sql`, take the backup in [Runbook Section 3.6](./deployment-runbook.md):
    ```bash
    npm run db:migrate:prod
    npx wrangler d1 migrations list thaiphc-portal-db-prod --remote

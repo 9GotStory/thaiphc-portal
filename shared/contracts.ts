@@ -2,6 +2,7 @@ export type AppEnvironment = "local" | "staging" | "production";
 
 export type AuthMode = "cloudflare_access" | "local_dev";
 
+/** The only list of allowed action types: the database accepts any text (ADR-0005). */
 export type AuditActionType =
   | "SYNC_START"
   | "SYNC_COMPLETE"
