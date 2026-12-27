@@ -2817,14 +2817,27 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
       return d1.db.prepare("SELECT * FROM sync_runs WHERE run_id = ?").bind(runId).first();
     }
 
-    /** Lets another request in after the given request has read the run, but before it changes it. */
-    async function sendWhile(send: () => Promise<Response>, act: () => Promise<void>) {
+    /**
+     * Lets another request in after the given request has read the run, just before it changes it, or
+     * just after.
+     */
+    async function sendWhile(
+      send: () => Promise<Response>,
+      act: () => Promise<void>,
+      moment: "before" | "after" = "before",
+    ) {
       const harness = d1;
       const slowDb = {
         prepare: (sql: string) => harness.db.prepare(sql),
         batch: async (statements: D1PreparedStatement[]) => {
-          await act();
-          return harness.db.batch(statements);
+          if (moment === "before") {
+            await act();
+          }
+          const results = await harness.db.batch(statements);
+          if (moment === "after") {
+            await act();
+          }
+          return results;
         },
       } as unknown as D1Database;
       d1 = { ...harness, db: slowDb };
@@ -2945,6 +2958,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
         async () => {
           expect((await post(`${runId}/pause`)).status).toBe(200);
         },
+        "after",
       );
       expect(retried.status).toBe(200);
       expect(await retried.json()).toMatchObject({
@@ -2961,6 +2975,191 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
         done: true,
         run: { succeededCount: 3, failedCount: 0 },
       });
+    });
+
+    describe("another request that lands during Retry Failed", () => {
+      const FAILING_PROFILE = "/api/v1/osm/osm-5406-002";
+
+      /** A run with one failed volunteer: completed, or still with 3 volunteers in its queue. */
+      async function createRunWithFailure(status: "COMPLETED" | "RUNNING" | "PAUSED") {
+        const portal = createSyncPortal(status === "COMPLETED" ? 3 : 23);
+        const { state, post, plan } = portal;
+        const runId = await plan();
+        state.failingPath = FAILING_PROFILE;
+        expect((await post(`${runId}/step`)).status).toBe(200);
+        state.failingPath = null;
+        if (status === "PAUSED") {
+          expect((await post(`${runId}/pause`)).status).toBe(200);
+        }
+        expect(await readRunStatus(runId)).toBe(status);
+        state.nowMs += status === "RUNNING" ? FIFTEEN_MINUTES_MS : 1000;
+        return { ...portal, runId };
+      }
+
+      async function readQueue(runId: string) {
+        const rows = await d1.db
+          .prepare(
+            "SELECT status, COUNT(*) AS total FROM sync_queue WHERE run_id = ? GROUP BY status",
+          )
+          .bind(runId)
+          .all<{ status: string; total: number }>();
+        return Object.fromEntries(rows.results.map((row) => [row.status, row.total]));
+      }
+
+      async function readActions(runId: string) {
+        return (await readEvents(runId)).map(([action]) => action);
+      }
+
+      it.each(["before", "after"] as const)(
+        "leaves nobody pending in a completed run when a step lands just %s the change",
+        async (moment) => {
+          const { post, runId } = await createRunWithFailure("COMPLETED");
+
+          const retried = await sendWhile(
+            () => post(`${runId}/retry-failed`),
+            async () => {
+              const step = await post(`${runId}/step`);
+              expect(step.status).toBe(moment === "before" ? 409 : 200);
+            },
+            moment,
+          );
+          expect(retried.status).toBe(200);
+          const answer = await retried.json();
+
+          if (moment === "before") {
+            expect(answer).toMatchObject({
+              requeuedCount: 1,
+              run: { status: "RUNNING", processedCount: 2, failedCount: 0, remainingPending: 1 },
+            });
+            expect(await readQueue(runId)).toEqual({ DONE: 2, PENDING: 1 });
+            expect(await (await post(`${runId}/step`)).json()).toMatchObject({ done: true });
+          } else {
+            expect(answer).toMatchObject({
+              requeuedCount: 1,
+              run: { status: "COMPLETED", succeededCount: 3, failedCount: 0, remainingPending: 0 },
+            });
+          }
+          expect(await readQueue(runId)).toEqual({ DONE: 3 });
+          expect(await readRun(runId)).toMatchObject({ status: "COMPLETED", succeeded_count: 3 });
+          expect(await readActions(runId)).toEqual([
+            "SYNC_START",
+            "SYNC_COMPLETE",
+            "SYNC_START",
+            "SYNC_COMPLETE",
+          ]);
+        },
+      );
+
+      it.each(["COMPLETED", "RUNNING", "PAUSED"] as const)(
+        "lets only one of two operators retry the same %s run",
+        async (status) => {
+          const { state, post, runId } = await createRunWithFailure(status);
+
+          state.operatorEmail = OPERATOR_B;
+          const slower = await sendWhile(
+            () => post(`${runId}/retry-failed`),
+            async () => {
+              state.operatorEmail = OPERATOR_A;
+              expect((await post(`${runId}/retry-failed`)).status).toBe(200);
+            },
+          );
+          expect(slower.status).toBe(409);
+          expect(await slower.json()).toMatchObject({ error: { code: "SYNC_ALREADY_RUNNING" } });
+
+          const retries = (await readAuditRows(["SYNC_START"])).filter(
+            (row) => row.metadata.retryFailed === true,
+          );
+          expect(retries).toMatchObject([
+            { actor_email: OPERATOR_A, target_id: runId, metadata: { requeuedCount: 1 } },
+          ]);
+          expect(await readAuditRows(["SYNC_TAKEOVER"])).toHaveLength(status === "RUNNING" ? 1 : 0);
+          expect(await readQueue(runId)).toEqual(
+            status === "COMPLETED" ? { DONE: 2, PENDING: 1 } : { DONE: 19, PENDING: 4 },
+          );
+        },
+      );
+
+      it("changes nothing when another sync takes the lock first", async () => {
+        const { post, plan, runId } = await createRunWithFailure("COMPLETED");
+        const runBefore = await readRun(runId);
+
+        let otherRunId = "";
+        const retried = await sendWhile(
+          () => post(`${runId}/retry-failed`),
+          async () => {
+            otherRunId = await plan();
+          },
+        );
+        expect(retried.status).toBe(409);
+        expect(await retried.json()).toMatchObject({
+          error: { code: "SYNC_ALREADY_RUNNING" },
+          activeRun: { runId: otherRunId },
+        });
+        expect(await readRun(runId)).toEqual(runBefore);
+        expect(await readQueue(runId)).toEqual({ DONE: 2, FAILED: 1 });
+        expect(await readActions(runId)).toEqual(["SYNC_START", "SYNC_COMPLETE"]);
+      });
+
+      it.each(["RUNNING", "PAUSED"] as const)(
+        "keeps a pause that lands just before the change to a %s run, and its failures",
+        async (status) => {
+          const { state, post, runId } = await createRunWithFailure(status);
+
+          const retried = await sendWhile(
+            () => post(`${runId}/retry-failed`),
+            async () => {
+              if (status === "PAUSED") {
+                // Someone resumes it, and the portal pauses it again because signing in fails
+                state.failingPath = SIGN_IN_PATH;
+                expect((await post(`${runId}/step`, { resume: true })).status).toBe(502);
+                state.failingPath = null;
+              } else {
+                expect((await post(`${runId}/pause`)).status).toBe(200);
+              }
+            },
+          );
+          expect(retried.status).toBe(200);
+          expect(await retried.json()).toMatchObject({
+            requeuedCount: 0,
+            run: { status: "PAUSED", processedCount: 20, failedCount: 1, remainingPending: 3 },
+          });
+          expect(await readQueue(runId)).toEqual({ DONE: 19, FAILED: 1, PENDING: 3 });
+          expect(await readActions(runId)).toEqual(
+            status === "PAUSED"
+              ? ["SYNC_START", "SYNC_PAUSE", "SYNC_AUTO_PAUSE"]
+              : ["SYNC_START", "SYNC_PAUSE"],
+          );
+
+          expect(await (await post(`${runId}/retry-failed`)).json()).toMatchObject({
+            requeuedCount: 1,
+            run: { status: "RUNNING", processedCount: 19, failedCount: 0, remainingPending: 4 },
+          });
+        },
+      );
+
+      it.each([0, 1000])(
+        "does not reopen a run whose failures someone else fetched meanwhile (%i ms later)",
+        async (elapsedMs) => {
+          const { state, post, runId } = await createRunWithFailure("COMPLETED");
+          // The heartbeat then differs between the two retries only if the clock moves
+          state.nowMs -= 1000;
+
+          const slower = await sendWhile(
+            () => post(`${runId}/retry-failed`),
+            async () => {
+              state.nowMs += elapsedMs;
+              expect((await post(`${runId}/retry-failed`)).status).toBe(200);
+              expect((await post(`${runId}/step`)).status).toBe(200);
+            },
+          );
+          expect(slower.status).toBe(400);
+          expect(await slower.json()).toMatchObject({ error: { code: "NO_FAILED_ITEMS" } });
+          expect(await readRunStatus(runId)).toBe("COMPLETED");
+          expect(await readQueue(runId)).toEqual({ DONE: 3 });
+          const starts = await readAuditRows(["SYNC_START"]);
+          expect(starts).toHaveLength(2);
+        },
+      );
     });
 
     it("tells the slower of two operators that a silent run has been ended", async () => {
