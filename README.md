@@ -135,7 +135,7 @@ flowchart LR
 
 ```text
 thaiphc-portal/
-├── migrations/          # Forward-only D1 SQL migrations (0001–0004)
+├── migrations/          # Forward-only D1 SQL migrations (0001–0005)
 ├── shared/
 │   └── contracts.ts     # Shared TypeScript contracts, geographic scope, 27 Quality Rules
 ├── worker/

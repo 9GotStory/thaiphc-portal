@@ -86,6 +86,15 @@ describe("Seam 1 — audit log protection (ADR-0005)", () => {
     expect(await insertRow("PII_REVEAL")).toBe(deletedId + 1);
   });
 
+  it("keeps the identifier counter when every row was deleted before the rebuild", async () => {
+    await openDatabaseWithExistingRows();
+    await d1.db.prepare("DELETE FROM audit_logs").run();
+
+    await d1.applyRemainingMigrations();
+
+    expect(await insertRow("PII_REVEAL")).toBe(13);
+  });
+
   it.each([
     ["an update", "UPDATE audit_logs SET actor_email = 'other@moph.go.th' WHERE id = 3"],
     ["an update of every row", "UPDATE audit_logs SET metadata_json = '{}'"],

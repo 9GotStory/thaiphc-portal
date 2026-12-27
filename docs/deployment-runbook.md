@@ -136,37 +136,37 @@ npm run deploy:staging
 
 `0005_protect_audit_logs.sql` replaces the `audit_logs` table (`ADR-0005`). Do this once per database, just before applying it. A new, empty database needs no backup.
 
-The commands show Production. For Staging, use `thaiphc-d1-portal-db-staging` and add `--env staging`.
+The commands show Staging. For Production, use `thaiphc-portal-db-prod` and leave out `--env staging`, and name the export file in step 3 `audit_logs-prod-before-0005.sql`.
 
-1. Choose a time when no operator is working and no `Manual Sync` is `RUNNING`, so that nothing is written between the backup and the migration.
+1. Choose a time when no `District Operator` is working and no `Manual Sync` is `RUNNING`, so that nothing is written between the backup and the migration.
 2. Record the current Time Travel bookmark. This is the backup of the whole database:
    ```bash
-   npx wrangler d1 time-travel info thaiphc-portal-db-prod
+   npx wrangler d1 time-travel info thaiphc-d1-portal-db-staging --env staging
    ```
    Cloudflare keeps it for 7 days on the Workers Free plan and 30 days on Workers Paid.
 3. Export the audit log to a file outside the repository, because the bookmark expires:
    ```bash
-   npx wrangler d1 export thaiphc-portal-db-prod --remote --table audit_logs --output ../audit_logs-before-0005.sql
+   npx wrangler d1 export thaiphc-d1-portal-db-staging --env staging --remote --table audit_logs --output ../audit_logs-staging-before-0005.sql
    ```
-   The file holds operator emails and volunteer identifiers. Keep it where only the portal administrator can read it, and never commit or send it. Keep `--table audit_logs`: a full export would hold every citizen ID and bank account.
+   The file holds operator emails and volunteer identifiers. Keep it where only the Cloudflare account administrator can read it, and never commit or send it. Keep `--table audit_logs`: a full export would hold every citizen ID and bank account.
 4. Record the row count and the lowest and highest `id`:
    ```bash
-   npx wrangler d1 execute thaiphc-portal-db-prod --remote \
+   npx wrangler d1 execute thaiphc-d1-portal-db-staging --env staging --remote \
      --command "SELECT COUNT(*) AS total, MIN(id) AS first_id, MAX(id) AS last_id FROM audit_logs;"
    ```
-5. Apply the migration (`npm run db:migrate:prod`, or `npm run db:migrate:staging`), then run step 4 again. The three numbers must be the same.
+5. Apply the migration (`npm run db:migrate:staging`, or `npm run db:migrate:prod`), then run step 4 again. The three numbers must be the same.
 6. Confirm that the protection is in place. This must list `audit_logs_reject_delete`, `audit_logs_reject_id_reuse` and `audit_logs_reject_update`:
    ```bash
-   npx wrangler d1 execute thaiphc-portal-db-prod --remote \
+   npx wrangler d1 execute thaiphc-d1-portal-db-staging --env staging --remote \
      --command "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'audit_logs' ORDER BY name;"
    ```
 
-**If the migration reports an error:** D1 rolls it back and the old table stays. Repeat step 4 to confirm, and do not restore.
+**If the migration reports an error:** D1 rolls it back and the old table stays. Run step 6 to confirm: no triggers listed means that it was rolled back. Do not restore.
 
-**If the numbers differ:** stop, keep operators out, and restore the bookmark from step 2. This needs the same approval as a Production deployment, because it **returns the whole database to that moment** and discards every sync, `Tracking Note` and audit row written since:
+**If the numbers differ:** stop, keep every `District Operator` out, and restore the bookmark from step 2. On Production this needs the same approval as a Production deployment, because it **returns the whole database to that moment** and discards every sync, `Tracking Note` and audit row written since:
 
 ```bash
-npx wrangler d1 time-travel restore thaiphc-portal-db-prod --bookmark=<bookmark from step 2>
+npx wrangler d1 time-travel restore thaiphc-d1-portal-db-staging --env staging --bookmark=<bookmark from step 2>
 ```
 
 The Worker version deployed before this migration works with the new table, so a Worker rollback needs no database change.
