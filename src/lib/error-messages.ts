@@ -71,6 +71,16 @@ const KNOWN_ERROR_MAP: ReadonlyArray<{
     guidanceTh: "รอให้รอบปัจจุบันเสร็จสิ้นหรือพัก แล้วกดรีเฟรชสถานะ",
   },
   {
+    match: /^SYNC_PLAN_NOT_READY$/i,
+    titleTh: "รอบซิงก์นี้ยังเตรียมคิวไม่เสร็จ",
+    guidanceTh: "รอสักครู่ แล้วกดทำต่อ (Resume) อีกครั้ง",
+  },
+  {
+    match: /^SYNC_PLAN_EXPIRED$/i,
+    titleTh: "รอบซิงก์นี้ถูกยุติ เพราะเตรียมคิวไม่เสร็จในเวลาที่กำหนด",
+    guidanceTh: "เริ่มรอบซิงก์ใหม่",
+  },
+  {
     match: /^(SYNC_EXECUTION_ERROR|NETWORK_ERROR|FETCH_ERROR)$/i,
     titleTh: "การเชื่อมต่อระหว่างการซิงก์ขัดข้อง",
     guidanceTh: "ตรวจสอบอินเทอร์เน็ตแล้วกดทำต่อ (Resume) เพื่อซิงก์ต่อจากรายการที่ค้าง",

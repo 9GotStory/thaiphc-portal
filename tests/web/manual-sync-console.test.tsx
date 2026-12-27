@@ -373,6 +373,72 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
     expect(currentRun).toHaveTextContent(/PAUSED.*sync_mock_001.*0 \/ 40/);
   });
 
+  it("does not resume a run that was paused while it was being planned, until the operator asks", async () => {
+    const user = userEvent.setup();
+    const baseApi = createMockPortalApi();
+    const stepSync = vi.fn<PortalApiClient["stepSync"]>((runId) => baseApi.stepSync(runId));
+    const api: PortalApiClient = {
+      ...baseApi,
+      stepSync,
+      async planSync(request) {
+        const plan = await baseApi.planSync(request);
+        return { ...plan, run: (await baseApi.pauseSync(plan.run.runId)).run };
+      },
+    };
+
+    renderApp(api);
+    await user.click(await screen.findByRole("link", { name: /ซิงก์ข้อมูล ThaiPHC/ }));
+    await user.click(await screen.findByRole("button", { name: /เริ่ม Incremental Sync/i }));
+
+    const resumeButton = await screen.findByRole("button", { name: "ทำต่อ (Resume)" });
+    expect(stepSync).not.toHaveBeenCalled();
+
+    await user.click(resumeButton);
+    await waitFor(() => expect(stepSync).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText("จบรอบการซิงก์")).toBeInTheDocument();
+  });
+
+  it("completes a paused run with nothing left in its Sync Queue when it is resumed", async () => {
+    const user = userEvent.setup();
+    const baseApi = createMockPortalApi();
+    const { run } = await baseApi.planSync({ mode: "INCREMENTAL" });
+    const emptyRun: SyncRunSummary = {
+      ...run,
+      status: "PAUSED",
+      totalQueued: 0,
+      remainingPending: 0,
+    };
+    let current = emptyRun;
+    const stepSync = vi.fn(async (): Promise<SyncStepResponse> => {
+      current = { ...emptyRun, status: "COMPLETED", finishedAtUtc: run.startedAtUtc };
+      return {
+        run: current,
+        batchProcessed: 0,
+        batchSucceeded: 0,
+        batchFailed: 0,
+        remainingPending: 0,
+        done: true,
+        tokenRefreshed: true,
+      };
+    });
+    const api: PortalApiClient = {
+      ...baseApi,
+      stepSync,
+      getSyncRuns: async () => ({ runs: [current] }),
+      getActiveSync: async () => ({
+        activeRun: current.status === "PAUSED" ? current : null,
+        isStale: false,
+      }),
+    };
+
+    renderApp(api);
+    await user.click(await screen.findByRole("link", { name: /ซิงก์ข้อมูล ThaiPHC/ }));
+    await user.click(await screen.findByRole("button", { name: "ทำต่อ (Resume)" }));
+
+    await waitFor(() => expect(stepSync).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "ทำต่อ (Resume)" })).toBeNull());
+  });
+
   it("renders all three Sync Mode cards, runs Subdistrict Refresh with selected subdistrict, and requires explicit confirmation dialog before Full Refresh", async () => {
     const user = userEvent.setup();
     const plannedRequests: PlanSyncRequest[] = [];

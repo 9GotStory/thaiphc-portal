@@ -477,6 +477,11 @@ export function ManualSyncConsole({
       recordRun(plan.run);
       setLookupsRefreshed(plan.lookupsRefreshed);
       void queryClient.invalidateQueries({ queryKey: ["sync-runs"] });
+      if (plan.run.status === "PAUSED") {
+        // Paused while it was being planned: stepping it would resume it
+        await pauseAndStopLoop(plan.run);
+        return plan.run.runId;
+      }
       await executeStepLoop(plan.run, plan.done);
       return plan.run.runId;
     });
@@ -507,7 +512,8 @@ export function ManualSyncConsole({
     setLiveRun(runToResume);
     setLookupsRefreshed(null);
     void runSyncOperation("กำลังเชื่อมต่อคิวซิงก์และทำงานต่อจากรายการที่ค้าง...", async () => {
-      await executeStepLoop(runToResume, runToResume.remainingPending === 0);
+      // Even with nothing left in the queue, the run needs one step to complete
+      await executeStepLoop(runToResume, false);
       return runToResume.runId;
     });
   }
