@@ -270,7 +270,7 @@ Complete every check on the deployed **Staging** Worker (`thaiphc-staging`) and 
 
 ### 5.4 Dual-Mode Client-Side Excel Export & Security Hygiene
 - [ ] **`Safe Handoff Export` (for รพ.สต.):** Downloads `.xlsx` in browser containing masked `citizen_id`, Thai missing-fields summary, latest `Tracking Note`, plain-text (`@`) identifier columns, formula-injection neutralization, and **strictly zero** raw citizen IDs, bank account numbers, spouse, or children data; writes `EXPORT_SAFE` to `audit_logs`.
-- [ ] **`Full Audit Export` (for สสอ.):** Downloads `.xlsx` in both 8-sheet 6-section and 1-sheet audit layouts with leading zeros preserved as text (`@`) and formula neutralization; writes `EXPORT_FULL` to `audit_logs`. The 11th export within 24 hours shows the limit message and downloads nothing, while `Safe Handoff Export` still works.
+- [ ] **`Full Audit Export` (for สสอ.):** Downloads `.xlsx` in both 8-sheet 6-section and 1-sheet audit layouts with leading zeros preserved as text (`@`) and formula neutralization; writes `EXPORT_FULL` to `audit_logs`. The 11th export within 24 hours shows the limit message, with `พรุ่งนี้` before the time when the next export is possible only after midnight, and downloads nothing, while `Safe Handoff Export` still works.
 - [ ] **Browser & Storage Hygiene:** DevTools confirms zero entries in `localStorage`, `sessionStorage`, or portal-set cookies, zero console errors, and zero leaked ThaiPHC credentials, JWTs, or unmasked PII in logs or error banners.
 - [ ] **`thaiphc-data-connector` Untouched:** Confirm the existing GAS + Google Sheets connector remains completely unmodified and passing its own checks.
 

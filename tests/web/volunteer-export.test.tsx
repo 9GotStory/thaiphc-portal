@@ -733,6 +733,7 @@ describe("Seam 2 — Dual-Mode Export Modal UI (Volunteer Audit Workspace & Qual
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
+    vi.useRealTimers();
     URL.createObjectURL = originalCreateObjectURL;
     URL.revokeObjectURL = originalRevokeObjectURL;
     vi.restoreAllMocks();
@@ -1191,6 +1192,8 @@ describe("Seam 2 — Dual-Mode Export Modal UI (Volunteer Audit Workspace & Qual
   });
 
   it("shows when the next Full Audit Export is possible after the limit, and still offers Safe Handoff Export", async () => {
+    // 15:00 in Thailand, the day before the next possible export
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-27T08:00:00.000Z") });
     const user = userEvent.setup();
     const api = createMockPortalApi();
     vi.spyOn(api, "getDashboardSummary").mockResolvedValue(DASHBOARD_FOR_EXPORT);
@@ -1201,7 +1204,7 @@ describe("Seam 2 — Dual-Mode Export Modal UI (Volunteer Audit Workspace & Qual
           429,
           "ACTION_LIMIT_REACHED",
           "The EXPORT_FULL limit for this operator is used up.",
-          // Midnight in Thailand
+          // Midnight in Thailand, which already belongs to the next day
           { retryAtUtc: "2026-12-27T17:00:00.000Z" },
         ),
       )
@@ -1218,7 +1221,7 @@ describe("Seam 2 — Dual-Mode Export Modal UI (Volunteer Audit Workspace & Qual
     await user.click(within(dialog).getByRole("button", { name: /ยืนยันดาวน์โหลด Full Audit/ }));
 
     const alert = await within(dialog).findByRole("alert");
-    expect(alert.textContent).toBe("ใช้ครบจำนวนที่กำหนดแล้ว ลองใหม่ได้เวลา 00:00 น.");
+    expect(alert.textContent).toBe("ใช้ครบจำนวนที่กำหนดแล้ว ลองใหม่ได้พรุ่งนี้เวลา 00:00 น.");
     expect(URL.createObjectURL).not.toHaveBeenCalled();
     // One attempt sends one request: the workbook choice never reaches the Worker.
     expect(exportRequest).toHaveBeenCalledTimes(1);
