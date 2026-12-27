@@ -1,5 +1,5 @@
 import type { D1Database, D1PreparedStatement } from "@cloudflare/workers-types";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../../worker/app.ts";
 import type { WorkerEnv } from "../../worker/env.ts";
 import { portalRequest } from "./helpers/portal-request.ts";
@@ -2038,6 +2038,8 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
       nowMs: Date.parse("2026-11-26T10:00:00.000Z"),
       sessionKey: TEST_SYNC_ENC_KEY as string | undefined,
       failingPath: null as string | null,
+      /** Replaces the answer of ThaiPHC for the paths that the test chooses. */
+      answerInstead: (() => null) as (path: string) => Response | null,
       /** Runs before ThaiPHC answers, to act while the portal waits for it. */
       beforeAnswer: (async () => {}) as (path: string) => Promise<void>,
     };
@@ -2049,7 +2051,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
         if (url.pathname === state.failingPath) {
           return new Response("secret-upstream-body", { status: 502 });
         }
-        return server.fetchImpl(input, init);
+        return state.answerInstead(url.pathname) ?? server.fetchImpl(input, init);
       },
       now: () => state.nowMs,
     });
@@ -2094,6 +2096,14 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
         ...row,
         metadata: JSON.parse(metadata_json) as Record<string, unknown>,
       }));
+  }
+
+  async function readFailures(runId: string) {
+    const rows = await d1.db
+      .prepare("SELECT osm_id, last_error_code FROM sync_queue WHERE run_id = ? AND status = ?")
+      .bind(runId, "FAILED")
+      .all<{ osm_id: string; last_error_code: string }>();
+    return rows.results;
   }
 
   async function readRunStatus(runId: string) {
@@ -2792,6 +2802,224 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
       expect((await post(`${runId}/step`)).status).toBe(502);
       expect(await readRunStatus(runId)).toBe("RUNNING");
       expect(await readAuditRows(["SYNC_AUTO_PAUSE"])).toEqual([]);
+    });
+  });
+
+  describe("ThaiPHC responses that never finish", () => {
+    const PROFILE_PATH = "/api/v1/osm/osm-5406-002";
+    const REFRESH_PATH = "/api/v1/auth/token/refresh";
+    const realSetTimeout = setTimeout;
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /** Sends its headers and the start of a body at once, but never the end. */
+    function neverFinish(status = 200): Response {
+      const start = new TextEncoder().encode('{"note":"secret-upstream-body');
+      return new Response(
+        new ReadableStream<Uint8Array>({ start: (controller) => controller.enqueue(start) }),
+        { status },
+      );
+    }
+
+    /** Sends a little more every second, so that it is never silent for long. */
+    function keepTrickling(): Response {
+      const more = new TextEncoder().encode(" ");
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          async pull(controller) {
+            await new Promise((resolve) => setTimeout(resolve, 1000));
+            controller.enqueue(more);
+          },
+        }),
+      );
+    }
+
+    /** Lets up to five simulated minutes pass until the portal answers. */
+    async function waitForAnswer(pending: Promise<Response>) {
+      let response: Response | null = null;
+      void pending.then((answer) => {
+        response = answer;
+      });
+      let seconds = 0;
+      while (response === null && seconds < 300) {
+        await vi.advanceTimersByTimeAsync(1000);
+        // The local database answers in real time
+        await new Promise((resolve) => realSetTimeout(resolve, 10));
+        seconds += 1;
+      }
+      expect(response, "still waiting after five simulated minutes").not.toBeNull();
+      return pending;
+    }
+
+    it.each([
+      ["stops midway", neverFinish],
+      ["keeps trickling", keepTrickling],
+      ["is an error that stops midway", () => neverFinish(502)],
+    ])(
+      "fails only the volunteer whose response %s, and a retry succeeds",
+      async (_label, answer) => {
+        const { state, post, plan } = createSyncPortal(3);
+        const runId = await plan();
+        state.answerInstead = (path) => (path === PROFILE_PATH ? answer() : null);
+
+        const step = await waitForAnswer(post(`${runId}/step`));
+        expect(await step.json()).toMatchObject({
+          done: true,
+          batchSucceeded: 2,
+          batchFailed: 1,
+          run: { status: "COMPLETED" },
+        });
+        expect(await readFailures(runId)).toEqual([
+          { osm_id: "osm-5406-002", last_error_code: "TIMEOUT" },
+        ]);
+
+        state.answerInstead = () => null;
+        expect((await post(`${runId}/retry-failed`)).status).toBe(200);
+        const retried = await post(`${runId}/step`);
+        expect(await retried.json()).toMatchObject({ done: true, run: { succeededCount: 3 } });
+      },
+    );
+
+    it.each([
+      [SIGN_IN_PATH, "UPSTREAM_LOGIN_TIMEOUT"],
+      ["/api/v1/lookups/banks", "LOOKUP_FETCH_FAILED_BANKS"],
+      ["/api/v1/dashboard/assignments", "ASSIGNMENTS_FETCH_FAILED_TIMEOUT"],
+    ])("ends planning when %s never finishes, and a new sync can start", async (path, code) => {
+      const { state, post, plan } = createSyncPortal(3);
+      state.answerInstead = (requested) => (requested === path ? neverFinish() : null);
+
+      const response = await waitForAnswer(post("plan"));
+      expect(response.status).toBe(502);
+      const body = await response.text();
+      expect(JSON.parse(body)).toMatchObject({ error: { code } });
+      expect(body).not.toContain("secret-upstream-body");
+      expect(await readAuditRows(["SYNC_FAIL"])).toMatchObject([{ metadata: { errorCode: code } }]);
+
+      state.answerInstead = () => null;
+      expect(await readRunStatus(await plan())).toBe("RUNNING");
+    });
+
+    it("pauses the run when neither refreshing nor signing in finishes, and resumes later", async () => {
+      const { state, post, plan } = createSyncPortal(3);
+      const runId = await plan();
+      state.nowMs += 10 * 60 * 1000;
+      state.answerInstead = (path) =>
+        [REFRESH_PATH, SIGN_IN_PATH].includes(path) ? neverFinish() : null;
+
+      expect((await waitForAnswer(post(`${runId}/step`))).status).toBe(502);
+      expect(await readRunStatus(runId)).toBe("PAUSED");
+
+      state.answerInstead = () => null;
+      const resumed = await post(`${runId}/step`);
+      expect(await resumed.json()).toMatchObject({ done: true, run: { succeededCount: 3 } });
+    });
+  });
+
+  describe("size of ThaiPHC responses", () => {
+    const MIB = 1024 * 1024;
+
+    /** Valid JSON that ends in one long text, sent in chunks of 1 MiB. */
+    function respondInChunks(payload: Record<string, unknown>, paddingMib: number) {
+      const progress = { sentMib: 0, cancelled: false };
+      const encoder = new TextEncoder();
+      const text = JSON.stringify({ ...payload, padding: "" });
+      const stream = new ReadableStream<Uint8Array>({
+        start: (controller) => controller.enqueue(encoder.encode(text.slice(0, -2))),
+        pull(controller) {
+          if (progress.sentMib === paddingMib) {
+            controller.enqueue(encoder.encode('"}'));
+            controller.close();
+            return;
+          }
+          controller.enqueue(encoder.encode("secret".padEnd(MIB, "x")));
+          progress.sentMib += 1;
+        },
+        cancel: () => {
+          progress.cancelled = true;
+        },
+      });
+      return { response: new Response(stream), progress };
+    }
+
+    it("refuses a profile over 8 MiB without reading the rest, and a retry succeeds", async () => {
+      const { state, post, plan } = createSyncPortal(3);
+      const runId = await plan();
+      const tooLarge = respondInChunks(buildDetailPayload(makeVolunteerFixtures(2)[1]!), 30);
+      state.answerInstead = (path) => (path.endsWith("osm-5406-002") ? tooLarge.response : null);
+
+      const step = await post(`${runId}/step`);
+      const body = await step.text();
+      expect(JSON.parse(body)).toMatchObject({ done: true, batchSucceeded: 2, batchFailed: 1 });
+      expect(body).not.toContain("secret");
+      expect(await readFailures(runId)).toEqual([
+        { osm_id: "osm-5406-002", last_error_code: "RESPONSE_TOO_LARGE" },
+      ]);
+      expect(tooLarge.progress.cancelled).toBe(true);
+      expect(tooLarge.progress.sentMib).toBeLessThan(12);
+
+      state.answerInstead = () => null;
+      expect((await post(`${runId}/retry-failed`)).status).toBe(200);
+      const retried = await post(`${runId}/step`);
+      expect(await retried.json()).toMatchObject({ done: true, run: { succeededCount: 3 } });
+    });
+
+    it("ends planning when the assignments page is too large, without its contents", async () => {
+      const { state, post } = createSyncPortal(3);
+      state.answerInstead = (path) =>
+        path === "/api/v1/dashboard/assignments" ? respondInChunks({}, 9).response : null;
+
+      const response = await post("plan");
+      expect(response.status).toBe(502);
+      const body = await response.text();
+      const code = "ASSIGNMENTS_FETCH_FAILED_RESPONSE_TOO_LARGE";
+      expect(JSON.parse(body)).toMatchObject({ error: { code } });
+      expect(body).not.toContain("secret");
+      const failures = await readAuditRows(["SYNC_FAIL"]);
+      expect(failures).toMatchObject([{ metadata: { errorCode: code } }]);
+      expect(JSON.stringify(failures)).not.toContain("secret");
+    });
+
+    it("accepts a profile just under 8 MiB", async () => {
+      const { state, post, plan } = createSyncPortal(1);
+      const runId = await plan();
+      const large = respondInChunks(buildDetailPayload(makeVolunteerFixtures(1)[0]!), 7);
+      state.answerInstead = (path) => (path.endsWith("osm-5406-001") ? large.response : null);
+
+      const step = await post(`${runId}/step`);
+      expect(await step.json()).toMatchObject({ done: true, run: { succeededCount: 1 } });
+    });
+
+    it("keeps Thai text whole when a response arrives in pieces that split its characters", async () => {
+      const { state, post, plan } = createSyncPortal(1);
+      const runId = await plan();
+      const bytes = new TextEncoder().encode(
+        JSON.stringify(buildDetailPayload(makeVolunteerFixtures(1)[0]!)),
+      );
+      state.answerInstead = (path) =>
+        path.endsWith("osm-5406-001")
+          ? new Response(
+              new ReadableStream<Uint8Array>({
+                start(controller) {
+                  for (let at = 0; at < bytes.length; at += 7) {
+                    controller.enqueue(bytes.slice(at, at + 7));
+                  }
+                  controller.close();
+                },
+              }),
+            )
+          : null;
+
+      expect((await post(`${runId}/step`)).status).toBe(200);
+      const profile = await d1.db
+        .prepare("SELECT full_name FROM osm_profiles")
+        .first<{ full_name: string }>();
+      expect(profile?.full_name).toBe("นายอาสา001 อำเภอสอง");
     });
   });
 });

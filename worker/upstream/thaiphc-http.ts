@@ -33,7 +33,15 @@ function buildHardcodedUrl(pathAndQuery: string): string {
   return url.toString();
 }
 
-const DEFAULT_UPSTREAM_TIMEOUT_MS = 15_000;
+/** Covers a whole call: connecting, the headers and the complete body. */
+const UPSTREAM_TIMEOUT_MS = 15_000;
+
+/**
+ * The largest normal response should be an assignments page of 1,000 volunteers, so this allows
+ * about 8 KiB for each. That is an estimate: no real response was measured. Four calls run at a
+ * time, and a Worker has 128 MB of memory, so check that before raising it.
+ */
+const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 
 function isTimeoutError(error: unknown): boolean {
   if (typeof error !== "object" || error === null || !("name" in error)) {
@@ -43,69 +51,104 @@ function isTimeoutError(error: unknown): boolean {
   return name === "TimeoutError" || name === "AbortError";
 }
 
+/** Reads a whole body as UTF-8. Returns null, and stops reading, once it is over the maximum. */
+async function readLimitedBody(
+  response: Response,
+): Promise<{ text: string; byteLength: number } | null> {
+  let text = "";
+  let byteLength = 0;
+  if (!response.body) {
+    return { text, byteLength };
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) {
+      return { text: text + decoder.decode(), byteLength };
+    }
+    byteLength += value.byteLength;
+    if (byteLength > MAX_RESPONSE_BYTES) {
+      // Not awaited: the refusal does not depend on how the connection closes.
+      reader.cancel().catch(() => {});
+      return null;
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+}
+
 export async function executeUpstreamCall(
   fetchImpl: typeof fetch,
   pathAndQuery: string,
-  init: RequestInit,
+  init: Omit<RequestInit, "signal" | "redirect">,
 ): Promise<RawUpstreamCallResult> {
   const url = buildHardcodedUrl(pathAndQuery);
   const startedAt = Date.now();
-  const controller = init.signal ? null : new AbortController();
-  const timeoutId = controller
-    ? setTimeout(() => {
-        controller.abort();
-      }, DEFAULT_UPSTREAM_TIMEOUT_MS)
-    : null;
+  const elapsedMs = () => Math.max(0, Date.now() - startedAt);
 
-  let response: Response;
+  const controller = new AbortController();
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  // Aborting closes the connection. Racing against this promise ends the wait even if a read ignores it.
+  const deadline = new Promise<never>((_, reject) => {
+    timeoutId = setTimeout(() => {
+      const timeout = new DOMException("ThaiPHC did not finish in time", "TimeoutError");
+      reject(timeout);
+      controller.abort(timeout);
+    }, UPSTREAM_TIMEOUT_MS);
+  });
+
   try {
-    response = await fetchImpl(url, {
-      ...init,
-      signal: init.signal ?? controller?.signal,
-      redirect: "manual",
-    });
-  } catch (error) {
-    return makeFailure(
-      isTimeoutError(error) ? "TIMEOUT" : "NETWORK_ERROR",
-      Math.max(0, Date.now() - startedAt),
-    );
-  } finally {
-    if (timeoutId !== null) {
-      clearTimeout(timeoutId);
+    let response: Response;
+    try {
+      response = await Promise.race([
+        fetchImpl(url, { ...init, signal: controller.signal, redirect: "manual" }),
+        deadline,
+      ]);
+    } catch (error) {
+      return makeFailure(isTimeoutError(error) ? "TIMEOUT" : "NETWORK_ERROR", elapsedMs());
     }
-  }
 
-  const latencyMs = Math.max(0, Date.now() - startedAt);
-  const status = response.status;
+    const latencyMs = elapsedMs();
+    const status = response.status;
 
-  if (status >= 300 && status < 400) {
-    return makeFailure("REDIRECT_REJECTED", latencyMs, status);
-  }
+    if (status >= 300 && status < 400) {
+      return makeFailure("REDIRECT_REJECTED", latencyMs, status);
+    }
 
-  let rawBody: string;
-  try {
-    rawBody = await response.text();
-  } catch {
-    return makeFailure("BODY_READ_ERROR", latencyMs, status);
-  }
+    let body: Awaited<ReturnType<typeof readLimitedBody>>;
+    try {
+      body = await Promise.race([readLimitedBody(response), deadline]);
+    } catch (error) {
+      return makeFailure(
+        isTimeoutError(error) ? "TIMEOUT" : "BODY_READ_ERROR",
+        elapsedMs(),
+        status,
+      );
+    }
 
-  const responseBytes = new TextEncoder().encode(rawBody).byteLength;
+    if (!body) {
+      return makeFailure("RESPONSE_TOO_LARGE", latencyMs, status);
+    }
+    const responseBytes = body.byteLength;
 
-  if (status < 200 || status >= 300) {
-    return makeFailure(`HTTP_${status}`, latencyMs, status, responseBytes);
-  }
+    if (status < 200 || status >= 300) {
+      return makeFailure(`HTTP_${status}`, latencyMs, status, responseBytes);
+    }
 
-  try {
-    const parsed: unknown = JSON.parse(rawBody);
-    return {
-      ok: true,
-      httpStatus: status,
-      latencyMs,
-      responseBytes,
-      errorCode: null,
-      json: parsed,
-    };
-  } catch {
-    return makeFailure("INVALID_JSON", latencyMs, status, responseBytes);
+    try {
+      const parsed: unknown = JSON.parse(body.text);
+      return {
+        ok: true,
+        httpStatus: status,
+        latencyMs,
+        responseBytes,
+        errorCode: null,
+        json: parsed,
+      };
+    } catch {
+      return makeFailure("INVALID_JSON", latencyMs, status, responseBytes);
+    }
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
