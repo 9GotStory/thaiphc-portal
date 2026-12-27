@@ -20,7 +20,7 @@ export type SignInRefusalReason =
   | "LOCAL_DEV_AUTH_FORBIDDEN"
   | "LOCAL_DEV_AUTH_INVALID_CONFIG";
 
-/** A refused sign-in is not an audit row, because there is no verified operator (ADR-0005). */
+/** A refused sign-in is not an audit row, because there is no verified operator. */
 export function logRefusedSignIn(reason: SignInRefusalReason): void {
   console.warn({ event: "SIGN_IN_REFUSED", reason });
 }

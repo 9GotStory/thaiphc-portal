@@ -254,7 +254,6 @@ Complete every check on the deployed **Staging** Worker (`thaiphc-staging`) and 
 - [ ] **Authorized Email OTP Login:** At least two Song district `District Operator` emails sign in cleanly via Email One-Time PIN (without Cloudflare accounts) and see `STAGING`, `จ.แพร่ 54 / อ.สอง 5406`, and their email in the top navigation bar.
 - [ ] **Access Cookie Settings:** In DevTools, the portal's `CF_Authorization` cookie shows `SameSite=Lax` and `HttpOnly`. After the session ends, signing in again returns the operator to the portal without a redirect loop.
 - [ ] **Gate 0 Egress Probe (`GO_CANDIDATE`):** Running Gate 0 on Staging confirms `login`, `assignments`, and `singleProfile` return HTTP 200 with `outOfScopeCount === 0`, `withinGeographicScope5406 === true`, redirects disabled, and zero PII returned.
-
 - [ ] **No Search Text in Workers Logs:** The check in Section 8.2 passes with synthetic search text.
 
 ### 5.2 Manual Sync, Resilience & D1 Schema Integrity
@@ -437,7 +436,7 @@ The result shows note text in full, which can include personal data. `saved_by` 
 
 ## 8. Workers Logs
 
-Refused sign-ins are in Workers Logs, not in `audit_logs`, because there is no verified `District Operator` to name (`ADR-0005`). Cloudflare keeps Workers Logs for up to 7 days. Only the Cloudflare account can read them.
+Refused sign-ins are in Workers Logs, not in `audit_logs`, because there is no verified `District Operator` to name. Cloudflare keeps Workers Logs for up to 7 days. Only the Cloudflare account can read them.
 
 Open the Cloudflare dashboard → **Workers & Pages → Observability** and choose the Worker: `thaiphc-staging` or `thaiphc`. The settings are in `wrangler.jsonc` and take effect on the next deployment. Do not change them in the dashboard, because the next deployment replaces them.
 
@@ -467,7 +466,7 @@ Do this after the first Staging deployment with these settings, and again whenev
 2. In **Observability**, choose `thaiphc-staging` and the last 15 minutes. Find the `GET` entries for `/api/volunteers`. **There must be at least three.** With no entries the check proves nothing: wait a minute and refresh.
 3. Open each entry. The URL must end at `/api/volunteers`, with no `?` or anything after it. No other field, such as `search`, may show the query.
 4. Search all fields for `zzlogcheck`, for `1540600000011`, for `ทดสอบล็อก`, and for `%E0%B8%97%E0%B8%94%E0%B8%AA%E0%B8%AD%E0%B8%9A`, which is how a URL writes `ทดสอบ`. Each must find nothing.
-5. Download a `Safe Handoff Export` while `zzlogcheck` is in the search box, and repeat steps 3 and 4 for the `POST` entry of `/api/export/volunteers`.
+5. Clear the search box, choose one subdistrict, and download a `Safe Handoff Export`. (An export needs at least one volunteer, so the made-up text cannot be used here.) Its `POST` entry must end at `/api/export/volunteers`, with no `?`. The portal always sends `?mode=…` there, so this shows that the query was removed.
 
 If any search text appears, do not release to Production. Record in the ticket only which field showed it, not a copy of the entry.
 

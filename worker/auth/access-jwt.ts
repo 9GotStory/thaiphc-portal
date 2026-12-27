@@ -17,6 +17,13 @@ export type AccessJwtVerifier = (params: VerifyAccessJwtParams) => Promise<Verif
 class AccessKeysUnavailableError extends Error {}
 class AccessEmailMissingError extends Error {}
 
+/** The keys were loaded, but the token names none of them, or no key at all. */
+function isKeyNotIdentifiedError(error: unknown): boolean {
+  return (
+    error instanceof errors.JWKSNoMatchingKey || error instanceof errors.JWKSMultipleMatchingKeys
+  );
+}
+
 /** Names why a token was refused, without repeating anything from the token. */
 export function classifyAccessJwtError(error: unknown): SignInRefusalReason {
   if (error instanceof AccessKeysUnavailableError) {
@@ -34,10 +41,13 @@ export function classifyAccessJwtError(error: unknown): SignInRefusalReason {
   if (error instanceof errors.JWTClaimValidationFailed && error.claim === "iss") {
     return "ACCESS_JWT_WRONG_ISSUER";
   }
-  if (error instanceof errors.JWKSNoMatchingKey) {
+  if (isKeyNotIdentifiedError(error)) {
     return "ACCESS_JWT_UNKNOWN_KEY";
   }
-  if (error instanceof errors.JWSSignatureVerificationFailed) {
+  if (
+    error instanceof errors.JWSSignatureVerificationFailed ||
+    error instanceof errors.JOSEAlgNotAllowed
+  ) {
     return "ACCESS_JWT_BAD_SIGNATURE";
   }
   if (error instanceof errors.JWSInvalid || error instanceof errors.JWTInvalid) {
@@ -52,7 +62,7 @@ function reportUnavailableKeys(getKey: JWTVerifyGetKey): JWTVerifyGetKey {
     try {
       return await getKey(header, token);
     } catch (error) {
-      if (error instanceof errors.JWKSNoMatchingKey) {
+      if (isKeyNotIdentifiedError(error)) {
         throw error;
       }
       throw new AccessKeysUnavailableError("Access signing keys could not be loaded", {

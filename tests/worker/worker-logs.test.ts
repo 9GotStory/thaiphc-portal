@@ -21,7 +21,7 @@ interface TokenOptions {
   iss?: string;
   expiresIn?: string;
   notBefore?: string;
-  kid?: string;
+  kid?: string | null;
   key?: CryptoKey;
 }
 
@@ -38,9 +38,13 @@ describe("Seam 1 — what the Worker writes to Workers Logs", () => {
     const trusted = await generateKeyPair("RS256");
     trustedKey = trusted.privateKey;
     otherKey = (await generateKeyPair("RS256")).privateKey;
-    const publicJwk = await exportJWK(trusted.publicKey);
+    // Cloudflare Access publishes two keys at a time, because it rotates them.
+    const next = await generateKeyPair("RS256");
     jwks = createLocalJWKSet({
-      keys: [{ ...publicJwk, kid: "test-key-1", alg: "RS256", use: "sig" }],
+      keys: [
+        { ...(await exportJWK(trusted.publicKey)), kid: "test-key-1", alg: "RS256", use: "sig" },
+        { ...(await exportJWK(next.publicKey)), kid: "test-key-2", alg: "RS256", use: "sig" },
+      ],
     });
   });
 
@@ -73,8 +77,9 @@ describe("Seam 1 — what the Worker writes to Workers Logs", () => {
   }
 
   function signToken(options: TokenOptions = {}): Promise<string> {
+    const kid = options.kid === undefined ? "test-key-1" : options.kid;
     const jwt = new SignJWT({ email: options.email ?? OPERATOR })
-      .setProtectedHeader({ alg: "RS256", kid: options.kid ?? "test-key-1" })
+      .setProtectedHeader({ alg: "RS256", ...(kid === null ? {} : { kid }) })
       .setIssuedAt()
       .setIssuer(options.iss ?? TEAM_DOMAIN)
       .setAudience(options.aud ?? AUD)
@@ -109,6 +114,7 @@ describe("Seam 1 — what the Worker writes to Workers Logs", () => {
       { iss: "https://other.cloudflareaccess.com" },
     ],
     ["uses a key that the team does not publish", "ACCESS_JWT_UNKNOWN_KEY", { kid: "other-key" }],
+    ["names no key", "ACCESS_JWT_UNKNOWN_KEY", { kid: null }],
     ["has no valid email", "ACCESS_JWT_WITHOUT_EMAIL", { email: "not-an-email" }],
     ["is not valid yet", "ACCESS_JWT_INVALID", { notBefore: "5m" }],
   ])("logs one reason when the token %s", async (_label, reason, options) => {
@@ -121,6 +127,14 @@ describe("Seam 1 — what the Worker writes to Workers Logs", () => {
 
   it("logs one reason when the token was signed by someone else", async () => {
     expect((await send(await signToken({ key: otherKey }))).status).toBe(403);
+    expectOnlyRefusal("ACCESS_JWT_BAD_SIGNATURE");
+  });
+
+  it("logs one reason when the token uses a signature method that Access does not", async () => {
+    const token = await new SignJWT({ email: OPERATOR })
+      .setProtectedHeader({ alg: "HS256", kid: "test-key-1" })
+      .sign(new Uint8Array(32));
+    expect((await send(token)).status).toBe(403);
     expectOnlyRefusal("ACCESS_JWT_BAD_SIGNATURE");
   });
 
