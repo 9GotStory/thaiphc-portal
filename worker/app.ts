@@ -136,12 +136,18 @@ export function createApp(deps?: AppDependencies): Hono<AppBindings> {
   });
 
   app.get("/api/volunteers", async (c) => {
+    const operator = c.get("operator");
     try {
-      const response = await listVolunteerAuditRows(c.env.DB, {
-        ...extractVolunteerFilterQueryParams(c),
-        page: c.req.query("page") ?? null,
-        pageSize: c.req.query("pageSize") ?? null,
-      });
+      const response = await listVolunteerAuditRows(
+        c.env.DB,
+        {
+          ...extractVolunteerFilterQueryParams(c),
+          page: c.req.query("page") ?? null,
+          pageSize: c.req.query("pageSize") ?? null,
+        },
+        operator.email,
+        nowFn,
+      );
       return c.json(response, 200);
     } catch (error) {
       return mapVolunteerError(c, error);

@@ -1,4 +1,5 @@
 import {
+  isValidHealthServiceFilterCode,
   UNASSIGNED_HEALTH_SERVICE_CODE,
   UNASSIGNED_HEALTH_SERVICE_LABEL_TH,
   type DashboardFilterHealthServiceOption,
@@ -44,7 +45,7 @@ export interface HealthServiceLookupSource {
 
 /**
  * Builds stable health-service filter options with UNASSIGNED pinned first and assigned
- * facilities sorted in Thai collation order.
+ * facilities sorted in Thai collation order. Leaves out codes that the volunteer filters refuse.
  */
 export function buildHealthServiceFilterOptions(
   lookupRows: readonly HealthServiceLookupSource[],
@@ -78,7 +79,10 @@ export function buildHealthServiceFilterOptions(
     }
   }
 
-  return Array.from(optionMap.values()).sort((a, b) => {
+  const options = Array.from(optionMap.values()).filter(({ code }) =>
+    isValidHealthServiceFilterCode(code),
+  );
+  return options.sort((a, b) => {
     if (a.isUnassigned !== b.isUnassigned) {
       return a.isUnassigned ? -1 : 1;
     }

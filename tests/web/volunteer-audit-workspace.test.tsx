@@ -1,5 +1,5 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -14,7 +14,7 @@ import {
 } from "../../shared/contracts.ts";
 import { App } from "../../src/App.tsx";
 import { createMockPortalApi } from "../../src/api/mock-portal-api.ts";
-import type { PortalApiClient } from "../../src/api/portal-api-client.ts";
+import { PortalApiError, type PortalApiClient } from "../../src/api/portal-api-client.ts";
 
 function renderApp(apiClient: PortalApiClient) {
   const queryClient = new QueryClient({
@@ -162,8 +162,7 @@ function buildMockVolunteerResponse(
       if (
         needle.length > 0 &&
         !item.fullName.includes(needle) &&
-        !(item.osmCode ?? "").includes(needle) &&
-        !(item.citizenIdMasked ?? "").includes(needle)
+        !(item.osmCode ?? "").includes(needle)
       ) {
         return false;
       }
@@ -473,6 +472,73 @@ describe("Seam 2 — Volunteer Audit Workspace, Multi-Filter Search & Dashboard 
     expect(receivedFilters.at(-1)?.presenceStatus).toBe("MISSING_IN_SOURCE");
   });
 
+  it("says that a citizen ID needs all 13 digits", async () => {
+    const user = userEvent.setup();
+    renderApp(createMockPortalApi({ volunteers: buildMockVolunteerResponse }));
+    await user.click(await screen.findByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ }));
+
+    const searchInput = await screen.findByLabelText("ค้นหา อสม.");
+    expect(searchInput).toHaveAccessibleDescription("เลขบัตรประชาชนต้องพิมพ์ครบ 13 หลัก");
+    expect(screen.getByText("เลขบัตรประชาชนต้องพิมพ์ครบ 13 หลัก")).not.toHaveClass("sr-only");
+  });
+
+  it("does not repeat a citizen ID search by itself when the operator returns to the tab or the workspace", async () => {
+    const user = userEvent.setup();
+    const getVolunteers = vi.fn(async (filters?: VolunteerListFilters) =>
+      buildMockVolunteerResponse(filters),
+    );
+    renderApp({ ...createMockPortalApi(), getVolunteers });
+    await user.click(await screen.findByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ }));
+    const searchInput = await screen.findByLabelText("ค้นหา อสม.");
+    const returnToTab = () =>
+      act(async () => {
+        focusManager.setFocused(false);
+        focusManager.setFocused(true);
+      });
+
+    try {
+      await user.type(searchInput, "ปราณี");
+      await screen.findByText(/พบ 1 จาก 3 รายการ/);
+      getVolunteers.mockClear();
+      await returnToTab();
+      // Other searches still refresh, so this test does exercise the return to the tab.
+      await waitFor(() => expect(getVolunteers).toHaveBeenCalledOnce());
+
+      await user.clear(searchInput);
+      await user.type(searchInput, "3-5406-00000-04-4");
+      await screen.findByText(/พบ 0 จาก 3 รายการ/);
+      getVolunteers.mockClear();
+      await returnToTab();
+      expect(getVolunteers).not.toHaveBeenCalled();
+
+      // Reopening the workspace shows the same result without searching again.
+      await user.click(screen.getByRole("link", { name: /แดชบอร์ด/ }));
+      await waitFor(() => expect(searchInput).not.toBeInTheDocument());
+      await user.click(screen.getByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ }));
+      expect(await screen.findByText(/พบ 0 จาก 3 รายการ/)).toBeVisible();
+      expect(getVolunteers).not.toHaveBeenCalled();
+    } finally {
+      focusManager.setFocused(undefined);
+    }
+  });
+
+  it("explains in Thai that the search text is too long", async () => {
+    const user = userEvent.setup();
+    const getVolunteers = vi.fn(async (filters?: VolunteerListFilters) => {
+      if ((filters?.q?.length ?? 0) > 100) {
+        throw new PortalApiError(400, "SEARCH_TEXT_TOO_LONG", "Search text must be at most 100.");
+      }
+      return buildMockVolunteerResponse(filters);
+    });
+    renderApp({ ...createMockPortalApi(), getVolunteers });
+    await user.click(await screen.findByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ }));
+
+    await user.click(await screen.findByLabelText("ค้นหา อสม."));
+    await user.paste("ก".repeat(101));
+
+    expect(await screen.findByText(/คำค้นหายาวเกิน 100 ตัวอักษร/)).toBeVisible();
+  });
+
   it("handles keyboard-operable pagination boundaries and 25 / 50 / 100 page size changes", async () => {
     const user = userEvent.setup();
     const manyVolunteers: VolunteerAuditListItem[] = Array.from({ length: 30 }, (_, idx) => {
@@ -618,6 +684,25 @@ describe("Seam 2 — Volunteer Audit Workspace, Multi-Filter Search & Dashboard 
     expect(listRequests).toHaveBeenLastCalledWith(
       expect.objectContaining({ ruleCode: null, presenceStatus: null, page: 1 }),
     );
+  });
+
+  it("does not offer a Dashboard drill-down that the list would refuse", async () => {
+    const malformed = { healthServiceCode: "รอตรวจสอบ", healthServiceNameTh: "รอตรวจสอบ" };
+    renderApp(
+      createMockPortalApi({
+        dashboardSummary: {
+          ...POPULATED_DASHBOARD,
+          healthServices: [
+            ...POPULATED_DASHBOARD.healthServices,
+            { ...POPULATED_DASHBOARD.healthServices[1]!, ...malformed },
+          ],
+        },
+      }),
+    );
+
+    expect(await screen.findByText("รหัสหน่วยบริการไม่ถูกต้อง")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "ดูรายชื่อ รอตรวจสอบ" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "ดูรายชื่อ รพ.สต.บ้านกลาง" })).toBeEnabled();
   });
 
   it("waits for the confirmed Dashboard scope and opens the matching first page from Critical", async () => {

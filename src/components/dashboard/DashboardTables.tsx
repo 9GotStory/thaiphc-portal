@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
+  isValidHealthServiceFilterCode,
   type DashboardHealthServiceMetric,
   type DashboardSubdistrictMetric,
   type DashboardTopMissingField,
@@ -599,16 +600,22 @@ export function HealthServiceBreakdownTable({
                     {formatNumber(row.warningOnlyCount)}
                   </td>
                   <td className="px-3 py-2.5 text-right">
-                    <button
-                      type="button"
-                      disabled={isScopeUpdating}
-                      onClick={() => onSelectHealthService(row.healthServiceCode)}
-                      aria-label={`ดูรายชื่อ ${row.healthServiceNameTh}`}
-                      className="inline-flex min-h-8 items-center gap-1 rounded-md border border-input bg-card px-2.5 py-1 text-xs font-medium text-foreground transition-colors duration-150 enabled:hover:bg-muted disabled:cursor-wait motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                    >
-                      <span>ดูรายชื่อ</span>
-                      <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    </button>
+                    {isValidHealthServiceFilterCode(row.healthServiceCode) ? (
+                      <button
+                        type="button"
+                        disabled={isScopeUpdating}
+                        onClick={() => onSelectHealthService(row.healthServiceCode)}
+                        aria-label={`ดูรายชื่อ ${row.healthServiceNameTh}`}
+                        className="inline-flex min-h-8 items-center gap-1 rounded-md border border-input bg-card px-2.5 py-1 text-xs font-medium text-foreground transition-colors duration-150 enabled:hover:bg-muted disabled:cursor-wait motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                      >
+                        <span>ดูรายชื่อ</span>
+                        <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      </button>
+                    ) : (
+                      <span className="text-xs leading-normal text-muted-foreground">
+                        รหัสหน่วยบริการไม่ถูกต้อง
+                      </span>
+                    )}
                   </td>
                 </tr>
               ))}

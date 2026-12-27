@@ -730,12 +730,12 @@ describe("Seam 1 — GET /api/volunteers (Pagination, Masking, Labels & Filters)
     });
     expect((await fetchIds("hasNote=false")).ids).toEqual(["osm-flt-004", "osm-flt-003"]);
 
-    // Free-text q search: Thai name, osm_code, raw citizen_id, hyphenated citizen_id, masked citizen_id prefix
+    // Free-text q search: Thai name, osm_code, raw citizen_id, hyphenated citizen_id; the masked form finds nothing
     expect((await fetchIds(`q=${encodeURIComponent("ปราณี")}`)).ids).toEqual(["osm-flt-003"]);
     expect((await fetchIds("q=0054061002")).ids).toEqual(["osm-flt-002"]);
     expect((await fetchIds(`q=${CITIZEN_ID_C}`)).ids).toEqual(["osm-flt-003"]);
     expect((await fetchIds("q=3-5406-00000-04-4")).ids).toEqual(["osm-flt-003"]);
-    expect((await fetchIds("q=3-5406-xxxxx-xx-x")).ids).toEqual(["osm-flt-003"]);
+    expect((await fetchIds("q=3-5406-xxxxx-xx-x")).ids).toEqual([]);
     // SQL LIKE wildcard characters in q must be treated as literals, not match-all
     expect((await fetchIds(`q=${encodeURIComponent("%")}`)).ids).toEqual([]);
 

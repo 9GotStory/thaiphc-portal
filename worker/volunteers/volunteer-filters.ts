@@ -1,8 +1,12 @@
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import {
   isValidAllowanceStatusCode,
+  isValidHealthServiceFilterCode,
   isValidQualityRuleCode,
   isValidSongSubdistrictCode,
+  MAX_VOLUNTEER_SEARCH_LENGTH,
+  parseCompleteCitizenId,
+  UNASSIGNED_HEALTH_SERVICE_CODE,
   type AllowanceStatusCode,
   type PresenceStatus,
   type QualityRuleCode,
@@ -46,6 +50,8 @@ export interface ValidatedVolunteerFilterQuery {
   allowanceStatus: AllowanceStatusCode | null;
   hasNote: boolean | null;
   q: string | null;
+  /** The 13 digits, when `q` is a complete citizen ID. */
+  citizenId: string | null;
 }
 
 export const VOLUNTEER_AUDIT_ORDER_BY_SQL = `ORDER BY
@@ -61,22 +67,23 @@ export const VOLUNTEER_AUDIT_ORDER_BY_SQL = `ORDER BY
   COALESCE(NULLIF(TRIM(p.full_name), ''), NULLIF(TRIM(p.first_name), ''), '') ASC,
   p.osm_id ASC`;
 
-function escapeLikePattern(value: string): string {
-  return value.replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_");
-}
+/** Takes one parameter: the 13 digits. */
+export const CITIZEN_ID_MATCH_SQL = "REPLACE(TRIM(COALESCE(p.citizen_id, '')), '-', '') = ?";
 
-function deriveCitizenSearchPattern(q: string): string | null {
-  const compact = q.replace(/[-\s]/g, "");
-  // Support masked citizen IDs like "1-5406-xxxxx-xx-x" -> prefix "15406%"
-  const maskedMatch = /^(\d{3,12})[xX]+$/.exec(compact);
-  if (maskedMatch?.[1]) {
-    return `${maskedMatch[1]}%`;
-  }
-  // Support formatted citizen IDs with hyphens like "1-5406-00000-01-3" -> "%1540600000013%"
-  if (/^\d{3,13}$/.test(compact) && compact !== q) {
-    return `%${compact}%`;
-  }
-  return null;
+// Text that this search may match in part. Citizen IDs must stay out of this list.
+const PARTIAL_MATCH_EXPRESSIONS = [
+  "COALESCE(p.full_name, '')",
+  "COALESCE(p.first_name, '')",
+  "COALESCE(p.last_name, '')",
+  "(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, ''))",
+  "COALESCE(p.osm_code, '')",
+];
+
+// A village number, or the 8- or 9-digit code of a village in the district.
+const VILLAGE_FILTER_RE = /^(?:\d{1,3}|5406\d{4,5})$/;
+
+export function isValidVillageFilter(value: string): boolean {
+  return VILLAGE_FILTER_RE.test(value);
 }
 
 export function validateVolunteerFilterQuery(
@@ -91,8 +98,24 @@ export function validateVolunteerFilterQuery(
     );
   }
 
+  // Exports copy these two values into the audit log, so neither may carry free text.
   const villageNo = trimOrNull(raw.village);
+  if (villageNo !== null && !isValidVillageFilter(villageNo)) {
+    throw new VolunteerQueryError(
+      400,
+      "INVALID_VILLAGE",
+      "Village filter must be a village number or a Song district village code.",
+    );
+  }
+
   const healthServiceCode = trimOrNull(raw.healthService);
+  if (healthServiceCode !== null && !isValidHealthServiceFilterCode(healthServiceCode)) {
+    throw new VolunteerQueryError(
+      400,
+      "INVALID_HEALTH_SERVICE",
+      `Health service filter must be a health service code or ${UNASSIGNED_HEALTH_SERVICE_CODE}.`,
+    );
+  }
 
   const severityRaw = trimOrNull(raw.severity);
   let severity: VolunteerSeverityFilter | null = null;
@@ -163,6 +186,13 @@ export function validateVolunteerFilterQuery(
   }
 
   const q = trimOrNull(raw.q);
+  if (q !== null && Array.from(q).length > MAX_VOLUNTEER_SEARCH_LENGTH) {
+    throw new VolunteerQueryError(
+      400,
+      "SEARCH_TEXT_TOO_LONG",
+      `Search text must be at most ${MAX_VOLUNTEER_SEARCH_LENGTH} characters.`,
+    );
+  }
 
   return {
     subdistrictCode,
@@ -174,6 +204,7 @@ export function validateVolunteerFilterQuery(
     allowanceStatus,
     hasNote,
     q,
+    citizenId: q === null ? null : parseCompleteCitizenId(q),
   };
 }
 
@@ -241,32 +272,19 @@ export function buildVolunteerWhereClause(query: ValidatedVolunteerFilterQuery):
   }
 
   if (query.q !== null) {
-    const escapedLike = `%${escapeLikePattern(query.q)}%`;
-    const likeClauses = [
-      "COALESCE(p.full_name, '') LIKE ? ESCAPE '\\'",
-      "COALESCE(p.first_name, '') LIKE ? ESCAPE '\\'",
-      "COALESCE(p.last_name, '') LIKE ? ESCAPE '\\'",
-      "(COALESCE(p.first_name, '') || ' ' || COALESCE(p.last_name, '')) LIKE ? ESCAPE '\\'",
-      "COALESCE(p.osm_code, '') LIKE ? ESCAPE '\\'",
-      "COALESCE(p.citizen_id, '') LIKE ? ESCAPE '\\'",
-    ];
-    const likeParams: unknown[] = [
-      escapedLike,
-      escapedLike,
-      escapedLike,
-      escapedLike,
-      escapedLike,
-      escapedLike,
-    ];
+    // LIKE ignores ASCII letter case, and so does LOWER here. D1 limits a LIKE pattern to 50 bytes,
+    // about 16 Thai characters; INSTR has no such limit.
+    const searchClauses = PARTIAL_MATCH_EXPRESSIONS.map(
+      (expression) => `INSTR(LOWER(${expression}), LOWER(?)) > 0`,
+    );
+    params.push(...searchClauses.map(() => query.q));
 
-    const citizenDerivedPattern = deriveCitizenSearchPattern(query.q);
-    if (citizenDerivedPattern !== null) {
-      likeClauses.push("COALESCE(p.citizen_id, '') LIKE ? ESCAPE '\\'");
-      likeParams.push(citizenDerivedPattern);
+    if (query.citizenId !== null) {
+      searchClauses.push(CITIZEN_ID_MATCH_SQL);
+      params.push(query.citizenId);
     }
 
-    conditions.push(`(${likeClauses.join(" OR ")})`);
-    params.push(...likeParams);
+    conditions.push(`(${searchClauses.join(" OR ")})`);
   }
 
   return {

@@ -262,6 +262,7 @@ Complete every check on the deployed **Staging** Worker (`thaiphc-staging`) and 
 ### 5.3 Quality Dashboard, 6-Section Drawer, PII Reveal & Tracking Notes
 - [ ] **Quality Dashboard Accuracy:** District KPIs (`ACTIVE`, `CLEAN`, `CRITICAL`, `WARNING`, `MISSING_IN_SOURCE`), Top Missing Fields chart, 8-subdistrict table, and health-service table (with unassigned volunteers pinned at top) render cleanly and drill down into filtered Volunteer Audit lists.
 - [ ] **Multi-Filter Audit List & Default Masking:** Combinable filters (subdistrict, village, health service, severity, `Quality Rule`, `MISSING_IN_SOURCE`, allowance status, `hasNote`, debounced search) and server-side pagination work cleanly; `citizen_id` renders masked (`1-5406-xxxxx-xx-x`) by default.
+- [ ] **Citizen ID Search:** A complete citizen ID finds its volunteer with and without dashes; 12 digits and the masked form find nobody. The Section 7 query shows who searched and which volunteer was found, or that none was found, and no digits.
 - [ ] **6-Section Drawer & Audited PII Reveal:** All 6 ThaiPHC tabs display resolved Thai lookup labels and inline defect highlights; clicking **แสดงข้อมูลเต็ม** reveals unmasked `citizen_id`, `bank_account_number`, and spouse/children `citizen_id` for that single volunteer only, records `PII_REVEAL` in `audit_logs`, and automatically re-masks when the drawer closes.
 - [ ] **Recorded Profile Views:** Two operators open the same `Volunteer Profile`, and one reopens it within 10 minutes. The Section 7 query lists each operator once.
 - [ ] **Internal `Tracking Note` Persistence:** Creating and editing a `Tracking Note` records `NOTE_UPSERT` in `audit_logs`, displays immediately in the table, survives subsequent `Manual Sync` runs, and never transmits data back to ThaiPHC.
@@ -286,7 +287,7 @@ npx wrangler d1 execute thaiphc-d1-portal-db-staging --env staging --remote \
   --command "UPDATE audit_logs SET action_type = action_type WHERE id = (SELECT MAX(id) FROM audit_logs);"
 ```
 
-Confirm expected audit actions (`GATE0_PROBE`, `SYNC_START`, `SYNC_COMPLETE`, `PROFILE_VIEW`, `PII_REVEAL`, `NOTE_UPSERT`, `EXPORT_SAFE`, `EXPORT_FULL`) are recorded and `remaining_sessions` returns `0` once no runs remain `RUNNING` or `PAUSED`.
+Confirm expected audit actions (`GATE0_PROBE`, `SYNC_START`, `SYNC_COMPLETE`, `PROFILE_VIEW`, `CITIZEN_ID_SEARCH`, `PII_REVEAL`, `NOTE_UPSERT`, `EXPORT_SAFE`, `EXPORT_FULL`) are recorded and `remaining_sessions` returns `0` once no runs remain `RUNNING` or `PAUSED`.
 
 ---
 
@@ -380,3 +381,20 @@ ORDER BY a.created_at_utc DESC;"
 ```
 
 If the same operator reopens the profile within 10 minutes of a recorded view, no new row is added. A profile left open longer can add a row when the page refreshes itself, for example when the operator returns to the tab, so a row does not always mean a new opening. Views from before this event was released were not recorded. Exports are not Profile Views: use the export query above for them. If the volunteer has no รหัส อสม., replace the `p.osm_code` condition with `a.target_id = '<OSM_ID>'`.
+
+**Citizen ID searches** (an empty `osm_id` means that nobody was found):
+
+```bash
+npx wrangler d1 execute thaiphc-portal-db-prod --remote --command "
+SELECT datetime(a.created_at_utc, '+7 hours') AS searched_at_th,
+       a.actor_email,
+       a.target_id AS osm_id,
+       p.osm_code
+FROM audit_logs AS a
+LEFT JOIN osm_profiles AS p ON p.osm_id = a.target_id
+WHERE a.action_type = 'CITIZEN_ID_SEARCH'
+  AND date(a.created_at_utc, '+7 hours') >= date('now', '+7 hours', '-30 days')
+ORDER BY a.created_at_utc DESC;"
+```
+
+Only searches with all 13 digits are recorded, from the list and from exports, and never with the digits. Finding the same volunteer again within 10 minutes of a recorded search adds no new row. Every search that finds nobody adds one, so many of them from one operator in a short time can mean guessing. "Nobody found" applies to the filters in use: the volunteer may exist outside them. Changing a filter or page, saving a `Tracking Note`, or reopening the list after a `Manual Sync` or a few minutes away can repeat the current search and add a row.

@@ -1,3 +1,4 @@
+import { MAX_VOLUNTEER_SEARCH_LENGTH } from "../../shared/contracts.ts";
 import { PortalApiError } from "../api/portal-api-client.ts";
 
 export interface LocalizedErrorAdvice {
@@ -46,6 +47,16 @@ const KNOWN_ERROR_MAP: ReadonlyArray<{
     match: /^(HTTP_429|RATE_LIMITED)$/i,
     titleTh: "ส่งคำขอไปยังระบบต้นทาง ThaiPHC ถี่เกินกำหนด",
     guidanceTh: "พัก 2–3 นาที แล้วกดทำต่อหรือลองใหม่เฉพาะรายการที่ล้มเหลว",
+  },
+  {
+    match: /^SEARCH_TEXT_TOO_LONG$/i,
+    titleTh: `คำค้นหายาวเกิน ${MAX_VOLUNTEER_SEARCH_LENGTH} ตัวอักษร`,
+    guidanceTh: "ลดคำค้นหาให้สั้นลง ระบบจะค้นหาใหม่ให้อัตโนมัติ",
+  },
+  {
+    match: /^(INVALID_VILLAGE|INVALID_HEALTH_SERVICE)$/i,
+    titleTh: "รหัสหมู่บ้านหรือหน่วยบริการไม่ถูกต้อง",
+    guidanceTh: "ล้างตัวกรอง แล้วเลือกหมู่ที่หรือหน่วยบริการจากรายการอีกครั้ง",
   },
   {
     match: /^SYNC_ALREADY_RUNNING$/i,

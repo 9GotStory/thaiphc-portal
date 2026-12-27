@@ -45,7 +45,7 @@ Place `รอบซิงก์ที่จบล่าสุด` inline inside 
 ### 5. Health Service (รพ.สต. / รพท.) Breakdown Card (Full Width)
 - Sortable dense table listing every health service in district `5406` plus an explicit top/pinned row **`ยังไม่ระบุหน่วยบริการ (Unassigned)`** whenever volunteers have missing `health_service_id` (so unassigned migration records are impossible to overlook!).
 - Columns include `หน่วยบริการ`, `ตำบลหลัก`, `อสม. ทั้งหมด`, `สมบูรณ์ (%)`, `Critical`, `Warning`, and `รายชื่อ อสม.`.
-- `ดูรายชื่อ` opens page 1 with the row health service, the confirmed subdistrict, and `ACTIVE` presence. The unassigned row uses the `UNASSIGNED` filter.
+- `ดูรายชื่อ` opens page 1 with the row health service, the confirmed subdistrict, and `ACTIVE` presence. The unassigned row uses the `UNASSIGNED` filter. A row whose code from the source is malformed shows `รหัสหน่วยบริการไม่ถูกต้อง` in place of the action, because the list accepts only well-formed codes.
 
 ## Shell & Empty, loading, and error states
 
