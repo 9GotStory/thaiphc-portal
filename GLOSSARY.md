@@ -26,6 +26,10 @@ _Avoid_: Dropdown list, master table, static list
 An authorized Song district public health officer (เจ้าหน้าที่ สสอ.) with full, equal permissions to inspect Volunteer Profiles, trigger Manual Sync runs, record Tracking Notes, and generate exports.
 _Avoid_: Admin user, staff account, viewer
 
+**Profile View**:
+A District Operator opening one Volunteer Profile to read its six sections, recorded as an auditable access event even when citizen ID and bank account stay masked.
+_Avoid_: Page hit, detail fetch, PII reveal
+
 ### Synchronization
 
 **Manual Sync**:
@@ -55,11 +59,11 @@ A specific violation of a Quality Rule detected on a Volunteer Profile, automati
 _Avoid_: Bad row, broken record, data bug
 
 **Tracking Note**:
-An internal follow-up annotation recorded by a District Operator against a Volunteer Profile to coordinate corrections with local health facilities (รพ.สต.); stored solely within the portal and never pushed back to ThaiPHC.
+An internal follow-up annotation recorded by a District Operator against a Volunteer Profile to coordinate corrections with local health facilities (รพ.สต.); stored solely within the portal and never pushed back to ThaiPHC. Any District Operator may revise it, and every earlier version is kept with its own author.
 _Avoid_: Comment, ticket note, remark field
 
 **Safe Handoff Export**:
-A privacy-reduced workbook generated for subdistrict health facilities (รพ.สต.) that masks citizen IDs, omits bank and family details, and lists each volunteer's open Quality Defects for upstream correction in ThaiPHC.
+A privacy-reduced workbook generated for subdistrict health facilities (รพ.สต.) that masks citizen IDs (including any written inside a Tracking Note), omits bank and family details, and lists each volunteer's open Quality Defects for upstream correction in ThaiPHC.
 _Avoid_: Masked sheet, public export, sanitized dump
 
 **Full Audit Export**:
