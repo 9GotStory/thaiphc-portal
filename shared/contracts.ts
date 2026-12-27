@@ -772,7 +772,10 @@ export interface TrackingNoteItem {
   osmId: string;
   followUpStatus: TrackingFollowUpStatus;
   noteText: string;
+  /** Whoever saved the current version: the last editor when `updatedAtUtc` differs from `createdAtUtc`. */
   authorEmail: string;
+  /** Null when not known: the note was edited before earlier versions were kept. */
+  originalAuthorEmail: string | null;
   createdAtUtc: string;
   updatedAtUtc: string;
 }

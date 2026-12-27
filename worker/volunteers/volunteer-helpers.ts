@@ -11,6 +11,7 @@ export interface TrackingNoteDbRow {
   follow_up_status: string;
   note_text: string;
   author_email: string;
+  original_author_email: string | null;
   created_at_utc: string;
   updated_at_utc: string;
 }
@@ -63,6 +64,7 @@ export function mapTrackingNoteRow(row: TrackingNoteDbRow): TrackingNoteItem {
     followUpStatus,
     noteText: row.note_text,
     authorEmail: row.author_email,
+    originalAuthorEmail: row.original_author_email,
     createdAtUtc: row.created_at_utc,
     updatedAtUtc: row.updated_at_utc,
   };

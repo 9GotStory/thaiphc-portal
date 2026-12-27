@@ -337,6 +337,7 @@ export function createMockPortalApi(options?: MockPortalApiOptions): PortalApiCl
         followUpStatus: request.followUpStatus ?? "NOT_STARTED",
         noteText: trimmedText,
         authorEmail: session.operator.email,
+        originalAuthorEmail: session.operator.email,
         createdAtUtc: nowIso,
         updatedAtUtc: nowIso,
       };
@@ -366,6 +367,7 @@ export function createMockPortalApi(options?: MockPortalApiOptions): PortalApiCl
         followUpStatus: request.followUpStatus ?? currentNote?.followUpStatus ?? "NOT_STARTED",
         noteText: nextText,
         authorEmail: session.operator.email,
+        originalAuthorEmail: currentNote?.originalAuthorEmail ?? null,
         createdAtUtc: currentNote?.createdAtUtc ?? nowIso,
         updatedAtUtc: nowIso,
       };

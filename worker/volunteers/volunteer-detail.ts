@@ -410,7 +410,8 @@ export async function getVolunteerProfileDetail(
       .bind(osmId),
     db
       .prepare(
-        `SELECT id, osm_id, follow_up_status, note_text, author_email, created_at_utc, updated_at_utc
+        `SELECT id, osm_id, follow_up_status, note_text, author_email,
+                original_author_email, created_at_utc, updated_at_utc
          FROM tracking_notes
          WHERE osm_id = ?
          ORDER BY updated_at_utc DESC, id DESC`,

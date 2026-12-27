@@ -18,7 +18,7 @@
 
 - [ ] `npm run check` passed 100% offline on Node.js 26 (`typecheck`, `lint`, `format:check`, Seam 1 & Seam 2 Vitest suites, `vite build`)
 - [ ] `gitleaks git --redact=100` and `gitleaks dir --redact=100` exited `0` with `0` findings
-- [ ] If D1 schema changed: forward-only additive migration added under `migrations/` (existing `0001`–`0005` untouched) and verified via `npm run db:migrate:local`
+- [ ] If D1 schema changed: forward-only additive migration added under `migrations/` (existing `0001`–`0006` untouched) and verified via `npm run db:migrate:local`
 
 ### UI & PDPA Governance (Check Applicable Tier)
 

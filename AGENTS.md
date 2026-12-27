@@ -13,7 +13,7 @@ Canonical Layer 2 project rules for the Song District (`Geographic Scope (54 / 5
 - `src/` — React 19 SPA (`api/`, `components/`, `lib/`, Tailwind CSS v4, TanStack Query, and client-side `.xlsx` export generation via `write-excel-file`).
 - `worker/` — Cloudflare Worker Hono API (`app.ts`, `env.ts`, `auth/`, `audit/`, `dashboard/`, `gate0/`, `http/`, `privacy/`, `quality/`, `sync/`, `upstream/`, `volunteers/`).
 - `shared/` — Runtime-agnostic API contracts and domain types (`contracts.ts`).
-- `migrations/` — Forward-only Cloudflare D1 SQL migrations (`0001_*.sql`–`0005_*.sql`).
+- `migrations/` — Forward-only Cloudflare D1 SQL migrations (`0001_*.sql`–`0006_*.sql`).
 - `tests/` — Seam 1 Worker + Miniflare D1 suites (`tests/worker/`) and Seam 2 React UI + `PortalApiClient` + `.xlsx` suites (`tests/web/`).
 - `.github/` — CI workflow (`workflows/ci.yml`: check gate, dependency audit, secret scan), Dependabot, and the PR template. See [docs/sdlc-workflow.md](./docs/sdlc-workflow.md).
 - `docs/` — ADRs ([docs/adr/](./docs/adr/)), workspace screen specs ([docs/design/](./docs/design/)), repository agent metadata ([docs/agents/](./docs/agents/)), read-on-demand execution workflow ([docs/agent-workflow.md](./docs/agent-workflow.md)), SDLC & environment promotion ([docs/sdlc-workflow.md](./docs/sdlc-workflow.md)), and operational runbooks ([docs/deployment-runbook.md](./docs/deployment-runbook.md), [docs/gate0-staging-runbook.md](./docs/gate0-staging-runbook.md)).
@@ -62,7 +62,7 @@ All checks must pass **100% offline** with zero Cloudflare credentials, `.dev.va
 
 ## Database & Deployment Rules
 
-- **Forward-only additive SQL migrations:** add new sequential SQL files in `migrations/` (`0006_*.sql`, etc.) and **never edit already-applied migrations**. The only approved exception to "additive" is the one-time `audit_logs` rebuild in [ADR-0005](./docs/adr/0005-audit-log-integrity-boundary.md). Test locally with `npm run db:migrate:local`.
+- **Forward-only additive SQL migrations:** add new sequential SQL files in `migrations/` (`0007_*.sql`, etc.) and **never edit already-applied migrations**. The only approved exception to "additive" is the one-time `audit_logs` rebuild in [ADR-0005](./docs/adr/0005-audit-log-integrity-boundary.md). Test locally with `npm run db:migrate:local`.
 - **Dev → Staging → Production promotion & rollback:** follow [docs/sdlc-workflow.md](./docs/sdlc-workflow.md) and [docs/deployment-runbook.md](./docs/deployment-runbook.md). Deploy to Production **only from clean `main`** after explicit operator Go-Live approval.
 
 ## Agent skills

@@ -56,7 +56,7 @@ Confirm `typecheck`, `lint`, `format:check`, Seam 1 Worker + D1 tests, Seam 2 Re
    npx wrangler d1 create thaiphc-d1-portal-db-staging
    ```
 2. Copy the returned `database_id` into `wrangler.jsonc` under `env.staging.d1_databases[0].database_id`.
-3. If this database already holds data and `0005_protect_audit_logs.sql` is pending, take the backup in Section 3.6 first. Then apply all five SQL migrations (`0001_init_audit_logs.sql` through `0005_protect_audit_logs.sql`) to remote staging D1:
+3. If this database already holds data and `0005_protect_audit_logs.sql` is pending, take the backup in Section 3.6 first. Then apply all six SQL migrations (`0001_init_audit_logs.sql` through `0006_tracking_note_versions.sql`) to remote staging D1:
    ```bash
    npm run db:migrate:staging
    ```
@@ -72,6 +72,7 @@ Expected migration files in order:
 - `0003_quality_defects.sql` — `quality_defects` table and composite quality indexes
 - `0004_tracking_notes_and_audit_indexes.sql` — `tracking_notes` table and audit/list query indexes
 - `0005_protect_audit_logs.sql` — one-time rebuild of `audit_logs` that keeps every row, plus triggers that reject changes and deletions (`ADR-0005`)
+- `0006_tracking_note_versions.sql` — `tracking_note_versions` table with every earlier `Tracking Note` version, protected like `audit_logs`, plus the original author on `tracking_notes`. Additive: no backup step of its own, and the previous Worker version also keeps history with it
 
 ### 3.3 Configure Cloudflare Access Email OTP Policy (Staging)
 
@@ -187,7 +188,7 @@ The Worker version deployed before this migration works with the new table, so a
 3. Verify `wrangler.jsonc` top-level `vars` strictly keep:
    - `"APP_ENV": "production"`
    - `"GATE0_PROBE_ENABLED": "false"`
-4. If this database already holds data and `0005_protect_audit_logs.sql` is pending, take the backup in Section 3.6 first. Then apply all five SQL migrations to remote Production D1 and confirm zero pending migrations:
+4. If this database already holds data and `0005_protect_audit_logs.sql` is pending, take the backup in Section 3.6 first. Then apply all six SQL migrations to remote Production D1 and confirm zero pending migrations:
    ```bash
    npm run db:migrate:prod
    npx wrangler d1 migrations list thaiphc-portal-db-prod --remote
@@ -267,6 +268,7 @@ Complete every check on the deployed **Staging** Worker (`thaiphc-staging`) and 
 - [ ] **Reveal Limit:** For one operator, the 61st **แสดงข้อมูลเต็ม** within an hour shows `ใช้ครบจำนวนที่กำหนดแล้ว ลองใหม่ได้เวลา … น.` (or `พรุ่งนี้เวลา … น.` after midnight) and no data. Another operator can still reveal, and browsing and searching still work.
 - [ ] **Recorded Profile Views:** Two operators open the same `Volunteer Profile`, and one reopens it within 10 minutes. The Section 7 query lists each operator once.
 - [ ] **Internal `Tracking Note` Persistence:** Creating and editing a `Tracking Note` records `NOTE_UPSERT` in `audit_logs`, displays immediately in the table, survives subsequent `Manual Sync` runs, and never transmits data back to ThaiPHC.
+- [ ] **`Tracking Note` History:** One operator writes a note and another edits it. The note shows `เขียนโดย … · แก้ไขล่าสุดโดย … · <date>`, and the Section 7 query lists both versions with their own operator. A note that was never edited looks as before.
 
 ### 5.4 Dual-Mode Client-Side Excel Export & Security Hygiene
 - [ ] **`Safe Handoff Export` (for รพ.สต.):** Downloads `.xlsx` in browser containing masked `citizen_id`, Thai missing-fields summary, latest `Tracking Note`, plain-text (`@`) identifier columns, formula-injection neutralization, and **strictly zero** raw citizen IDs, bank account numbers, spouse, or children data; writes `EXPORT_SAFE` to `audit_logs`.
@@ -328,7 +330,7 @@ Separate Production Go-Live Approval Decision:   HOLD (Not Yet Approved)
 
 ---
 
-## 7. Audit Log Queries
+## 7. Audit Log and Tracking Note History Queries
 
 The portal has no audit log screen. A Cloudflare account administrator reads `audit_logs` with these read-only queries. Days are Thai calendar days (UTC+7). Results name operators, so do not paste them into Git, tickets or chat.
 
@@ -401,3 +403,28 @@ ORDER BY a.created_at_utc DESC;"
 ```
 
 Only searches with all 13 digits are recorded, from the list and from exports, and never with the digits. Finding the same volunteer again within 10 minutes of a recorded search adds no new row. Every search that finds nobody adds one, so many of them from one operator in a short time can mean guessing. "Nobody found" applies to the filters in use: the volunteer may exist outside them. Changing a filter or page, saving a `Tracking Note`, or reopening the list after a `Manual Sync` or a few minutes away can repeat the current search and add a row.
+
+**Every version of the `Tracking Note` entries on a given `Volunteer Profile`** (replace `<OSM_CODE>` as above; the row with `is_current` 1 is the one on screen):
+
+```bash
+npx wrangler d1 execute thaiphc-portal-db-prod --remote --command "
+SELECT v.note_id,
+       datetime(v.saved_at_utc, '+7 hours') AS saved_at_th,
+       v.author_email AS saved_by,
+       v.follow_up_status,
+       v.note_text,
+       v.is_current
+FROM (
+  SELECT note_id, osm_id, id AS version_id, saved_at_utc, author_email,
+         follow_up_status, note_text, 0 AS is_current
+  FROM tracking_note_versions
+  UNION ALL
+  SELECT id, osm_id, NULL, updated_at_utc, author_email, follow_up_status, note_text, 1
+  FROM tracking_notes
+) AS v
+JOIN osm_profiles AS p ON p.osm_id = v.osm_id
+WHERE p.osm_code = '<OSM_CODE>'
+ORDER BY v.note_id, v.is_current, v.version_id;"
+```
+
+The result shows note text in full, which can include personal data. `saved_by` is the operator who saved that version, so the first row of a note normally names its original author. The exception is a note edited before migration `0006`: its earlier text and author were already lost, so its first row names whoever had edited it last by then. These are the notes whose `original_author_email` in `tracking_notes` is empty. Earlier versions are protected and kept in the same way as audit rows.

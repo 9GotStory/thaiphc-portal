@@ -10,7 +10,7 @@ import {
   type VolunteerProfileDetailResponse,
 } from "../../../shared/contracts.ts";
 import type { PortalApiClient } from "../../api/portal-api-client.ts";
-import { formatBangkokTimestamp } from "../../lib/formatters.ts";
+import { formatBangkokDate, formatBangkokTimestamp } from "../../lib/formatters.ts";
 import { PortalErrorAlert } from "../PortalErrorAlert.tsx";
 
 const FOLLOW_UP_STATUS_KEYS = Object.keys(
@@ -110,6 +110,24 @@ function NoteEditorFields({
         />
       ) : null}
     </>
+  );
+}
+
+function NoteAuthorLine({ note }: { note: TrackingNoteItem }) {
+  if (note.updatedAtUtc === note.createdAtUtc) {
+    return (
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-xs tabular-nums text-muted-foreground">
+        <span>{note.authorEmail}</span>
+        <span>อัปเดต {formatBangkokTimestamp(note.updatedAtUtc)}</span>
+      </div>
+    );
+  }
+
+  return (
+    <p className="wrap-anywhere font-mono text-xs tabular-nums text-muted-foreground">
+      {note.originalAuthorEmail ? `เขียนโดย ${note.originalAuthorEmail} · ` : null}
+      แก้ไขล่าสุดโดย {note.authorEmail} · {formatBangkokDate(note.updatedAtUtc)}
+    </p>
   );
 }
 
@@ -404,10 +422,7 @@ export function VolunteerTrackingNotesPanel({
                       {note.noteText}
                     </p>
 
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-xs tabular-nums text-muted-foreground">
-                      <span>{note.authorEmail}</span>
-                      <span>อัปเดต {formatBangkokTimestamp(note.updatedAtUtc)}</span>
-                    </div>
+                    <NoteAuthorLine note={note} />
                   </div>
                 )}
                 <p role="status" className="text-sm font-medium text-clean-fg">

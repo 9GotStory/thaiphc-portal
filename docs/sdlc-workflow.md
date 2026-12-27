@@ -37,7 +37,7 @@ Follow [docs/agent-workflow.md](./agent-workflow.md) and [docs/agents/issue-trac
    ```
    Never develop new features or untested fixes directly on `main`.
 2. **Apply forward-only D1 schema migrations locally (when schema changes are included):**
-   - Add a **new sequential SQL file** in `migrations/` (`0006_*.sql`, etc.) — **never edit already-applied migration files** (`0001`–`0005`).
+   - Add a **new sequential SQL file** in `migrations/` (`0007_*.sql`, etc.) — **never edit already-applied migration files** (`0001`–`0006`).
    - Test locally against Miniflare D1 with `npm run db:migrate:local`.
 3. **Pass the Offline Verification Gate & Two-Axis `/code-review`:**
    - Run the full offline verification gate on **Node.js 26 (`>=26 <27`)**:
