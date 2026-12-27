@@ -363,6 +363,7 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -700,6 +701,8 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
   });
 
   it("shows when the next reveal is possible after the limit, and keeps the profile usable and masked", async () => {
+    // 14:00 in Thailand, on the same day as the next possible reveal
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-27T07:00:00.000Z") });
     const user = userEvent.setup();
     const api = createMockPortalApi({
       volunteers: MOCK_LIST_RESPONSE,

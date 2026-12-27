@@ -115,7 +115,7 @@ export function describePortalUnknownError(
   ) {
     return {
       // The wording the Product Owner approved, so nothing is added to it.
-      titleTh: `ใช้ครบจำนวนที่กำหนดแล้ว ลองใหม่ได้เวลา ${formatBangkokRetryTime(error.retryAtUtc)} น.`,
+      titleTh: `ใช้ครบจำนวนที่กำหนดแล้ว ลองใหม่ได้${formatBangkokRetryTime(error.retryAtUtc)}`,
       guidanceTh: null,
       rawCode: error.code,
       requiresReauth: false,

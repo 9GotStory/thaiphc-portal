@@ -43,15 +43,21 @@ export function formatBangkokTimestamp(
 }
 
 /**
- * Thai clock time (`14:30`) from which a retry succeeds. Rounded up to the next whole minute,
- * because the seconds are not shown and trying at the start of that minute could be too early.
+ * Thai time from which a retry succeeds: `เวลา 14:30 น.`, or `พรุ่งนี้เวลา 10:00 น.` when that is
+ * after midnight in Thailand. This wording suits limits of up to 24 hours; a longer one needs a
+ * date. Rounded up to the next whole minute, because the seconds are not shown and trying at the
+ * start of that minute could be too early.
  */
 export function formatBangkokRetryTime(isoUtc: string): string {
   const minuteMs = 60_000;
-  return new Intl.DateTimeFormat("th-TH", {
+  const retryAtMs = Math.ceil(Date.parse(isoUtc) / minuteMs) * minuteMs;
+  const time = new Intl.DateTimeFormat("th-TH", {
     timeZone: "Asia/Bangkok",
     hour: "2-digit",
     minute: "2-digit",
     hourCycle: "h23",
-  }).format(Math.ceil(Date.parse(isoUtc) / minuteMs) * minuteMs);
+  }).format(retryAtMs);
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" });
+  const isLaterDay = day.format(retryAtMs) > day.format(Date.now());
+  return `${isLaterDay ? "พรุ่งนี้" : ""}เวลา ${time} น.`;
 }
