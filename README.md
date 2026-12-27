@@ -104,7 +104,7 @@ flowchart LR
 | `GET`   | `/api/me`                              | ข้อมูลเซสชัน `District Operator` และสภาพแวดล้อมปัจจุบัน                                           |
 | `GET`   | `/api/dashboard/summary`               | สรุป KPI คุณภาพข้อมูล แยกตามตำบล หน่วยบริการ และฟิลด์ที่ขาด                                          |
 | `GET`   | `/api/volunteers`                      | รายชื่อ อสม. แบบกรองหลายมิติและแบ่งหน้า (ปกปิด PII)                                               |
-| `GET`   | `/api/volunteers/:osmId`               | รายละเอียด `Volunteer Profile` ครบ 6 ส่วน (ปกปิด PII)                                         |
+| `GET`   | `/api/volunteers/:osmId`               | รายละเอียด `Volunteer Profile` ครบ 6 ส่วน (ปกปิด PII) พร้อมบันทึก `PROFILE_VIEW`                 |
 | `POST`  | `/api/volunteers/:osmId/reveal`        | เปิดดู PII เฉพาะรายคนพร้อมบันทึก `PII_REVEAL`                                                   |
 | `POST`  | `/api/volunteers/:osmId/notes`         | สร้าง `Tracking Note` ใหม่ (`NOTE_UPSERT`)                                                   |
 | `PATCH` | `/api/volunteers/:osmId/notes/:noteId` | แก้ไข `Tracking Note` ที่มีอยู่ (`NOTE_UPSERT`)                                                  |
