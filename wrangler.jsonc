@@ -10,6 +10,19 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"],
   },
+  "observability": {
+    // Search text, which can be a name or a citizen ID, travels in the query string.
+    "redact_query_string": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "invocation_logs": true,
+      "persist": true,
+    },
+    // Not used. Traces record more than logs do, and Issues stay listed after the logs expire.
+    "traces": { "enabled": false },
+    "issues": { "enabled": false },
+  },
   "vars": {
     "APP_ENV": "production",
     "GATE0_PROBE_ENABLED": "false",
@@ -26,6 +39,19 @@
     "staging": {
       "name": "thaiphc-staging",
       "preview_urls": false,
+      "observability": {
+        // Search text, which can be a name or a citizen ID, travels in the query string.
+        "redact_query_string": true,
+        "logs": {
+          "enabled": true,
+          "head_sampling_rate": 1,
+          "invocation_logs": true,
+          "persist": true,
+        },
+        // Not used. Traces record more than logs do, and Issues stay listed after the logs expire.
+        "traces": { "enabled": false },
+        "issues": { "enabled": false },
+      },
       "vars": {
         "APP_ENV": "staging",
         "GATE0_PROBE_ENABLED": "true",
