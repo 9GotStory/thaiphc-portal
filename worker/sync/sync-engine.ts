@@ -33,9 +33,9 @@ import {
 import {
   buildSyncRunAuditStatement,
   buildSyncTakeoverStatement,
+  RUN_HAS_NOT_ENDED,
   RUN_IS_RUNNING,
-  RUN_HAS_NOT_FAILED,
-  runIsStaleSince,
+  runIsUnchangedSince,
   type SyncRunGuard,
   type SyncTakeoverOutcome,
 } from "./sync-audit.ts";
@@ -197,6 +197,27 @@ function isRunStale(heartbeatAtUtc: string, nowMs: number): boolean {
     return true;
   }
   return nowMs - heartbeatMs >= SYNC_LOCK_TTL_MS;
+}
+
+/** Whether the plan of a run has been stored. */
+async function isRunPlanned(db: D1Database, row: SyncRunDbRow): Promise<boolean> {
+  if (row.total_in_source > 0) {
+    return true;
+  }
+  // ThaiPHC may have listed no volunteers at all. SYNC_START is stored together with the plan.
+  const start = await db
+    .prepare("SELECT 1 FROM audit_logs WHERE action_type = ? AND target_id = ? LIMIT 1")
+    .bind("SYNC_START" satisfies AuditActionType, row.run_id)
+    .first();
+  return start !== null;
+}
+
+function planExpiredError(runId: string): SyncEngineError {
+  return new SyncEngineError(
+    409,
+    "SYNC_PLAN_EXPIRED",
+    `Sync run "${runId}" was ended because its planning did not finish in time. Start a new sync.`,
+  );
 }
 
 function isUniqueConstraintError(error: unknown): boolean {
@@ -440,15 +461,26 @@ async function expireStaleOrThrowLockConflict(
     );
   }
 
-  const guard = runIsStaleSince(activeRow.heartbeat_at_utc);
-  await db.batch([
-    buildSyncTakeoverStatement(db, activeRow.run_id, guard, {
+  await expireSilentRun(db, activeRow, operatorEmail, nowIso);
+}
+
+/** Ends a silent run and records who did it. Returns false if another request changed it first. */
+async function expireSilentRun(
+  db: D1Database,
+  runRow: SyncRunDbRow,
+  operatorEmail: string,
+  nowIso: string,
+): Promise<boolean> {
+  const guard = runIsUnchangedSince(runRow.status, runRow.heartbeat_at_utc);
+  const [takeover] = await db.batch([
+    buildSyncTakeoverStatement(db, runRow.run_id, guard, {
       operatorEmail,
       outcome: "EXPIRED",
       createdAtUtc: nowIso,
     }),
-    ...buildFailRunStatements(db, activeRow.run_id, guard, nowIso, "STALE_LOCK_EXPIRED"),
+    ...buildFailRunStatements(db, runRow.run_id, guard, nowIso, "STALE_LOCK_EXPIRED"),
   ]);
+  return (takeover!.meta.changes ?? 0) > 0;
 }
 
 /** Renews a stale lock and records who took it over. Changes nothing if another request was first. */
@@ -459,7 +491,7 @@ async function takeOverStaleRun(
   outcome: SyncTakeoverOutcome,
   nowIso: string,
 ): Promise<D1Result> {
-  const guard = runIsStaleSince(runRow.heartbeat_at_utc);
+  const guard = runIsUnchangedSince("RUNNING", runRow.heartbeat_at_utc);
   const [, lockResult] = await db.batch([
     buildSyncTakeoverStatement(db, runRow.run_id, guard, {
       operatorEmail,
@@ -724,31 +756,6 @@ export async function planManualSync(
     const finishNowIso = new Date(nowFn()).toISOString();
     const isImmediatelyDone = toEnqueue.length === 0;
     const batchStmts: D1PreparedStatement[] = [
-      ...buildMarkMissingInSourceStatements(db, newlyMissingIds),
-      ...buildTouchLastSeenStatements(db, runId, unchangedIds),
-      ...buildQueueInsertStatements(db, runId, toEnqueue),
-      db
-        .prepare(
-          `UPDATE sync_runs
-           SET total_in_source = ?,
-               unchanged_count = ?,
-               total_queued = ?,
-               missing_in_source_count = ?,
-               status = ?,
-               heartbeat_at_utc = ?,
-               finished_at_utc = ?
-           WHERE run_id = ?`,
-        )
-        .bind(
-          activeById.size,
-          unchangedIds.length,
-          toEnqueue.length,
-          totalMissingInSource,
-          isImmediatelyDone ? "COMPLETED" : "RUNNING",
-          finishNowIso,
-          isImmediatelyDone ? finishNowIso : null,
-          runId,
-        ),
       buildAuditLogStatement(db, {
         actorEmail: operatorEmail,
         actionType: "SYNC_START",
@@ -767,29 +774,60 @@ export async function planManualSync(
     ];
 
     if (isImmediatelyDone) {
-      batchStmts.push(db.prepare("DELETE FROM sync_sessions WHERE run_id = ?").bind(runId));
       batchStmts.push(
-        buildAuditLogStatement(db, {
-          actorEmail: operatorEmail,
+        buildSyncRunAuditStatement(db, runId, RUN_IS_RUNNING, {
           actionType: "SYNC_COMPLETE",
-          targetId: runId,
-          metadata: {
-            syncMode: mode,
-            targetSubdistrictCode,
-            totalQueued: 0,
-            processedCount: 0,
-            succeededCount: 0,
-            failedCount: 0,
-            missingInSourceCount: totalMissingInSource,
-          },
+          actorEmail: operatorEmail,
           createdAtUtc: finishNowIso,
+          details: { missingInSourceCount: totalMissingInSource },
         }),
       );
+    }
+
+    // A run paused during planning stays paused, even if nothing was queued: resuming completes it.
+    // For a run that has ended, the CASE gives NULL, which the column refuses: the whole batch rolls back.
+    batchStmts.push(
+      db
+        .prepare(
+          `UPDATE sync_runs
+           SET total_in_source = ?,
+               unchanged_count = ?,
+               total_queued = ?,
+               missing_in_source_count = ?,
+               status = CASE status WHEN 'RUNNING' THEN ? WHEN 'PAUSED' THEN 'PAUSED' END,
+               heartbeat_at_utc = ?,
+               finished_at_utc = CASE status WHEN 'RUNNING' THEN ? END
+           WHERE run_id = ?`,
+        )
+        .bind(
+          activeById.size,
+          unchangedIds.length,
+          toEnqueue.length,
+          totalMissingInSource,
+          isImmediatelyDone ? "COMPLETED" : "RUNNING",
+          finishNowIso,
+          isImmediatelyDone ? finishNowIso : null,
+          runId,
+        ),
+      ...buildMarkMissingInSourceStatements(db, newlyMissingIds),
+      ...buildTouchLastSeenStatements(db, runId, unchangedIds),
+      ...buildQueueInsertStatements(db, runId, toEnqueue),
+    );
+
+    if (isImmediatelyDone) {
+      batchStmts.push(db.prepare("DELETE FROM sync_sessions WHERE run_id = ?").bind(runId));
     }
 
     try {
       await db.batch(batchStmts);
     } catch {
+      const run = await db
+        .prepare("SELECT status FROM sync_runs WHERE run_id = ?")
+        .bind(runId)
+        .first<Pick<SyncRunDbRow, "status">>();
+      if (run?.status === "FAILED") {
+        throw planExpiredError(runId);
+      }
       throw new SyncEngineError(
         500,
         "SYNC_BATCH_COMMIT_FAILED",
@@ -813,12 +851,12 @@ export async function planManualSync(
     return {
       run: toSyncRunSummary(updatedRow),
       lookupsRefreshed: LOOKUP_CATALOG_DEFINITIONS.length,
-      done: isImmediatelyDone,
+      done: updatedRow.status === "COMPLETED",
     };
   } catch (error) {
     const errorCode = error instanceof SyncEngineError ? error.code : "PLAN_UNEXPECTED_ERROR";
     const failedAtIso = new Date(nowFn()).toISOString();
-    await db.batch(buildFailRunStatements(db, runId, RUN_HAS_NOT_FAILED, failedAtIso, errorCode));
+    await db.batch(buildFailRunStatements(db, runId, RUN_HAS_NOT_ENDED, failedAtIso, errorCode));
     throw error;
   }
 }
@@ -827,6 +865,7 @@ export async function planManualSync(
 function buildPauseRunStatements(
   db: D1Database,
   runId: string,
+  guard: SyncRunGuard,
   nowIso: string,
 ): D1PreparedStatement[] {
   return [
@@ -834,9 +873,9 @@ function buildPauseRunStatements(
       .prepare(
         `UPDATE sync_runs
          SET status = 'PAUSED', heartbeat_at_utc = ?
-         WHERE run_id = ? AND ${RUN_IS_RUNNING.sql}`,
+         WHERE run_id = ? AND ${guard.sql}`,
       )
-      .bind(nowIso, runId, ...RUN_IS_RUNNING.params),
+      .bind(nowIso, runId, ...guard.params),
     buildDeleteSessionStatement(db, runId, "PAUSED"),
   ];
 }
@@ -875,7 +914,7 @@ export async function pauseManualSync(
       actorEmail: operatorEmail,
       createdAtUtc: nowIso,
     }),
-    ...buildPauseRunStatements(db, runId, nowIso),
+    ...buildPauseRunStatements(db, runId, RUN_IS_RUNNING, nowIso),
   ]);
 
   const updatedRow = await db
@@ -1091,6 +1130,22 @@ export async function stepManualSync(
 
   const stepStartMs = nowFn();
   const stepStartIso = new Date(stepStartMs).toISOString();
+  const isStale = isRunStale(runRow.heartbeat_at_utc, stepStartMs);
+
+  // Stepping an empty queue would complete the run before its plan is stored
+  if (!(await isRunPlanned(db, runRow))) {
+    if (isStale && (await expireSilentRun(db, runRow, operatorEmail, stepStartIso))) {
+      throw planExpiredError(runId);
+    }
+    throw new SyncEngineError(
+      409,
+      "SYNC_PLAN_NOT_READY",
+      `Sync run "${runId}" is still being planned. Try again when its Sync Queue is ready.`,
+    );
+  }
+
+  // The heartbeat of the run while this step holds it
+  let heldSinceIso = runRow.heartbeat_at_utc;
 
   if (runRow.status === "PAUSED") {
     await expireStaleOrThrowLockConflict(db, operatorEmail, stepStartMs, stepStartIso, runId);
@@ -1106,13 +1161,14 @@ export async function stepManualSync(
       if ((resumeResult.meta.changes ?? 0) !== 1) {
         await throwRunningLockConflict(db);
       }
+      heldSinceIso = stepStartIso;
     } catch (error) {
       if (isUniqueConstraintError(error)) {
         await throwRunningLockConflict(db);
       }
       throw error;
     }
-  } else if (isRunStale(runRow.heartbeat_at_utc, stepStartMs)) {
+  } else if (isStale) {
     // Atomic CAS takeover of a stale lock: prevents two operators from double-stepping the same chunk
     const takeoverResult = await takeOverStaleRun(
       db,
@@ -1124,6 +1180,7 @@ export async function stepManualSync(
     if ((takeoverResult.meta.changes ?? 0) !== 1) {
       await throwRunningLockConflict(db);
     }
+    heldSinceIso = stepStartIso;
   }
 
   const sessionRow = await db
@@ -1138,10 +1195,13 @@ export async function stepManualSync(
   let accessTokenExpiresAtMs: number;
   let tokenRefreshed = false;
 
+  // Someone else may pause and resume the run while this step waits for ThaiPHC. It is theirs then.
+  const runIsHeldByThisStep = runIsUnchangedSince("RUNNING", heldSinceIso);
+
   async function pauseRunOnAuthFailure(error: unknown): Promise<void> {
     const nowIso = new Date(nowFn()).toISOString();
     await db.batch([
-      buildSyncRunAuditStatement(db, runId, RUN_IS_RUNNING, {
+      buildSyncRunAuditStatement(db, runId, runIsHeldByThisStep, {
         actionType: "SYNC_AUTO_PAUSE",
         actorEmail: operatorEmail,
         createdAtUtc: nowIso,
@@ -1151,7 +1211,7 @@ export async function stepManualSync(
           ),
         },
       }),
-      ...buildPauseRunStatements(db, runId, nowIso),
+      ...buildPauseRunStatements(db, runId, runIsHeldByThisStep, nowIso),
     ]);
   }
 

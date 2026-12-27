@@ -439,11 +439,11 @@ To list the pauses, failures and takeovers of every run instead, add `target_id`
 | `SYNC_START` | The run was planned, or its failed items were queued again | who did it |
 | `SYNC_PAUSE` | An operator paused the run | who paused it |
 | `SYNC_AUTO_PAUSE` | The portal paused the run itself because signing in to ThaiPHC failed | who was running it, **not** someone who chose to pause |
-| `SYNC_TAKEOVER` | Someone continued, retried or ended a run that had been silent for 15 minutes or more. `takeover_outcome` is `CONTINUED`, `RETRIED` (its failed items were queued again) or `EXPIRED` (it was ended so that another run could go ahead) | who took over, which can be the operator who started it |
+| `SYNC_TAKEOVER` | Someone continued, retried or ended a run that had been silent for 15 minutes or more. `takeover_outcome` is `CONTINUED`, `RETRIED` (its failed items were queued again) or `EXPIRED` (it was ended so that another run could go ahead, or because its planning never finished) | who took over, which can be the operator who started it |
 | `SYNC_FAIL` | The run ended without finishing | who started the run, even if someone else's action ended it |
 | `SYNC_COMPLETE` | The run finished; some volunteers may still have failed | who ran the last step, or who planned the run if nothing needed updating |
 
-A run that fails while it is being planned has `SYNC_FAIL` and no `SYNC_START`. An expired run has both `SYNC_TAKEOVER` and `SYNC_FAIL`. Resuming a paused run adds no row of its own, and pausing a silent run adds only `SYNC_PAUSE`. Pauses, failures and takeovers from before these events were released were not recorded.
+A run that fails while it is being planned has `SYNC_FAIL` and no `SYNC_START`. A run paused while it is being planned stays paused, and its `SYNC_PAUSE` comes before its `SYNC_START`. An expired run has both `SYNC_TAKEOVER` and `SYNC_FAIL`. Resuming a paused run adds no row of its own, and pausing a silent run adds only `SYNC_PAUSE`. Pauses, failures and takeovers from before these events were released were not recorded.
 
 **Every version of the `Tracking Note` entries on a given `Volunteer Profile`** (replace `<OSM_CODE>` as above; the row with `is_current` 1 is the one on screen):
 

@@ -1,3 +1,4 @@
+import type { D1Database, D1PreparedStatement } from "@cloudflare/workers-types";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../../worker/app.ts";
 import type { WorkerEnv } from "../../worker/env.ts";
@@ -2075,27 +2076,35 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     return { state, post, plan, countSignIns, calls: server.calls };
   }
 
-  describe("audit log entries for pauses, failures and takeovers", () => {
-    async function readAuditRows(actionTypes: string[]) {
-      const rows = await d1.db
-        .prepare(
-          "SELECT actor_email, action_type, target_id, metadata_json, created_at_utc FROM audit_logs ORDER BY id ASC",
-        )
-        .all<{
-          actor_email: string;
-          action_type: string;
-          target_id: string;
-          metadata_json: string;
-          created_at_utc: string;
-        }>();
-      return rows.results
-        .filter((row) => actionTypes.includes(row.action_type))
-        .map(({ metadata_json, ...row }) => ({
-          ...row,
-          metadata: JSON.parse(metadata_json) as Record<string, unknown>,
-        }));
-    }
+  async function readAuditRows(actionTypes: string[]) {
+    const rows = await d1.db
+      .prepare(
+        "SELECT actor_email, action_type, target_id, metadata_json, created_at_utc FROM audit_logs ORDER BY id ASC",
+      )
+      .all<{
+        actor_email: string;
+        action_type: string;
+        target_id: string;
+        metadata_json: string;
+        created_at_utc: string;
+      }>();
+    return rows.results
+      .filter((row) => actionTypes.includes(row.action_type))
+      .map(({ metadata_json, ...row }) => ({
+        ...row,
+        metadata: JSON.parse(metadata_json) as Record<string, unknown>,
+      }));
+  }
 
+  async function readRunStatus(runId: string) {
+    const run = await d1.db
+      .prepare("SELECT status FROM sync_runs WHERE run_id = ?")
+      .bind(runId)
+      .first<{ status: string }>();
+    return run?.status;
+  }
+
+  describe("audit log entries for pauses, failures and takeovers", () => {
     it("records who paused a run, once, even when the request is repeated or sent twice at once", async () => {
       const { state, post, plan } = createSyncPortal();
       const runId = await plan();
@@ -2260,7 +2269,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
           return;
         }
         const run = await d1.db.prepare("SELECT run_id FROM sync_runs").first<{ run_id: string }>();
-        expect((await post(`${run!.run_id}/step`)).status).toBe(200);
+        expect((await post(`${run!.run_id}/step`)).status).toBe(409);
       };
 
       expect((await post("plan")).status).toBe(502);
@@ -2325,14 +2334,6 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
         payload: Buffer.from(encrypted).toString("base64"),
         iv: iv.toString("base64"),
       };
-    }
-
-    async function readRunStatus(runId: string) {
-      const run = await d1.db
-        .prepare("SELECT status FROM sync_runs WHERE run_id = ?")
-        .bind(runId)
-        .first<{ status: string }>();
-      return run?.status;
     }
 
     it("removes the stored session when an operator pauses, and signs in again on resume", async () => {
@@ -2508,6 +2509,289 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
       // A line break from the command that uploaded the key is harmless
       state.sessionKey = `${OTHER_SYNC_ENC_KEY}\n`;
       expect((await post(`${runId}/step`)).status).toBe(200);
+    });
+  });
+
+  describe("runs paused or taken over while they are being planned", () => {
+    const ASSIGNMENTS_PATH = "/api/v1/dashboard/assignments";
+    const SYNC_EVENTS = [
+      "SYNC_START",
+      "SYNC_PAUSE",
+      "SYNC_AUTO_PAUSE",
+      "SYNC_TAKEOVER",
+      "SYNC_FAIL",
+      "SYNC_COMPLETE",
+    ];
+
+    type SyncPortal = ReturnType<typeof createSyncPortal>;
+
+    /** Acts once, while the portal waits for ThaiPHC to answer the given path. */
+    function actDuring({ state }: SyncPortal, path: string, act: (runId: string) => Promise<void>) {
+      state.beforeAnswer = async (requestedPath) => {
+        if (requestedPath !== path) {
+          return;
+        }
+        state.beforeAnswer = async () => {};
+        const run = await d1.db
+          .prepare("SELECT run_id FROM sync_runs WHERE status = 'RUNNING'")
+          .first<{ run_id: string }>();
+        await act(run!.run_id);
+      };
+    }
+
+    async function readEvents(runId: string) {
+      const rows = await readAuditRows(SYNC_EVENTS);
+      return rows
+        .filter((row) => row.target_id === runId)
+        .map((row) => [row.action_type, row.actor_email]);
+    }
+
+    async function countQueued(runId: string) {
+      const row = await d1.db
+        .prepare("SELECT COUNT(*) AS n FROM sync_queue WHERE run_id = ?")
+        .bind(runId)
+        .first<{ n: number }>();
+      return row?.n;
+    }
+
+    it.each([SIGN_IN_PATH, "/api/v1/lookups/banks", ASSIGNMENTS_PATH])(
+      "keeps a pause made while waiting for %s, and resumes with the whole queue",
+      async (path) => {
+        const portal = createSyncPortal(23);
+        const { state, post } = portal;
+        actDuring(portal, path, async (runId) => {
+          state.operatorEmail = OPERATOR_B;
+          expect((await post(`${runId}/pause`)).status).toBe(200);
+        });
+
+        const planned = await post("plan", { mode: "FULL_REFRESH" });
+        expect(planned.status).toBe(200);
+        const body = (await planned.json()) as { run: { runId: string } };
+        expect(body).toMatchObject({
+          done: false,
+          run: { status: "PAUSED", totalQueued: 23, remainingPending: 23, finishedAtUtc: null },
+        });
+        const { runId } = body.run;
+        expect(await readRunStatus(runId)).toBe("PAUSED");
+
+        expect((await post(`${runId}/step`)).status).toBe(200);
+        const finished = await post(`${runId}/step`);
+        expect(await finished.json()).toMatchObject({ done: true, run: { succeededCount: 23 } });
+        expect(await readEvents(runId)).toEqual([
+          ["SYNC_PAUSE", OPERATOR_B],
+          ["SYNC_START", OPERATOR_A],
+          ["SYNC_COMPLETE", OPERATOR_B],
+        ]);
+      },
+    );
+
+    it("keeps the pause when nothing was queued, and records the completion only on resume", async () => {
+      const portal = createSyncPortal(3);
+      const { state, post, plan } = portal;
+      expect((await post(`${await plan()}/step`)).status).toBe(200);
+
+      actDuring(portal, ASSIGNMENTS_PATH, async (runId) => {
+        state.operatorEmail = OPERATOR_B;
+        expect((await post(`${runId}/pause`)).status).toBe(200);
+      });
+      const planned = await post("plan", { mode: "INCREMENTAL" });
+      const body = (await planned.json()) as { run: { runId: string } };
+      expect(body).toMatchObject({
+        done: false,
+        run: { status: "PAUSED", totalQueued: 0, finishedAtUtc: null },
+      });
+      const { runId } = body.run;
+      const eventsWhilePaused = [
+        ["SYNC_PAUSE", OPERATOR_B],
+        ["SYNC_START", OPERATOR_A],
+      ];
+      expect(await readEvents(runId)).toEqual(eventsWhilePaused);
+
+      const resumed = await post(`${runId}/step`);
+      expect(await resumed.json()).toMatchObject({ done: true, run: { status: "COMPLETED" } });
+      expect(await readEvents(runId)).toEqual([
+        ...eventsWhilePaused,
+        ["SYNC_COMPLETE", OPERATOR_B],
+      ]);
+    });
+
+    it("leaves the lock to a run that started while the paused one was still being planned", async () => {
+      const portal = createSyncPortal(3);
+      const { post, plan } = portal;
+      let otherRunId = "";
+      actDuring(portal, ASSIGNMENTS_PATH, async (runId) => {
+        expect((await post(`${runId}/pause`)).status).toBe(200);
+        otherRunId = await plan();
+      });
+
+      const pausedRunId = await plan();
+      expect(await readRunStatus(pausedRunId)).toBe("PAUSED");
+      expect(await readRunStatus(otherRunId)).toBe("RUNNING");
+      expect((await post(`${pausedRunId}/step`)).status).toBe(409);
+
+      expect((await post(`${otherRunId}/step`)).status).toBe(200);
+      const resumed = await post(`${pausedRunId}/step`);
+      expect(await resumed.json()).toMatchObject({ done: true, run: { succeededCount: 3 } });
+    });
+
+    it("does not revive a run that was taken over while it was being planned", async () => {
+      const portal = createSyncPortal(3);
+      const { state, post, plan } = portal;
+      let expiredRunId = "";
+      let newRunId = "";
+      actDuring(portal, ASSIGNMENTS_PATH, async (runId) => {
+        expiredRunId = runId;
+        state.nowMs += FIFTEEN_MINUTES_MS;
+        state.operatorEmail = OPERATOR_B;
+        newRunId = await plan();
+      });
+
+      const response = await post("plan");
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ error: { code: "SYNC_PLAN_EXPIRED" } });
+
+      expect(await readRunStatus(expiredRunId)).toBe("FAILED");
+      expect(await countQueued(expiredRunId)).toBe(0);
+      expect(await readEvents(expiredRunId)).toEqual([
+        ["SYNC_TAKEOVER", OPERATOR_B],
+        ["SYNC_FAIL", OPERATOR_A],
+      ]);
+      expect(await readRunStatus(newRunId)).toBe("RUNNING");
+    });
+
+    it("refuses to resume a paused run until its queue is ready", async () => {
+      const portal = createSyncPortal(3);
+      const { post, plan } = portal;
+      actDuring(portal, ASSIGNMENTS_PATH, async (runId) => {
+        expect((await post(`${runId}/pause`)).status).toBe(200);
+        const early = await post(`${runId}/step`);
+        expect(early.status).toBe(409);
+        expect(await early.json()).toMatchObject({ error: { code: "SYNC_PLAN_NOT_READY" } });
+        expect(await readRunStatus(runId)).toBe("PAUSED");
+      });
+
+      const runId = await plan();
+      const resumed = await post(`${runId}/step`);
+      expect(await resumed.json()).toMatchObject({ done: true, run: { succeededCount: 3 } });
+      expect((await readEvents(runId)).map(([action]) => action)).toEqual([
+        "SYNC_PAUSE",
+        "SYNC_START",
+        "SYNC_COMPLETE",
+      ]);
+    });
+
+    it.each([true, false])(
+      "ends a run whose planning went silent when someone continues it (paused first: %s)",
+      async (pausedFirst) => {
+        const portal = createSyncPortal(3);
+        const { state, post } = portal;
+        let silentRunId = "";
+        actDuring(portal, ASSIGNMENTS_PATH, async (runId) => {
+          silentRunId = runId;
+          if (pausedFirst) {
+            expect((await post(`${runId}/pause`)).status).toBe(200);
+          }
+          state.nowMs += FIFTEEN_MINUTES_MS;
+          state.operatorEmail = OPERATOR_B;
+          const response = await post(`${runId}/step`);
+          expect(response.status).toBe(409);
+          expect(await response.json()).toMatchObject({ error: { code: "SYNC_PLAN_EXPIRED" } });
+        });
+
+        expect((await post("plan")).status).toBe(409);
+        expect(await readRunStatus(silentRunId)).toBe("FAILED");
+        expect(await readEvents(silentRunId)).toEqual([
+          ...(pausedFirst ? [["SYNC_PAUSE", OPERATOR_A]] : []),
+          ["SYNC_TAKEOVER", OPERATOR_B],
+          ["SYNC_FAIL", OPERATOR_A],
+        ]);
+      },
+    );
+
+    it("completes a run paused during planning on resume even if ThaiPHC listed no volunteers", async () => {
+      const portal = createSyncPortal(0);
+      const { post, plan } = portal;
+      actDuring(portal, ASSIGNMENTS_PATH, async (runId) => {
+        expect((await post(`${runId}/pause`)).status).toBe(200);
+      });
+
+      const runId = await plan();
+      expect(await readRunStatus(runId)).toBe("PAUSED");
+      const resumed = await post(`${runId}/step`);
+      expect(await resumed.json()).toMatchObject({ done: true, run: { status: "COMPLETED" } });
+      expect((await readEvents(runId)).map(([action]) => action)).toEqual([
+        "SYNC_PAUSE",
+        "SYNC_START",
+        "SYNC_COMPLETE",
+      ]);
+    });
+
+    it("does not say a run has ended when its slow planning finished just before it was expired", async () => {
+      const portal = createSyncPortal(3);
+      const { state, post, plan } = portal;
+      const harness = d1;
+      let early: Promise<Response> | undefined;
+      actDuring(portal, ASSIGNMENTS_PATH, async (runId) => {
+        state.nowMs += FIFTEEN_MINUTES_MS;
+        await new Promise<void>((stepIsExpiring) => {
+          // Only this step gets a database that holds its expiry until the plan is stored
+          const slowDb = {
+            prepare: (sql: string) => harness.db.prepare(sql),
+            batch: async (statements: D1PreparedStatement[]) => {
+              stepIsExpiring();
+              await expect.poll(() => countQueued(runId), { timeout: 5000 }).toBe(3);
+              return harness.db.batch(statements);
+            },
+          } as unknown as D1Database;
+          d1 = { ...harness, db: slowDb };
+          early = post(`${runId}/step`);
+          d1 = harness;
+        });
+      });
+
+      const runId = await plan();
+      const response = await early!;
+      expect(response.status).toBe(409);
+      expect(await response.json()).toMatchObject({ error: { code: "SYNC_PLAN_NOT_READY" } });
+      expect(await readRunStatus(runId)).toBe("RUNNING");
+      expect((await post(`${runId}/step`)).status).toBe(200);
+    });
+
+    it("marks a paused run as failed when its planning fails, because it has no queue to resume", async () => {
+      const portal = createSyncPortal(3);
+      const { state, post } = portal;
+      state.failingPath = ASSIGNMENTS_PATH;
+      let pausedRunId = "";
+      actDuring(portal, ASSIGNMENTS_PATH, async (runId) => {
+        pausedRunId = runId;
+        expect((await post(`${runId}/pause`)).status).toBe(200);
+      });
+
+      expect((await post("plan")).status).toBe(502);
+      expect(await readRunStatus(pausedRunId)).toBe("FAILED");
+      expect((await readEvents(pausedRunId)).map(([action]) => action)).toEqual([
+        "SYNC_PAUSE",
+        "SYNC_FAIL",
+      ]);
+    });
+
+    it("does not pause a run that someone resumed while an earlier step was still signing in", async () => {
+      const portal = createSyncPortal(60);
+      const { state, post, plan } = portal;
+      const runId = await plan();
+      expect((await post(`${runId}/pause`)).status).toBe(200);
+
+      actDuring(portal, SIGN_IN_PATH, async () => {
+        state.nowMs += 1000;
+        expect((await post(`${runId}/pause`)).status).toBe(200);
+        state.nowMs += 1000;
+        expect((await post(`${runId}/step`)).status).toBe(200);
+        state.failingPath = SIGN_IN_PATH;
+      });
+
+      expect((await post(`${runId}/step`)).status).toBe(502);
+      expect(await readRunStatus(runId)).toBe("RUNNING");
+      expect(await readAuditRows(["SYNC_AUTO_PAUSE"])).toEqual([]);
     });
   });
 });

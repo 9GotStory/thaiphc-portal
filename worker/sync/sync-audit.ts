@@ -1,5 +1,5 @@
 import type { D1Database, D1PreparedStatement } from "@cloudflare/workers-types";
-import type { AuditActionType } from "../../shared/contracts.ts";
+import type { AuditActionType, SyncRunStatus } from "../../shared/contracts.ts";
 
 /** The state a run must be in, as a SQL condition on `sync_runs`, for a status change to apply. */
 export interface SyncRunGuard {
@@ -9,27 +9,27 @@ export interface SyncRunGuard {
 
 export const RUN_IS_RUNNING: SyncRunGuard = { sql: "status = 'RUNNING'", params: [] };
 
-/** Holding a stale lock whose heartbeat nobody has renewed since the caller read it. */
-export function runIsStaleSince(heartbeatAtUtc: string): SyncRunGuard {
-  return { sql: "status = 'RUNNING' AND heartbeat_at_utc = ?", params: [heartbeatAtUtc] };
+/** Nobody has paused, resumed or renewed the run since the caller read this status and heartbeat. */
+export function runIsUnchangedSince(status: SyncRunStatus, heartbeatAtUtc: string): SyncRunGuard {
+  return { sql: "status = ? AND heartbeat_at_utc = ?", params: [status, heartbeatAtUtc] };
 }
 
-/** Planning can still fail after another request paused the run or stepped its empty queue. */
-export const RUN_HAS_NOT_FAILED: SyncRunGuard = {
-  sql: "status <> 'FAILED'",
+/** Planning can still fail after another request paused the run. */
+export const RUN_HAS_NOT_ENDED: SyncRunGuard = {
+  sql: "status IN ('RUNNING', 'PAUSED')",
   params: [],
 };
 
 export interface SyncRunAuditEvent {
   actionType: Extract<
     AuditActionType,
-    "SYNC_PAUSE" | "SYNC_AUTO_PAUSE" | "SYNC_FAIL" | "SYNC_TAKEOVER"
+    "SYNC_PAUSE" | "SYNC_AUTO_PAUSE" | "SYNC_FAIL" | "SYNC_TAKEOVER" | "SYNC_COMPLETE"
   >;
   /** Null records the operator who started the run. */
   actorEmail: string | null;
   createdAtUtc: string;
-  /** Extra metadata. Codes only: never upstream content, credentials or tokens. */
-  details?: Record<string, string>;
+  /** Extra metadata. Codes and counts only: never upstream content, credentials or tokens. */
+  details?: Record<string, string | number>;
 }
 
 /**
