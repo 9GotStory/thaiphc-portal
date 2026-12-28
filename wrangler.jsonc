@@ -4,6 +4,9 @@
   "main": "worker/index.ts",
   "compatibility_date": "2026-04-01",
   "preview_urls": false,
+  // For one request, in both environments: Staging inherits this. Needs Workers Paid.
+  // Far above normal use, to stop runaway code (docs/deployment-runbook.md, Section 2.1).
+  "limits": { "cpu_ms": 5000, "subrequests": 200 },
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
