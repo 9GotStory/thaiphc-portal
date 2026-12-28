@@ -1683,7 +1683,7 @@ describe("Seam 1 — Two-Phase Chunked Manual Sync (Incremental Sync, 11 Lookups
     expect(takeoverStep.batchSucceeded).toBe(3);
     expect(takeoverStep.run.status).toBe("COMPLETED");
     expect(takeoverStep.run.succeededCount).toBe(23);
-  }, 15_000);
+  });
 
   it("isolates per-volunteer failures (HTTP 502, timeout, scope mismatch), exposes safe failure inspection, and retries only FAILED items via POST /api/sync/:runId/retry-failed", async () => {
     const volunteers = makeVolunteerFixtures(5);

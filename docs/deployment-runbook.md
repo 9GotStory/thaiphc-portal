@@ -47,8 +47,8 @@ Both environments run in one Cloudflare account on **Workers Paid**, so they sha
 
 **Cost alert (once per account, in the dashboard).** Normal use stays inside the included usage, so any extra charge is worth a look:
 
-1. Open **Manage Account → Billing → Billable Usage → Set Budget Alert**. Cloudflare may already have created one at $10.
-2. Set it to **$5**. It counts usage charges only, not the monthly plan fee, and arrives by email the day after.
+1. Open **Manage Account → Billing → Billable Usage → Set Budget Alert**. Cloudflare may already have created one that starts at $10.
+2. Set the lowest amount to **$1**, and keep the higher ones, so that a cost that keeps growing sends more than one email. It counts usage charges only, not the monthly plan fee, and arrives by email the day after.
 3. **Do not set a Workers spending limit that blocks usage.** It covers every Worker in the account, so a problem on Staging would also stop Production (error `1103`).
 
 **D1.** Workers Paid includes 50 million rows written per month, and has no daily limit. A `Full Refresh` writes roughly 30,000 to 60,000 rows (estimated from synthetic data). Actual use is under **D1 → the database → Metrics → Row Metrics**. Time Travel keeps 30 days.
