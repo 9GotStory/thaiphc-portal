@@ -33,10 +33,25 @@ Before provisioning any environment, note the non-negotiable runtime guardrails 
 | `APP_ENV` | `staging` | `production` |
 | `GATE0_PROBE_ENABLED` | `true` | `false` |
 | Workers Logs (`observability`) | On, `redact_query_string: true`, traces and Issues off | On, `redact_query_string: true`, traces and Issues off |
+| Limits per request (`limits`) | 5 s of CPU, 200 subrequests (inherited) | 5 s of CPU, 200 subrequests |
 | Static Assets Binding | `ASSETS` (`./dist`, SPA fallback, `/api/*` Worker-first) | `ASSETS` (`./dist`, SPA fallback, `/api/*` Worker-first) |
 | Local Dev Auth Vars | **MUST NOT BE SET** | **MUST NOT BE SET** |
 
 All commands below assume working directory `thaiphc-portal/` on **Node.js 26** (`>=26 <27`) with clean local verification (`npm run check` passing).
+
+### 2.1 Workers Paid: Limits and Cost Alerts
+
+Both environments run in one Cloudflare account on **Workers Paid**, so they share its included usage and its bill. Cloudflare Access is billed separately: its Free plan still covers up to 50 users.
+
+**Limits per request.** `limits` in `wrangler.jsonc` stops a request that runs away. Cloudflare's defaults are 30 seconds of CPU and 10,000 subrequests. Measured locally with 1,571 synthetic volunteers, the heaviest request used under 0.5 seconds of CPU and 25 subrequests; a `Manual Sync` step in which every ThaiPHC request has to be repeated needs about 50. Waiting for ThaiPHC or D1 does not count as CPU time. If Workers Logs show `exceededCpu` or `Too many subrequests`, find the cause before raising a limit. Change limits here, not in the dashboard, because the next deployment replaces them.
+
+**Cost alert (once per account, in the dashboard).** Normal use stays inside the included usage, so any extra charge is worth a look:
+
+1. Open **Manage Account → Billing → Billable Usage → Set Budget Alert**. Cloudflare may already have created one at $10.
+2. Set it to **$5**. It counts usage charges only, not the monthly plan fee, and arrives by email the day after.
+3. **Do not set a Workers spending limit that blocks usage.** It covers every Worker in the account, so a problem on Staging would also stop Production (error `1103`).
+
+**D1.** Workers Paid includes 50 million rows written per month, and has no daily limit. A `Full Refresh` writes roughly 30,000 to 60,000 rows (estimated from synthetic data). Actual use is under **D1 → the database → Metrics → Row Metrics**. Time Travel keeps 30 days.
 
 ---
 
