@@ -48,12 +48,15 @@ const TABLE_GRID_BORDER_COLOR = "#CBD5E1";
 const TABLE_OUTER_BORDER_COLOR = "#94A3B8";
 const HEADER_BOTTOM_BORDER_COLOR = "#64748B";
 
-const CELL_BORDER_STYLE: Partial<CellObject> = {
+/** The look of a cell, without its content, so that it can be combined with a value of any type. */
+type CellStyle = Omit<CellObject, "value" | "type">;
+
+const CELL_BORDER_STYLE: CellStyle = {
   borderStyle: "thin",
   borderColor: TABLE_GRID_BORDER_COLOR,
 };
 
-const HEADER_STYLE: Partial<CellObject> = {
+const HEADER_STYLE: CellStyle = {
   fontWeight: "bold",
   backgroundColor: "#F1F5F9",
   textColor: "#0F172A",

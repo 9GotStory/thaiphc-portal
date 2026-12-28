@@ -61,7 +61,7 @@ Follow [docs/agent-workflow.md](./agent-workflow.md) and [docs/agents/issue-trac
 - **Why the audit does not fail on everything:** a run that fails on an advisory with no compatible fix would block all work, including unrelated fixes. Those advisories, and all moderate and low ones, appear as warnings on the run. If a warning concerns a production dependency (`npm audit --omit=dev`), open an issue for it.
 - **Never use `npm audit fix --force`:** it downgrades ExcelJS to `1.7.0`.
 - **After changing dependencies, run `npm ci` before `npm run check`:** `tsc -b` keeps its cache in `node_modules/.tmp`, and can pass on the old types until `npm ci` clears it.
-- **`write-excel-file` is pinned to `4.1.1`:** it writes the exports, and `4.1.23` breaks the typecheck. Update it on its own, and compare the exported workbooks.
+- **`write-excel-file` is pinned to one exact version:** it writes the exports, and its patch releases have changed the types and the cell output. Update it on its own, and compare every cell of the exported workbooks before and after.
 - **Dependabot** ([.github/dependabot.yml](../.github/dependabot.yml)) opens weekly pull requests for npm and GitHub Actions. It does not update the `gitleaks` version in the workflow; change the version and checksum there together.
 - **Required before merge:** the Product Owner turns this on in the repository settings. Until then a failing run is shown but does not stop a merge.
 
