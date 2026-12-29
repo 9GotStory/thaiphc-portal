@@ -74,7 +74,7 @@ Confirm `typecheck`, `lint`, `format:check`, Seam 1 Worker + D1 tests, Seam 2 Re
    npx wrangler d1 create thaiphc-d1-portal-db-staging
    ```
 2. Copy the returned `database_id` into `wrangler.jsonc` under `env.staging.d1_databases[0].database_id`.
-3. If this database already holds data and `0005_protect_audit_logs.sql` is pending, take the backup in Section 3.6 first. Then apply all seven SQL migrations (`0001_init_audit_logs.sql` through `0007_volunteer_retirements.sql`) to remote staging D1:
+3. If this database already holds data and `0005_protect_audit_logs.sql` is pending, take the backup in Section 3.6 first. Then apply all eight SQL migrations (`0001_init_audit_logs.sql` through `0008_basic_retired_records.sql`) to remote staging D1:
    ```bash
    npm run db:migrate:staging
    ```
@@ -92,6 +92,7 @@ Expected migration files in order:
 - `0005_protect_audit_logs.sql` — one-time rebuild of `audit_logs` that keeps every row, plus triggers that reject changes and deletions (`ADR-0005`)
 - `0006_tracking_note_versions.sql` — `tracking_note_versions` table with every earlier `Tracking Note` version, protected like `audit_logs`, plus the original author on `tracking_notes`. Additive: no backup step of its own, and the previous Worker version also keeps history with it
 - `0007_volunteer_retirements.sql` — `volunteer_retirements` with one row per retirement, `retirement_reasons` with every reason that an operator recorded, protected like `audit_logs`, and `retired_count` on `sync_runs`. Additive: no backup step of its own. The previous Worker version keeps working with it and shows retired volunteers as `MISSING_IN_SOURCE`. After the deployment, volunteers already missing become `RETIRED` at the next `Manual Sync`, not before
+- `0008_basic_retired_records.sql` — `is_basic_record` on `osm_profiles`, which marks volunteers who retired before the portal knew them, and a trigger that removes the mark when a full profile is stored. Additive: no backup step of its own. The first `Manual Sync` after the deployment imports all of them (about 1,165 profiles in 2026), so it takes a few minutes. Before a rollback, read Section 6
 
 ### 3.3 Configure Cloudflare Access Email OTP Policy (Staging)
 
@@ -215,7 +216,7 @@ The Worker version deployed before this migration works with the new table, so a
 3. Verify `wrangler.jsonc` top-level `vars` strictly keep:
    - `"APP_ENV": "production"`
    - `"GATE0_PROBE_ENABLED": "false"`
-4. If this database already holds data and `0005_protect_audit_logs.sql` is pending, take the backup in Section 3.6 first. Then apply all seven SQL migrations to remote Production D1 and confirm zero pending migrations:
+4. If this database already holds data and `0005_protect_audit_logs.sql` is pending, take the backup in Section 3.6 first. Then apply all eight SQL migrations to remote Production D1 and confirm zero pending migrations:
    ```bash
    npm run db:migrate:prod
    npx wrangler d1 migrations list thaiphc-portal-db-prod --remote
@@ -267,7 +268,7 @@ Then ask operators to reload the portal page, as in Section 3.5.
    - Verify header displays `PRODUCTION` badge, `จ.แพร่ 54 / อ.สอง 5406`, and your authenticated `District Operator` email.
    - Open **ซิงก์ข้อมูล ThaiPHC** and confirm the **Gate 0 Egress Probe** panel is **hidden** (and `POST /api/gate0/probe` sent from the portal page's DevTools console returns `403 GATE0_PROBE_DISABLED`).
 3. **Initial Production Backfill (`Manual Sync`):**
-   - Run `Incremental Sync` once to populate all 11 `Profile Lookup` catalogs and ~1,571 active approved Song district `Volunteer Profile` records in 20-volunteer chunks.
+   - Run `Incremental Sync` once to populate all 11 `Profile Lookup` catalogs and ~1,571 active approved Song district `Volunteer Profile` records in 20-volunteer chunks. The same run imports about 1,165 `Retired` volunteers as `Basic Record`.
    - Verify Quality Dashboard loads district KPIs, 8 subdistricts (`540601`–`540608`), health services, and zero leaked PII in browser storage (`localStorage`, `sessionStorage`, cookies).
 
 ---
@@ -286,12 +287,13 @@ Complete every check on the deployed **Staging** Worker (`thaiphc-staging`) and 
 - [ ] **No Search Text in Workers Logs:** The check in Section 8.2 passes with synthetic search text.
 
 ### 5.2 Manual Sync, Resilience & D1 Schema Integrity
-- [ ] **Initial Backfill (`Incremental Sync`):** Completes all ~1,571 active approved Song district volunteers in 20-volunteer chunks, refreshes all 11 `Profile Lookup` tables, preserves leading zeros (`citizen_id`, `phone`, `postal_code`, `bank_account_number`, `village_no`, `village_code`, `osm_code`), and purges `sync_sessions` on completion.
+- [ ] **Initial Backfill (`Incremental Sync`):** Completes all ~1,571 active approved Song district volunteers, and about 1,165 `Retired` ones as `Basic Record`, in 20-volunteer chunks, refreshes all 11 `Profile Lookup` tables, preserves leading zeros (`citizen_id`, `phone`, `postal_code`, `bank_account_number`, `village_no`, `village_code`, `osm_code`), and purges `sync_sessions` on completion.
 - [ ] **Subsequent `Incremental Sync`:** Skips unchanged volunteers quickly and records an accurate `Sync Run History` row.
 - [ ] **`Subdistrict Refresh` & `Full Refresh`:** `Subdistrict Refresh` reloads a single selected subdistrict (`540601`–`540608`); `Full Refresh` prompts confirmation before reloading the full district.
 - [ ] **Pause / Resume & Single Active Sync Lock:** Pausing mid-run preserves remaining `Sync Queue` items and resumes cleanly; a pause made by a second operator stops the console that is running the sync, and the run stays paused until someone presses Resume; while the run is paused, the `remaining_sessions` query in Section 5.5 returns `0`; a second operator attempting to start a concurrent run receives `409 SYNC_ALREADY_RUNNING` with active run metadata.
 - [ ] **Retry Failed & `Missing in Source`:** Any transient per-volunteer fetch failure isolates to the `Failed Queue Items Inspector` with working `Retry Failed`; disappeared volunteers remain preserved as `MISSING_IN_SOURCE` without auto-deletion.
 - [ ] **`Retired` volunteers:** After a `Manual Sync`, volunteers whom ThaiPHC lists as พ้นสภาพ are counted under `พ้นสภาพ`, are absent from the default list, the `MISSING_IN_SOURCE` card and the default exports, and appear with the `พ้นสภาพ` filter. A Workers Logs entry `RETIRED_LIST_UNAVAILABLE` means that the retired list could not be read: the sync still completed, and the next one tries again.
+- [ ] **`Basic Record` import:** The first `Manual Sync` adds volunteers who retired before the portal knew them. The next one queues only those that failed. Their profiles show `NOT_CHECKED` and only the data that `GLOSSARY.md` lists for a `Basic Record`. The default list, the Dashboard and the default exports have the same totals as before.
 
 ### 5.3 Quality Dashboard, 6-Section Drawer, PII Reveal & Tracking Notes
 - [ ] **Quality Dashboard Accuracy:** District KPIs (`ACTIVE`, `CLEAN`, `CRITICAL`, `WARNING`, `MISSING_IN_SOURCE`), Top Missing Fields chart, 8-subdistrict table, and health-service table (with unassigned volunteers pinned at top) render cleanly and drill down into filtered Volunteer Audit lists.
@@ -347,6 +349,7 @@ Confirm expected audit actions (`GATE0_PROBE`, `SYNC_START`, `SYNC_COMPLETE`, `S
   2. End their open sessions: **Zero Trust → Team & Resources → Users**, select the user, then **Action → Revoke**. This covers every Access application in the account.
 - **Rotate Compromised Secrets:** Re-run `npx wrangler secret put <SECRET_NAME>` (append `--env staging` for Staging). `SYNC_SESSION_ENC_KEY` can be rotated at any time, with a new 32-byte Base64 key (Section 3.4): sessions encrypted with the old key count as missing, so a `RUNNING` run signs in to ThaiPHC again at its next step, and a `PAUSED` one when it is resumed.
 - **Rollback Worker Code:** Use `npx wrangler deployments list` and `npx wrangler rollback <version-id>` (append `--env staging` for Staging) to revert the Worker/SPA bundle without dropping D1 tables or `tracking_notes`. A version from before sessions were tied to their run cannot read newer ones: pause a `RUNNING` `Manual Sync` before rolling back, then resume it. If you have already rolled back and its steps fail, pause it and start a new `Incremental Sync` instead. Wrangler warns when the target version has different secret values: a rollback can bring back an earlier `SYNC_SESSION_ENC_KEY`, so set a valid key again before the next deployment (Section 3.4).
+- **Rollback to a Version Before the `Basic Record` Import (`0008`):** That version shows imported volunteers as `RETIRED` with severity `CLEAN` and empty fields. If it processes an import that is still queued, it stores that person as an active volunteer with full data. So let a `RUNNING` or `PAUSED` `Manual Sync` finish before rolling back, and afterwards do not retry the failed items of an earlier run: start a new `Incremental Sync` instead.
 
 ### Blank Redacted Deployment & UAT Sign-Off Record
 

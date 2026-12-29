@@ -20,12 +20,11 @@ import {
   type VolunteerFamilyMemberDetail,
   type VolunteerOfficialPositionDetail,
   type VolunteerProfileDetailResponse,
-  type VolunteerSeverityFilter,
   type VolunteerSpecialSkillDetail,
   type VolunteerTrainingDetail,
 } from "../../shared/contracts.ts";
 import { maskBankAccountNumber, maskThaiCitizenId } from "../privacy/pii-mask.ts";
-import { normalizeVillageNoKey } from "../quality/profile-sql.ts";
+import { normalizeVillageNoKey, resolveSeverity } from "../quality/profile-sql.ts";
 import {
   mapTrackingNoteRow,
   TRACKING_NOTE_COLUMNS,
@@ -90,6 +89,7 @@ interface ProfileDetailRow {
   approved_by_json: string | null;
   elearning_meta_json: string | null;
   presence_status: Exclude<PresenceStatus, "RETIRED">;
+  is_basic_record: 0 | 1;
   last_seen_run_id: string | null;
   detail_synced_at_utc: string | null;
   unexpected_fields_json: string;
@@ -562,8 +562,8 @@ export async function getVolunteerProfileDetail(
 
   const openCriticalCount = openDefects.filter((d) => d.severity === "CRITICAL").length;
   const openWarningCount = openDefects.filter((d) => d.severity === "WARNING").length;
-  const severity: VolunteerSeverityFilter =
-    openCriticalCount > 0 ? "CRITICAL" : openWarningCount > 0 ? "WARNING" : "CLEAN";
+  const isBasicRecord = profile.is_basic_record === 1;
+  const severity = resolveSeverity(openCriticalCount, openWarningCount, isBasicRecord);
 
   const subdistrictCode = trimOrNull(profile.subdistrict_id);
   const vKey = normalizeVillageNoKey(profile.village_no);
@@ -656,6 +656,7 @@ export async function getVolunteerProfileDetail(
     fullName: resolveVolunteerFullName(profile, lookups.prefixes),
     presenceStatus: retirementRow ? "RETIRED" : profile.presence_status,
     retirement: retirementRow ? mapOpenRetirementRow(retirementRow) : null,
+    isBasicRecord,
     severity,
     openCriticalCount,
     openWarningCount,
@@ -714,7 +715,7 @@ export async function getVolunteerProfileDetail(
       courses: elearningCourses,
     },
     allowanceAndSystem: {
-      allowanceStatus: normalizeAllowanceStatus(profile.osm_showbbody),
+      allowanceStatus: isBasicRecord ? null : normalizeAllowanceStatus(profile.osm_showbbody),
       osmShowbbody: profile.osm_showbbody,
       newRegistrationAllowanceStatus: profile.new_registration_allowance_status,
       bankId: profile.bank_id,

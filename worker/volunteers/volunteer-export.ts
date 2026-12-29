@@ -23,7 +23,6 @@ import {
   type VolunteerExportMode,
   type VolunteerExportResponse,
   type VolunteerOfficialPositionDetail,
-  type VolunteerSeverityFilter,
   type VolunteerSpecialSkillDetail,
   type VolunteerTrainingDetail,
 } from "../../shared/contracts.ts";
@@ -35,6 +34,7 @@ import {
   normalizeVillageNoKey,
   OPEN_DEFECT_COUNTS_JOIN,
   PRESENCE_STATUS_EXPR,
+  resolveSeverity,
 } from "../quality/profile-sql.ts";
 import { RETIREMENT_REASON_EXPR, toRetirementReasonCode } from "./retirements.ts";
 import { recordCitizenIdSearch } from "./citizen-id-search.ts";
@@ -74,6 +74,7 @@ interface SafeProfileRow {
   village_code: string | null;
   effective_health_service_id: string;
   presence_status: PresenceStatus;
+  is_basic_record: 0 | 1;
   open_critical: number;
   open_warning: number;
 }
@@ -396,8 +397,6 @@ function resolveProfileSummaryMetadata(row: SafeProfileRow, lookups: GeoAndHealt
     ? UNASSIGNED_HEALTH_SERVICE_LABEL_TH
     : (lookups.healthServices.get(row.effective_health_service_id) ??
       row.effective_health_service_id);
-  const severity: VolunteerSeverityFilter =
-    row.open_critical > 0 ? "CRITICAL" : row.open_warning > 0 ? "WARNING" : "CLEAN";
 
   return {
     subdistrictCode,
@@ -405,7 +404,7 @@ function resolveProfileSummaryMetadata(row: SafeProfileRow, lookups: GeoAndHealt
     villageNameTh,
     isHealthServiceUnassigned,
     healthServiceNameTh,
-    severity,
+    severity: resolveSeverity(row.open_critical, row.open_warning, row.is_basic_record === 1),
   };
 }
 
@@ -454,6 +453,7 @@ export async function exportVolunteers(
              NULLIF(TRIM(p.village_code), '') AS village_code,
              ${EFFECTIVE_HEALTH_SERVICE_EXPR} AS effective_health_service_id,
              ${PRESENCE_STATUS_EXPR} AS presence_status,
+             p.is_basic_record,
              COALESCE(d.open_critical, 0) AS open_critical,
              COALESCE(d.open_warning, 0) AS open_warning
            FROM osm_profiles p
@@ -630,6 +630,7 @@ export async function exportVolunteers(
            p.new_registration_allowance_status,
            p.approval_date,
            ${PRESENCE_STATUS_EXPR} AS presence_status,
+           p.is_basic_record,
            ${RETIREMENT_REASON_EXPR} AS retirement_reason_code,
            p.detail_synced_at_utc,
            COALESCE(d.open_critical, 0) AS open_critical,
@@ -943,7 +944,8 @@ export async function exportVolunteers(
       healthServiceCode: row.effective_health_service_id,
       healthServiceNameTh: resolved.healthServiceNameTh,
       isHealthServiceUnassigned: resolved.isHealthServiceUnassigned,
-      allowanceStatus: normalizeAllowanceStatus(row.osm_showbbody),
+      allowanceStatus:
+        row.is_basic_record === 1 ? null : normalizeAllowanceStatus(row.osm_showbbody),
       osmShowbbody: row.osm_showbbody,
       newRegistrationAllowanceStatus: row.new_registration_allowance_status,
       bankId: row.bank_id,

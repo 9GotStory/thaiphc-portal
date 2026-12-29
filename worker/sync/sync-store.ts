@@ -6,6 +6,7 @@ import {
   normalizeHealthServiceLookups,
   normalizeSubdistrictLookups,
   normalizeVillageLookups,
+  toBasicRecord,
   type NormalizedAssignmentItem,
   type NormalizedVolunteerProfile,
 } from "./profile-normalizer.ts";
@@ -315,12 +316,38 @@ export function buildQueueInsertStatements(
   return stmts;
 }
 
+/** Stores the full profile of an active volunteer and checks its Quality Rules. */
 export function buildProfilePersistenceStatements(
   db: D1Database,
   profile: NormalizedVolunteerProfile,
   runId: string,
   syncedAtUtc: string,
   referenceNowMs: number = Date.parse(syncedAtUtc),
+): D1PreparedStatement[] {
+  const defects = evaluateVolunteerQuality(profile, referenceNowMs);
+  return [
+    ...buildProfileStatements(db, profile, { isBasicRecord: false }, runId, syncedAtUtc),
+    ...buildQualityDefectSyncStatements(db, profile.osmId, defects, syncedAtUtc),
+  ];
+}
+
+/** Stores a retired volunteer whom the portal did not know as a Basic Record, without Quality Rules. */
+export function buildBasicRecordStatements(
+  db: D1Database,
+  profile: NormalizedVolunteerProfile,
+  runId: string,
+  syncedAtUtc: string,
+): D1PreparedStatement[] {
+  const basicRecord = toBasicRecord(profile);
+  return buildProfileStatements(db, basicRecord, { isBasicRecord: true }, runId, syncedAtUtc);
+}
+
+function buildProfileStatements(
+  db: D1Database,
+  profile: NormalizedVolunteerProfile,
+  { isBasicRecord }: { isBasicRecord: boolean },
+  runId: string,
+  syncedAtUtc: string,
 ): D1PreparedStatement[] {
   const stmts: D1PreparedStatement[] = [];
 
@@ -339,10 +366,10 @@ export function buildProfilePersistenceStatements(
            approval_status, osm_status, osm_showbbody, new_registration_allowance_status,
            source_created_at, source_updated_at, approval_date, created_by_json,
            updated_by_json, approved_by_json, elearning_meta_json, presence_status,
-           last_seen_run_id, detail_synced_at_utc, unexpected_fields_json
+           last_seen_run_id, detail_synced_at_utc, unexpected_fields_json, is_basic_record
          ) VALUES (
            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-           ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?
+           ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
          )
          ON CONFLICT(osm_id) DO UPDATE SET
            osm_code = excluded.osm_code,
@@ -390,10 +417,11 @@ export function buildProfilePersistenceStatements(
            updated_by_json = excluded.updated_by_json,
            approved_by_json = excluded.approved_by_json,
            elearning_meta_json = excluded.elearning_meta_json,
-           presence_status = 'ACTIVE',
+           presence_status = excluded.presence_status,
            last_seen_run_id = excluded.last_seen_run_id,
            detail_synced_at_utc = excluded.detail_synced_at_utc,
-           unexpected_fields_json = excluded.unexpected_fields_json`,
+           unexpected_fields_json = excluded.unexpected_fields_json,
+           is_basic_record = excluded.is_basic_record`,
       )
       .bind(
         profile.osmId,
@@ -442,9 +470,12 @@ export function buildProfilePersistenceStatements(
         profile.updatedByJson,
         profile.approvedByJson,
         profile.elearningMetaJson,
+        // A Basic Record is Retired, which osm_profiles stores as MISSING_IN_SOURCE.
+        isBasicRecord ? "MISSING_IN_SOURCE" : "ACTIVE",
         runId,
         syncedAtUtc,
         JSON.stringify(profile.unexpectedFields),
+        isBasicRecord ? 1 : 0,
       ),
   );
 
@@ -632,10 +663,6 @@ export function buildProfilePersistenceStatements(
         ),
     );
   }
-
-  // Atomically evaluate Quality Rules and synchronize Quality Defects (OPEN / auto-RESOLVED / reopened)
-  const evaluatedDefects = evaluateVolunteerQuality(profile, referenceNowMs);
-  stmts.push(...buildQualityDefectSyncStatements(db, profile.osmId, evaluatedDefects, syncedAtUtc));
 
   return stmts;
 }

@@ -23,7 +23,7 @@ Success for `District Operator`s means rapidly identifying and resolving `Critic
 Unlike `ThaiPHC` (the upstream operational registry, which lacks district-wide cross-section defect auditing and local follow-up workflows) and unlike the sibling Google Apps Script `thaiphc-data-connector` (built for Google Sheets exports and report datasets), `ThaiPHC Portal` provides a dedicated relational SQL audit console on Cloudflare Workers + D1 that:
 
 - Automatically evaluates 27 cross-section `Quality Rule`s on every `Manual Sync` and auto-resolves `Quality Defect`s when upstream `ThaiPHC` corrections are confirmed.
-- Preserves previously synchronized profiles that disappear from the active approved population as `Missing in Source` for operator review rather than auto-deleting them. Those whom ThaiPHC lists as retired (พ้นสภาพ) become `Retired` instead: a `Manual Sync` moves them out of the everyday list and back by itself, with no work for operators.
+- Preserves previously synchronized profiles that disappear from the active approved population as `Missing in Source` for operator review rather than auto-deleting them. Those whom ThaiPHC lists as retired (พ้นสภาพ) become `Retired` instead: a `Manual Sync` moves them out of the everyday list and back by itself, with no work for operators. Volunteers who retired before the portal knew them are imported as a `Basic Record`: identity, area, health service, registration, positions, expertise and training only.
 - Isolates internal `Tracking Note`s inside the portal without ever writing back to `ThaiPHC`.
 - Enforces PDPA-first default PII masking, audited per-volunteer reveal, and dual-mode client-side `.xlsx` exports within Cloudflare Free Plan limits.
 
@@ -51,7 +51,7 @@ Unlike `ThaiPHC` (the upstream operational registry, which lacks district-wide c
   - Append-only `audit_logs` for sync runs (starts, completions, pauses, failures, and takeovers of stalled runs), `PROFILE_VIEW`, `CITIZEN_ID_SEARCH`, `PII_REVEAL`, `NOTE_UPSERT`, `RETIREMENT_REASON_RECORD`, `EXPORT_SAFE`, and `EXPORT_FULL`. The database rejects changes and deletions, which protects the log against application bugs and operator mistakes, **not** against a Cloudflare account administrator, who can remove that protection ([ADR-0005](./docs/adr/0005-audit-log-integrity-boundary.md)).
   - Every earlier version of a `Tracking Note` is kept in `tracking_note_versions`, with the same protection and the same limit as `audit_logs`.
   - Production hard-locks: `APP_ENV="production"` and `GATE0_PROBE_ENABLED="false"` in `wrangler.jsonc`.
-- **Canonical domain terminology:** Must use exact terms from `GLOSSARY.md` (`ThaiPHC`, `Geographic Scope (54 / 5406)`, `Volunteer Profile`, `Profile Lookup`, `District Operator`, `Profile View`, `Manual Sync`, `Sync Mode`, `Sync Queue`, `Missing in Source`, `Retired`, `Retirement Reason`, `Quality Rule`, `Quality Defect`, `Tracking Note`, `Safe Handoff Export`, `Full Audit Export`).
+- **Canonical domain terminology:** Must use exact terms from `GLOSSARY.md` (`ThaiPHC`, `Geographic Scope (54 / 5406)`, `Volunteer Profile`, `Profile Lookup`, `District Operator`, `Profile View`, `Manual Sync`, `Sync Mode`, `Sync Queue`, `Missing in Source`, `Retired`, `Basic Record`, `Retirement Reason`, `Quality Rule`, `Quality Defect`, `Tracking Note`, `Safe Handoff Export`, `Full Audit Export`).
 - **Primary language:** Thai (`lang="th"`) operational UI paired with canonical `GLOSSARY.md` terms and standardized status codes.
 
 ## Brand Commitments

@@ -246,7 +246,10 @@ export function buildVolunteerWhereClause(query: ValidatedVolunteerFilterQuery):
   } else if (query.severity === "WARNING") {
     conditions.push("COALESCE(d.open_critical, 0) = 0 AND COALESCE(d.open_warning, 0) > 0");
   } else if (query.severity === "CLEAN") {
-    conditions.push("COALESCE(d.open_critical, 0) = 0 AND COALESCE(d.open_warning, 0) = 0");
+    conditions.push(
+      `COALESCE(d.open_critical, 0) = 0 AND COALESCE(d.open_warning, 0) = 0
+       AND p.is_basic_record = 0`,
+    );
   }
 
   if (query.ruleCode !== null) {
@@ -272,7 +275,9 @@ export function buildVolunteerWhereClause(query: ValidatedVolunteerFilterQuery):
     conditions.push("TRIM(COALESCE(p.osm_showbbody, '')) = ?");
     params.push(query.allowanceStatus);
   } else if (query.allowanceStatus === "0") {
-    conditions.push("TRIM(COALESCE(p.osm_showbbody, '')) NOT IN ('1', '2')");
+    conditions.push(
+      "TRIM(COALESCE(p.osm_showbbody, '')) NOT IN ('1', '2') AND p.is_basic_record = 0",
+    );
   }
 
   if (query.hasNote === true) {

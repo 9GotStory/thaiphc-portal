@@ -26,6 +26,7 @@ District Operators can start, pause, and resume Manual Sync, inspect a selected 
 - Highlight Incremental Sync as the default. It updates Profile Lookup and fetches details for new, changed, and previously unfetched Volunteer Profiles.
 - Subdistrict Refresh uses a labeled selector for one of the eight Song subdistricts (`540601`–`540608`).
 - Full Refresh covers all approved Volunteer Profiles in the district and updates Profile Lookup. Focus Cancel when its confirmation opens. Escape or Cancel returns focus to the launcher or the current status heading if the launcher has become disabled. Starting a run or requesting Pause moves focus to the status heading.
+- Every mode also adds Retired volunteers whom the portal does not have yet, as a Basic Record; Subdistrict Refresh adds only those of its subdistrict. One note below the three cards says so.
 
 ### Sync Run History and Details
 

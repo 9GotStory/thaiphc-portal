@@ -552,9 +552,10 @@ export function VolunteerDetailSections({
 
   // Tab 6: สิทธิ์ค่าป่วยการและประวัติระบบ
   const sys = detail.allowanceAndSystem;
+  // Null for a Basic Record, which is not the same as "ไม่รับ".
   const allowanceLabel =
     ALLOWANCE_STATUS_OPTIONS.find((opt) => opt.code === sys.allowanceStatus)?.labelTh ??
-    sys.allowanceStatus;
+    displayOrDash(sys.allowanceStatus);
   const bank = formatLookupValue(sys.bankNameTh, sys.bankId);
   const statusDefects = defectsByField
     .get("volunteer_status")

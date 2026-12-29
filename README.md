@@ -45,7 +45,7 @@
 
 ออกแบบเป็นระบบ **2 ระยะแบบแบ่งชุด (Chunked Sync ทีละ 20 คน)** เพื่อให้ทำงานได้เสถียรภายใต้ข้อจำกัดของ Cloudflare Workers Free Plan (50 subrequests / 10 ms CPU ต่อการเรียก)
 
-- **Phase 1 (`Plan`):** รีเฟรช `Profile Lookup` 11 ตาราง, ดึงดัชนี อสม. ทั้งอำเภอ, เทียบ `updatedAt` กับ D1, สร้าง `Sync Queue`, และทำเครื่องหมายผู้ที่หายไปจากต้นทางเป็น `Missing in Source` หรือ `Retired` ถ้า ThaiPHC แจ้งว่าพ้นสภาพ (ไม่ลบข้อมูลทิ้ง)
+- **Phase 1 (`Plan`):** รีเฟรช `Profile Lookup` 11 ตาราง, ดึงดัชนี อสม. ทั้งอำเภอ, เทียบ `updatedAt` กับ D1, สร้าง `Sync Queue`, และทำเครื่องหมายผู้ที่หายไปจากต้นทางเป็น `Missing in Source` หรือ `Retired` ถ้า ThaiPHC แจ้งว่าพ้นสภาพ (ไม่ลบข้อมูลทิ้ง) รวมทั้งนำเข้าผู้ที่พ้นสภาพก่อนเริ่มใช้พอร์ทัลเป็น `Basic Record` (เฉพาะข้อมูลพื้นฐาน)
 - **Phase 2 (`Step`):** ดึงรายละเอียด `Volunteer Profile` ทีละ 20 คน, เขียนลง D1 แบบ atomic batch, และประเมิน `Quality Rule` ทันที
 - **3 `Sync Mode`:** `Incremental Sync` (เฉพาะรายใหม่/เปลี่ยนแปลง), `Subdistrict Refresh` (รีโหลดเฉพาะตำบลที่เลือก), และ `Full Refresh` (รีโหลดทั้งอำเภอพร้อมหน้าต่างยืนยัน)
 - **ความทนทาน (Resilience):** รองรับ Pause/Resume, ดูรายการที่ล้มเหลวรายคนและกด `Retry Failed`, และมี Single Active Sync Lock ในระดับฐานข้อมูลป้องกันการซิงก์พร้อมกัน
@@ -97,6 +97,7 @@ flowchart LR
 - `0005_protect_audit_logs.sql` — สร้าง `audit_logs` ใหม่หนึ่งครั้งโดยเก็บแถวเดิมครบ ปฏิเสธการแก้ไขและลบ และให้โค้ดเป็นผู้กำหนดประเภทเหตุการณ์ (ต้องสำรองข้อมูลก่อน ดู [Runbook](./docs/deployment-runbook.md) ข้อ 3.6)
 - `0006_tracking_note_versions.sql` — `tracking_note_versions` เก็บทุกฉบับก่อนหน้าของ `Tracking Note` (ปฏิเสธการแก้ไขและลบ) และแยกผู้เขียนเดิมออกจากผู้แก้ไขล่าสุด
 - `0007_volunteer_retirements.sql` — `volunteer_retirements` เก็บการพ้นสภาพแต่ละครั้ง และ `retirement_reasons` เก็บสาเหตุที่เจ้าหน้าที่บันทึกทุกฉบับ (ปฏิเสธการแก้ไขและลบ)
+- `0008_basic_retired_records.sql` — `osm_profiles.is_basic_record` ระบุผู้ที่พ้นสภาพก่อนเริ่มใช้พอร์ทัล ซึ่งเก็บเฉพาะข้อมูลพื้นฐาน
 
 ### API Endpoints (`/api/*`)
 
@@ -140,7 +141,7 @@ flowchart LR
 
 ```text
 thaiphc-portal/
-├── migrations/          # Forward-only D1 SQL migrations (0001–0007)
+├── migrations/          # Forward-only D1 SQL migrations (0001–0008)
 ├── public/_headers      # Security headers for the portal pages (Cloudflare static assets)
 ├── shared/
 │   ├── contracts.ts     # Shared TypeScript contracts, geographic scope, 27 Quality Rules

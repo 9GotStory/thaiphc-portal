@@ -32,6 +32,9 @@ interface FakeThaiPhc {
   requests: URL[];
 }
 
+/** Marks every value that the portal must not keep for a volunteer who retired before it knew them. */
+const NOT_KEPT = "not-kept";
+
 const active = (id: string, updatedAt = UPDATED_AT): FakeVolunteer => ({ id, updatedAt });
 const retired = (id: string, updatedAt = RETIRED_AT): FakeVolunteer => ({ id, updatedAt });
 
@@ -73,7 +76,9 @@ function toFetch(server: FakeThaiPhc): typeof fetch {
     if (server.profilesFail) {
       return new Response("Bad Gateway", { status: 502 });
     }
-    const volunteer = server.active.find(({ id }) => url.pathname === `/api/v1/osm/${id}`);
+    const volunteer = [...server.active, ...server.retired].find(
+      ({ id }) => url.pathname === `/api/v1/osm/${id}`,
+    );
     return volunteer
       ? Response.json({
           id: volunteer.id,
@@ -82,6 +87,37 @@ function toFetch(server: FakeThaiPhc): typeof fetch {
           district_id: "5406",
           subdistrict_id: "540601",
           updated_at: volunteer.updatedAt,
+          osm_code: `code-${volunteer.id}`,
+          citizen_id: "1540600000001",
+          birth_date: "1960-01-01",
+          health_service_id: "GA0006419",
+          osm_year: "2550",
+          official_positions: [{ position_id: "1", name_th: "ประธาน" }],
+          trainings: [{ course_id: "1", course_name_th: "หลักสูตรพื้นฐาน" }],
+          club_positions: [
+            { club_position_id: "1", image_path: NOT_KEPT, certificate_path: NOT_KEPT },
+          ],
+          phone: NOT_KEPT,
+          email: NOT_KEPT,
+          profile_image: NOT_KEPT,
+          gender: NOT_KEPT,
+          marital_status: NOT_KEPT,
+          number_of_children: 1,
+          occupation_id: NOT_KEPT,
+          education_id: NOT_KEPT,
+          blood_type: NOT_KEPT,
+          bank_id: NOT_KEPT,
+          bank_account_number: NOT_KEPT,
+          address_number: NOT_KEPT,
+          alley: NOT_KEPT,
+          street: NOT_KEPT,
+          postal_code: NOT_KEPT,
+          osm_showbbody: "1",
+          created_by: { name: NOT_KEPT },
+          updated_by: { name: NOT_KEPT },
+          approval_by: { name: NOT_KEPT },
+          spouse: { first_name: NOT_KEPT },
+          children: [{ order_of_children: 1, first_name: NOT_KEPT }],
         })
       : new Response("Not Found", { status: 404 });
   };
@@ -148,7 +184,7 @@ describe("Seam 1 — Retired volunteers (พ้นสภาพ)", () => {
     thaiPhc.active = [active("osm-1"), active("osm-2"), active("osm-3")];
     await sync();
     thaiPhc.active = [active("osm-1")];
-    thaiPhc.retired = [retired("osm-2"), retired("osm-unknown")];
+    thaiPhc.retired = [retired("osm-2")];
     thaiPhc.requests = [];
     return sync();
   }
@@ -174,43 +210,19 @@ describe("Seam 1 — Retired volunteers (พ้นสภาพ)", () => {
       });
     });
 
-    it("stores nothing about retired people whom the portal does not know", async () => {
-      await syncOneRetirement();
-
-      expect(await readRetirements()).toEqual([
-        { osm_id: "osm-2", source_updated_at: RETIRED_AT, ended_at_utc: null },
-      ]);
-      const { results: tables } = await d1.db
-        .prepare(
-          "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_%' ESCAPE '\\'",
-        )
-        .all<{ name: string }>();
-      for (const { name } of tables) {
-        const { results } = await d1.db.prepare(`SELECT * FROM "${name}"`).all();
-        expect(JSON.stringify(results), name).not.toContain("osm-unknown");
-      }
-    });
-
-    it("does not read the retired list when nobody is absent", async () => {
-      d1 = await createLocalD1Harness();
-      thaiPhc.active = [active("osm-1")];
-      thaiPhc.retired = [retired("osm-2")];
-
-      expect(await sync()).toMatchObject({ retiredCount: 0, missingInSourceCount: 0 });
-      expect(await retiredListRequests()).toEqual([]);
-    });
-
     it("reads every page of the retired list", async () => {
       d1 = await createLocalD1Harness();
       thaiPhc.active = [active("osm-1"), active("osm-2")];
       await sync();
+      thaiPhc.requests = [];
       thaiPhc.active = [active("osm-1")];
       thaiPhc.retired = [
         ...Array.from({ length: 1164 }, (_, index) => retired(`earlier-${index}`)),
         retired("osm-2"),
       ];
 
-      expect(await sync()).toMatchObject({ retiredCount: 1, missingInSourceCount: 0 });
+      const { run } = await signIn().planSync();
+      expect(run).toMatchObject({ retiredCount: 1165, totalQueued: 1164, missingInSourceCount: 0 });
       expect(await retiredListRequests()).toHaveLength(2);
     });
 
@@ -358,6 +370,229 @@ describe("Seam 1 — Retired volunteers (พ้นสภาพ)", () => {
     });
   });
 
+  describe("Import of volunteers who retired before the portal knew them", () => {
+    /** osm-1 is active. osm-old retired before the first sync. */
+    async function syncOneImport() {
+      d1 = await createLocalD1Harness();
+      thaiPhc.active = [active("osm-1")];
+      thaiPhc.retired = [retired("osm-old")];
+      return sync();
+    }
+
+    async function readRowsOf(osmId: string): Promise<string> {
+      const { results: tables } = await d1.db
+        .prepare(
+          `SELECT name FROM sqlite_master
+           WHERE type = 'table' AND sql LIKE '%osm_id TEXT%'`,
+        )
+        .all<{ name: string }>();
+      expect(tables.length).toBeGreaterThan(8);
+      const rows = [];
+      for (const { name } of tables) {
+        const { results } = await d1.db
+          .prepare(`SELECT * FROM "${name}" WHERE osm_id = ?`)
+          .bind(osmId)
+          .all();
+        rows.push(...results);
+      }
+      return JSON.stringify(rows);
+    }
+
+    it("adds them as Retired, once, and leaves the everyday numbers alone", async () => {
+      expect(await syncOneImport()).toMatchObject({
+        status: "COMPLETED",
+        totalInSource: 1,
+        totalQueued: 2,
+        succeededCount: 2,
+        retiredCount: 1,
+        missingInSourceCount: 0,
+      });
+      expect(await listIds("RETIRED")).toEqual(["osm-old"]);
+      expect(await listIds()).toEqual(["osm-1"]);
+      expect((await signIn().getVolunteers()).pagination.districtTotal).toBe(1);
+      expect((await signIn().getDashboardSummary()).kpis).toMatchObject({
+        activeTotal: 1,
+        missingInSourceCount: 0,
+      });
+      expect((await signIn().exportVolunteers("full")).items).toHaveLength(1);
+
+      expect(await sync()).toMatchObject({ totalQueued: 0, retiredCount: 1 });
+    });
+
+    it("keeps basic data only", async () => {
+      await syncOneImport();
+
+      // The same answer from ThaiPHC is stored in full for the active volunteer.
+      expect(await readRowsOf("osm-1")).toContain(NOT_KEPT);
+      expect(await readRowsOf("osm-old")).not.toContain(NOT_KEPT);
+      const detail = await signIn().getVolunteerDetail("osm-old");
+      expect(detail).toMatchObject({
+        osmCode: "code-osm-old",
+        presenceStatus: "RETIRED",
+        retirement: { sourceUpdatedAt: RETIRED_AT, reason: null },
+        isBasicRecord: true,
+        general: { hasCitizenId: true, birthDate: "1960-01-01", numberOfChildren: null },
+        allowanceAndSystem: { allowanceStatus: null, hasBankAccountNumber: false },
+      });
+      expect(detail.officialPositions).toHaveLength(1);
+      expect(detail.trainings).toHaveLength(1);
+      expect(detail.clubPositions).toHaveLength(1);
+    });
+
+    it("does not check their data, and does not call it complete", async () => {
+      await syncOneImport();
+      const filters = { presenceStatus: "RETIRED" } as const;
+
+      expect((await signIn().getVolunteerDetail("osm-old")).defects.open).toEqual([]);
+      expect((await signIn().getVolunteerDetail("osm-old")).severity).toBe("NOT_CHECKED");
+      expect((await signIn().getVolunteers(filters)).items[0]?.severity).toBe("NOT_CHECKED");
+      for (const mode of ["safe", "full"] as const) {
+        const { items } = await signIn().exportVolunteers(mode, filters);
+        expect(items).toMatchObject([{ osmId: "osm-old", severity: "NOT_CHECKED" }]);
+      }
+      for (const claim of [{ severity: "CLEAN" }, { allowanceStatus: "0" }] as const) {
+        expect((await signIn().getVolunteers({ ...filters, ...claim })).items).toEqual([]);
+      }
+    });
+
+    it("still counts as basic data when a returned volunteer's profile cannot be fetched", async () => {
+      await syncOneImport();
+      thaiPhc.active.push(active("osm-old"));
+      thaiPhc.retired = [];
+      thaiPhc.profilesFail = true;
+      expect(await sync()).toMatchObject({ failedCount: 1 });
+      expect(await signIn().getVolunteerDetail("osm-old")).toMatchObject({
+        presenceStatus: "MISSING_IN_SOURCE",
+        severity: "NOT_CHECKED",
+        isBasicRecord: true,
+      });
+
+      thaiPhc.active = [active("osm-1")];
+      thaiPhc.retired = [retired("osm-old")];
+      await sync();
+      expect(await signIn().getVolunteerDetail("osm-old")).toMatchObject({
+        presenceStatus: "RETIRED",
+        severity: "NOT_CHECKED",
+        isBasicRecord: true,
+      });
+
+      thaiPhc.active.push(active("osm-old"));
+      thaiPhc.retired = [];
+      thaiPhc.profilesFail = false;
+      expect(await sync()).toMatchObject({ failedCount: 0 });
+      expect(await signIn().getVolunteerDetail("osm-old")).toMatchObject({
+        presenceStatus: "ACTIVE",
+        isBasicRecord: false,
+      });
+    });
+
+    it("offers their places only when the list shows retired volunteers", async () => {
+      await syncOneImport();
+      await d1.db
+        .prepare(
+          `UPDATE osm_profiles SET health_service_id = 'GA0099999', village_no = '99'
+           WHERE osm_id = 'osm-old'`,
+        )
+        .run();
+      const readPlaces = async (presenceStatus?: "RETIRED") => {
+        const { filterOptions } = await signIn().getVolunteers({
+          presenceStatus,
+          subdistrictCode: "540601",
+        });
+        return JSON.stringify([filterOptions.healthServices, filterOptions.villages]);
+      };
+
+      expect(await readPlaces()).not.toMatch(/GA0099999|"99"/);
+      expect(await readPlaces("RETIRED")).toMatch(/GA0099999.*"99"/);
+      const dashboard = await signIn().getDashboardSummary();
+      expect(JSON.stringify(dashboard)).not.toContain("GA0099999");
+      expect(dashboard.totalDistrictProfiles).toBe(1);
+    });
+
+    it("keeps the full data of volunteers who were in the portal before they retired", async () => {
+      await syncOneRetirement();
+      expect(await readRowsOf("osm-2")).toContain(NOT_KEPT);
+      const detail = await signIn().getVolunteerDetail("osm-2");
+      expect(detail.isBasicRecord).toBe(false);
+      expect(detail.severity).not.toBe("NOT_CHECKED");
+    });
+
+    it("does not replace full data when an earlier run retries a volunteer who has retired since", async () => {
+      d1 = await createLocalD1Harness();
+      thaiPhc.active = [active("osm-1"), active("osm-2")];
+      await sync();
+      thaiPhc.active = [active("osm-1"), active("osm-2", RETIRED_AT)];
+      thaiPhc.profilesFail = true;
+      const earlierRun = await sync();
+      expect(earlierRun.failedCount).toBe(1);
+
+      thaiPhc.profilesFail = false;
+      thaiPhc.active = [active("osm-1")];
+      thaiPhc.retired = [retired("osm-2")];
+      await sync();
+      await signIn().retryFailedSync(earlierRun.runId);
+      expect((await signIn().stepSync(earlierRun.runId)).run.failedCount).toBe(0);
+
+      expect(await readRowsOf("osm-2")).toContain(NOT_KEPT);
+      expect(await listIds("RETIRED")).toEqual(["osm-2"]);
+    });
+
+    it("takes only the chosen subdistrict in a Subdistrict Refresh", async () => {
+      d1 = await createLocalD1Harness();
+      thaiPhc.active = [active("osm-1")];
+      thaiPhc.retired = [retired("osm-old")];
+
+      const other = await signIn().planSync({
+        mode: "SUBDISTRICT_REFRESH",
+        targetSubdistrictCode: "540602",
+      });
+      expect(other.run).toMatchObject({ totalQueued: 0, retiredCount: 0 });
+      const own = await signIn().planSync({
+        mode: "SUBDISTRICT_REFRESH",
+        targetSubdistrictCode: "540601",
+      });
+      expect(own.run).toMatchObject({ totalQueued: 2, retiredCount: 1 });
+    });
+
+    it("tries a failed import again at the next sync", async () => {
+      thaiPhc.profilesFail = true;
+      expect(await syncOneImport()).toMatchObject({ status: "COMPLETED", failedCount: 2 });
+      expect(await listIds("RETIRED")).toEqual([]);
+
+      thaiPhc.profilesFail = false;
+      expect(await sync()).toMatchObject({ failedCount: 0, retiredCount: 1 });
+      expect(await listIds("RETIRED")).toEqual(["osm-old"]);
+      expect(await readRetirements()).toHaveLength(1);
+    });
+
+    it.each([true, false])(
+      "gives a volunteer who is active again full data (import succeeded: %j)",
+      async (imported) => {
+        thaiPhc.profilesFail = !imported;
+        await syncOneImport();
+        thaiPhc.profilesFail = false;
+        thaiPhc.active.push(active("osm-old"));
+        thaiPhc.retired = [];
+        await sync();
+
+        expect(await listIds("ACTIVE")).toEqual(["osm-1", "osm-old"]);
+        expect(await readRowsOf("osm-old")).toContain(NOT_KEPT);
+        const detail = await signIn().getVolunteerDetail("osm-old");
+        expect(detail).toMatchObject({ isBasicRecord: false, retirement: null });
+        expect(detail.severity).not.toBe("NOT_CHECKED");
+
+        thaiPhc.active = [active("osm-1")];
+        thaiPhc.retired = [retired("osm-old")];
+        await sync();
+        expect(await signIn().getVolunteerDetail("osm-old")).toMatchObject({
+          presenceStatus: "RETIRED",
+          isBasicRecord: false,
+        });
+        expect(await readRowsOf("osm-old")).toContain(NOT_KEPT);
+      },
+    );
+  });
+
   it("leaves retired volunteers out of the Dashboard and out of the total of the list", async () => {
     await syncOneRetirement();
     const { kpis, subdistricts } = await signIn().getDashboardSummary();
@@ -493,6 +728,23 @@ describe("Seam 1 — Retired volunteers (พ้นสภาพ)", () => {
         await signIn().getVolunteers(filters),
       ]);
       expect(elsewhere).not.toMatch(/sick_or_disabled|retirementReason/);
+    });
+  });
+
+  it("migration 0008 lets the earlier Worker version replace a Basic Record with full data", async () => {
+    d1 = await createLocalD1Harness();
+    thaiPhc.active = [active("osm-1")];
+    thaiPhc.retired = [retired("osm-2")];
+    await sync();
+
+    // What the earlier version writes when the volunteer is back. It does not know Basic Records.
+    await d1.db
+      .prepare("UPDATE osm_profiles SET presence_status = 'ACTIVE' WHERE osm_id = 'osm-2'")
+      .run();
+    expect(await signIn().getVolunteerDetail("osm-2")).toMatchObject({
+      presenceStatus: "ACTIVE",
+      isBasicRecord: false,
+      retirement: null,
     });
   });
 

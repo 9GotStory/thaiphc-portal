@@ -37,7 +37,7 @@ An operator-initiated, read-only synchronization cycle that retrieves current Vo
 _Avoid_: Scheduled job, automated sync, bulk import
 
 **Sync Mode**:
-The scope selector for a Manual Sync run: `Incremental Sync` (new, unsynced, or changed Volunteer Profiles), `Subdistrict Refresh` (forced reload of one subdistrict), or `Full Refresh` (forced reload of all active approved volunteers in the district).
+The scope selector for a Manual Sync run: `Incremental Sync` (new, unsynced, or changed Volunteer Profiles), `Subdistrict Refresh` (forced reload of one subdistrict), or `Full Refresh` (forced reload of all active approved volunteers in the district). Every mode also adds, within its area, the Retired volunteers whom the portal does not have yet.
 _Avoid_: Sync type, crawl mode
 
 **Sync Queue**:
@@ -49,8 +49,12 @@ The preserved state of a previously synchronized Volunteer Profile that no longe
 _Avoid_: Deleted volunteer, orphaned row, stale record
 
 **Retired** (พ้นสภาพ):
-The preserved state of a previously synchronized Volunteer Profile whom ThaiPHC has listed as no longer serving. A Manual Sync sets it, and ends it only when ThaiPHC lists the volunteer as active again; operators never do either. Left out of the volunteer list and the exports unless the operator filters for it, and never deleted automatically.
+The state of a Volunteer Profile whom ThaiPHC has listed as no longer serving. A Manual Sync sets it, and ends it only when ThaiPHC lists the volunteer as active again; operators never do either. Left out of the volunteer list and the exports unless the operator filters for it, and never deleted automatically.
 _Avoid_: Inactive, departed, archived, Missing in Source
+
+**Basic Record**:
+A Retired volunteer who had left before the portal knew them, imported by a Manual Sync with basic data only: identity, area, health service, registration, positions, expertise and training. Everything else, such as bank, allowance, family, address, contact and other personal data, is dropped, and Quality Rules do not apply to it. A return to active service replaces it with a full Volunteer Profile.
+_Avoid_: Partial profile, incomplete record, archive entry
 
 **Retirement Reason**:
 Why a Retired volunteer stopped serving, chosen by a District Operator from ThaiPHC's own seven reasons. Always optional, because ThaiPHC does not return it; stored solely within the portal, with every earlier value kept, and included in Full Audit Export only.
