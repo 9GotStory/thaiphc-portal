@@ -12,13 +12,13 @@
 
 ### 1. แดชบอร์ดคุณภาพข้อมูล (Quality Dashboard)
 
-- แสดง KPI ระดับอำเภอ: อสม. ปฏิบัติงาน (`ACTIVE`), ข้อมูลสมบูรณ์ (`CLEAN`), พบข้อบกพร่องรุนแรง (`CRITICAL`), พบข้อควรตรวจสอบ (`WARNING`), และไม่พบในระบบต้นทาง (`MISSING_IN_SOURCE`)
+- แสดง KPI ระดับอำเภอ: อสม. ปฏิบัติงาน (`ACTIVE`), ข้อมูลสมบูรณ์ (`CLEAN`), พบข้อบกพร่องรุนแรง (`CRITICAL`), พบข้อควรตรวจสอบ (`WARNING`), และไม่พบในระบบต้นทาง (`MISSING_IN_SOURCE`) โดยไม่รวมผู้ที่พ้นสภาพ (`RETIRED`)
 - กราฟสรุปฟิลด์ที่ขาดหรือผิดรูปแบบมากที่สุด (Top Missing Fields)
 - ตารางสรุปแยกตาม **8 ตำบล** และ **หน่วยบริการ (รพ.สต.)** (จัดกลุ่มผู้ที่ยังไม่ระบุหน่วยบริการไว้บนสุด) พร้อมคลิก Drill-down ไปยังรายการ อสม. ที่กรองแล้วได้ทันที
 
 ### 2. ตรวจสอบรายชื่อ อสม. และโปรไฟล์ 6 ส่วน (Volunteer Audit Workspace)
 
-- **ตัวกรองหลายมิติ & ค้นหา:** กรองร่วมกันได้ทั้งตำบล, หมู่บ้าน, หน่วยบริการ, ระดับความรุนแรง (`CRITICAL` / `WARNING`), รหัส `Quality Rule`, สถานะ `Missing in Source`, สิทธิรับค่าป่วยการ, การมี `Tracking Note` และคำค้นหา พร้อมแบ่งหน้าฝั่งเซิร์ฟเวอร์
+- **ตัวกรองหลายมิติ & ค้นหา:** กรองร่วมกันได้ทั้งตำบล, หมู่บ้าน, หน่วยบริการ, ระดับความรุนแรง (`CRITICAL` / `WARNING`), รหัส `Quality Rule`, สถานะ `Missing in Source` หรือพ้นสภาพ (`Retired`), สิทธิรับค่าป่วยการ, การมี `Tracking Note` และคำค้นหา พร้อมแบ่งหน้าฝั่งเซิร์ฟเวอร์
 - **Drawer โปรไฟล์ครบ 6 แท็บ:** แสดงข้อมูล `Volunteer Profile` ครบทั้ง 6 ส่วน (ข้อมูลทั่วไป/ที่อยู่/คู่สมรส/บุตร, ตำแหน่งทางการ, ความชำนาญพิเศษ, ตำแหน่งชมรม อสม., ประวัติการอบรม/e-Learning และข้อมูลสิทธิรับค่าป่วยการ/บัญชีธนาคาร) พร้อมแปลรหัสอ้างอิงจาก `Profile Lookup` 11 ตาราง และไฮไลต์ `Quality Defect` รายฟิลด์
 - **ปกปิดข้อมูลส่วนบุคคลโดยค่าเริ่มต้น & Audit Log:** ปกปิดเลขบัตรประชาชน (`1-5406-xxxxx-xx-x`) และเลขบัญชีธนาคารเป็นค่าเริ่มต้น สามารถกด **แสดงข้อมูลเต็ม** เฉพาะรายคนได้ โดยระบบจะบันทึก `PII_REVEAL` ลง `audit_logs` และซ่อนกลับอัตโนมัติเมื่อปิด Drawer
 - **จำกัดจำนวนครั้งต่อเจ้าหน้าที่:** แสดงข้อมูลเต็มได้ 60 ครั้งต่อชั่วโมง และ `Full Audit Export` ได้ 10 ครั้งต่อ 24 ชั่วโมง เมื่อครบแล้วระบบตอบ `429` พร้อมเวลาที่ลองใหม่ได้ ส่วนการดูรายชื่อ ค้นหา และ `Safe Handoff Export` ยังใช้ได้ตามปกติ
@@ -45,7 +45,7 @@
 
 ออกแบบเป็นระบบ **2 ระยะแบบแบ่งชุด (Chunked Sync ทีละ 20 คน)** เพื่อให้ทำงานได้เสถียรภายใต้ข้อจำกัดของ Cloudflare Workers Free Plan (50 subrequests / 10 ms CPU ต่อการเรียก)
 
-- **Phase 1 (`Plan`):** รีเฟรช `Profile Lookup` 11 ตาราง, ดึงดัชนี อสม. ทั้งอำเภอ, เทียบ `updatedAt` กับ D1, สร้าง `Sync Queue`, และทำเครื่องหมายผู้ที่หายไปจากต้นทางเป็น `Missing in Source` (ไม่ลบข้อมูลทิ้ง)
+- **Phase 1 (`Plan`):** รีเฟรช `Profile Lookup` 11 ตาราง, ดึงดัชนี อสม. ทั้งอำเภอ, เทียบ `updatedAt` กับ D1, สร้าง `Sync Queue`, และทำเครื่องหมายผู้ที่หายไปจากต้นทางเป็น `Missing in Source` หรือ `Retired` ถ้า ThaiPHC แจ้งว่าพ้นสภาพ (ไม่ลบข้อมูลทิ้ง)
 - **Phase 2 (`Step`):** ดึงรายละเอียด `Volunteer Profile` ทีละ 20 คน, เขียนลง D1 แบบ atomic batch, และประเมิน `Quality Rule` ทันที
 - **3 `Sync Mode`:** `Incremental Sync` (เฉพาะรายใหม่/เปลี่ยนแปลง), `Subdistrict Refresh` (รีโหลดเฉพาะตำบลที่เลือก), และ `Full Refresh` (รีโหลดทั้งอำเภอพร้อมหน้าต่างยืนยัน)
 - **ความทนทาน (Resilience):** รองรับ Pause/Resume, ดูรายการที่ล้มเหลวรายคนและกด `Retry Failed`, และมี Single Active Sync Lock ในระดับฐานข้อมูลป้องกันการซิงก์พร้อมกัน
@@ -96,29 +96,31 @@ flowchart LR
 - `0004_tracking_notes_and_audit_indexes.sql` — `tracking_notes` และดัชนีสำหรับการค้นหารายชื่อ อสม.
 - `0005_protect_audit_logs.sql` — สร้าง `audit_logs` ใหม่หนึ่งครั้งโดยเก็บแถวเดิมครบ ปฏิเสธการแก้ไขและลบ และให้โค้ดเป็นผู้กำหนดประเภทเหตุการณ์ (ต้องสำรองข้อมูลก่อน ดู [Runbook](./docs/deployment-runbook.md) ข้อ 3.6)
 - `0006_tracking_note_versions.sql` — `tracking_note_versions` เก็บทุกฉบับก่อนหน้าของ `Tracking Note` (ปฏิเสธการแก้ไขและลบ) และแยกผู้เขียนเดิมออกจากผู้แก้ไขล่าสุด
+- `0007_volunteer_retirements.sql` — `volunteer_retirements` เก็บการพ้นสภาพแต่ละครั้ง และ `retirement_reasons` เก็บสาเหตุที่เจ้าหน้าที่บันทึกทุกฉบับ (ปฏิเสธการแก้ไขและลบ)
 
 ### API Endpoints (`/api/*`)
 
 ทุกเส้นทางใต้ `/api/*` บังคับผ่านการยืนยันตัวตน (Fail-Closed) และรับเฉพาะคำขอจากหน้าเว็บของพอร์ทัลเอง ส่วนเส้นทางที่อ่าน request body รับเฉพาะ `application/json`
 
-| Method  | Path                                   | Description                                                                                |
-| ------- | -------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `GET`   | `/api/me`                              | ข้อมูลเซสชัน `District Operator` และสภาพแวดล้อมปัจจุบัน                                           |
-| `GET`   | `/api/dashboard/summary`               | สรุป KPI คุณภาพข้อมูล แยกตามตำบล หน่วยบริการ และฟิลด์ที่ขาด                                          |
-| `GET`   | `/api/volunteers`                      | รายชื่อ อสม. แบบกรองหลายมิติและแบ่งหน้า (ปกปิด PII) พร้อมบันทึก `CITIZEN_ID_SEARCH`                  |
-| `GET`   | `/api/volunteers/:osmId`               | รายละเอียด `Volunteer Profile` ครบ 6 ส่วน (ปกปิด PII) พร้อมบันทึก `PROFILE_VIEW`                 |
-| `POST`  | `/api/volunteers/:osmId/reveal`        | เปิดดู PII เฉพาะรายคนพร้อมบันทึก `PII_REVEAL`                                                   |
-| `POST`  | `/api/volunteers/:osmId/notes`         | สร้าง `Tracking Note` ใหม่ (`NOTE_UPSERT`)                                                   |
-| `PATCH` | `/api/volunteers/:osmId/notes/:noteId` | แก้ไข `Tracking Note` ที่มีอยู่ (`NOTE_UPSERT`)                                                  |
-| `POST`  | `/api/export/volunteers`               | ดึงข้อมูลสำหรับสร้างไฟล์ Excel (`mode=safe` หรือ `mode=full`) พร้อมบันทึก Audit Log                  |
-| `GET`   | `/api/sync/runs`                       | ประวัติการรัน `Manual Sync`                                                                   |
-| `GET`   | `/api/sync/active`                     | ตรวจสอบสถานะการซิงก์ที่กำลังรัน/หยุดชั่วคราวอยู่                                                      |
-| `POST`  | `/api/sync/plan`                       | เริ่มต้น Phase 1 (Plan + รีเฟรช 11 Lookups + สร้าง `Sync Queue`)                                |
-| `POST`  | `/api/sync/:runId/step`                | ประมวลผล Phase 2 ทีละชุด (20 คน/ครั้ง) — รอบที่พักอยู่จะทำต่อเมื่อส่ง `{"resume": true}` เท่านั้น          |
-| `POST`  | `/api/sync/:runId/pause`               | หยุดการซิงก์ชั่วคราวโดยคงคิวที่เหลือไว้ พร้อมบันทึก Audit Log                                           |
-| `GET`   | `/api/sync/:runId/failures`            | ดูรายการ อสม. ที่ดึงข้อมูลไม่สำเร็จในรอบนั้น                                                         |
-| `POST`  | `/api/sync/:runId/retry-failed`        | นำรายการที่ล้มเหลวกลับเข้าคิวเพื่อลองใหม่                                                           |
-| `POST`  | `/api/gate0/probe`                     | ทดสอบการเชื่อมต่อต้นทางแบบ Read-Only (เปิดเฉพาะ `local`/`staging` และล็อก `403` ใน `production`) |
+| Method  | Path                                       | Description                                                                                |
+| ------- | ------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| `GET`   | `/api/me`                                  | ข้อมูลเซสชัน `District Operator` และสภาพแวดล้อมปัจจุบัน                                           |
+| `GET`   | `/api/dashboard/summary`                   | สรุป KPI คุณภาพข้อมูล แยกตามตำบล หน่วยบริการ และฟิลด์ที่ขาด                                          |
+| `GET`   | `/api/volunteers`                          | รายชื่อ อสม. แบบกรองหลายมิติและแบ่งหน้า (ปกปิด PII) พร้อมบันทึก `CITIZEN_ID_SEARCH`                  |
+| `GET`   | `/api/volunteers/:osmId`                   | รายละเอียด `Volunteer Profile` ครบ 6 ส่วน (ปกปิด PII) พร้อมบันทึก `PROFILE_VIEW`                 |
+| `POST`  | `/api/volunteers/:osmId/reveal`            | เปิดดู PII เฉพาะรายคนพร้อมบันทึก `PII_REVEAL`                                                   |
+| `POST`  | `/api/volunteers/:osmId/notes`             | สร้าง `Tracking Note` ใหม่ (`NOTE_UPSERT`)                                                   |
+| `PATCH` | `/api/volunteers/:osmId/notes/:noteId`     | แก้ไข `Tracking Note` ที่มีอยู่ (`NOTE_UPSERT`)                                                  |
+| `POST`  | `/api/volunteers/:osmId/retirement-reason` | บันทึก `Retirement Reason` ของผู้ที่พ้นสภาพ (`RETIREMENT_REASON_RECORD`)                          |
+| `POST`  | `/api/export/volunteers`                   | ดึงข้อมูลสำหรับสร้างไฟล์ Excel (`mode=safe` หรือ `mode=full`) พร้อมบันทึก Audit Log                  |
+| `GET`   | `/api/sync/runs`                           | ประวัติการรัน `Manual Sync`                                                                   |
+| `GET`   | `/api/sync/active`                         | ตรวจสอบสถานะการซิงก์ที่กำลังรัน/หยุดชั่วคราวอยู่                                                      |
+| `POST`  | `/api/sync/plan`                           | เริ่มต้น Phase 1 (Plan + รีเฟรช 11 Lookups + สร้าง `Sync Queue`)                                |
+| `POST`  | `/api/sync/:runId/step`                    | ประมวลผล Phase 2 ทีละชุด (20 คน/ครั้ง) — รอบที่พักอยู่จะทำต่อเมื่อส่ง `{"resume": true}` เท่านั้น          |
+| `POST`  | `/api/sync/:runId/pause`                   | หยุดการซิงก์ชั่วคราวโดยคงคิวที่เหลือไว้ พร้อมบันทึก Audit Log                                           |
+| `GET`   | `/api/sync/:runId/failures`                | ดูรายการ อสม. ที่ดึงข้อมูลไม่สำเร็จในรอบนั้น                                                         |
+| `POST`  | `/api/sync/:runId/retry-failed`            | นำรายการที่ล้มเหลวกลับเข้าคิวเพื่อลองใหม่                                                           |
+| `POST`  | `/api/gate0/probe`                         | ทดสอบการเชื่อมต่อต้นทางแบบ Read-Only (เปิดเฉพาะ `local`/`staging` และล็อก `403` ใน `production`) |
 
 ---
 
@@ -138,7 +140,7 @@ flowchart LR
 
 ```text
 thaiphc-portal/
-├── migrations/          # Forward-only D1 SQL migrations (0001–0006)
+├── migrations/          # Forward-only D1 SQL migrations (0001–0007)
 ├── public/_headers      # Security headers for the portal pages (Cloudflare static assets)
 ├── shared/
 │   ├── contracts.ts     # Shared TypeScript contracts, geographic scope, 27 Quality Rules

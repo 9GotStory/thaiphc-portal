@@ -13,7 +13,11 @@ import {
   type VolunteerListResponse,
   type VolunteerSeverityFilter,
 } from "../../shared/contracts.ts";
-import { EFFECTIVE_HEALTH_SERVICE_EXPR, normalizeVillageNoKey } from "../quality/profile-sql.ts";
+import {
+  EFFECTIVE_HEALTH_SERVICE_EXPR,
+  normalizeVillageNoKey,
+  PRESENCE_STATUS_EXPR,
+} from "../quality/profile-sql.ts";
 import { trimOrNull } from "./volunteer-helpers.ts";
 
 export class VolunteerQueryError extends Error {
@@ -146,11 +150,15 @@ export function validateVolunteerFilterQuery(
   const presenceRaw = trimOrNull(raw.presenceStatus);
   let presenceStatus: PresenceStatus | null = null;
   if (presenceRaw !== null) {
-    if (presenceRaw !== "ACTIVE" && presenceRaw !== "MISSING_IN_SOURCE") {
+    if (
+      presenceRaw !== "ACTIVE" &&
+      presenceRaw !== "MISSING_IN_SOURCE" &&
+      presenceRaw !== "RETIRED"
+    ) {
       throw new VolunteerQueryError(
         400,
         "INVALID_PRESENCE_STATUS",
-        "Presence status must be ACTIVE or MISSING_IN_SOURCE.",
+        "Presence status must be ACTIVE, MISSING_IN_SOURCE, or RETIRED.",
       );
     }
     presenceStatus = presenceRaw;
@@ -253,8 +261,10 @@ export function buildVolunteerWhereClause(query: ValidatedVolunteerFilterQuery):
     params.push(query.ruleCode);
   }
 
-  if (query.presenceStatus !== null) {
-    conditions.push("p.presence_status = ?");
+  if (query.presenceStatus === null) {
+    conditions.push(`(${PRESENCE_STATUS_EXPR}) != 'RETIRED'`);
+  } else {
+    conditions.push(`(${PRESENCE_STATUS_EXPR}) = ?`);
     params.push(query.presenceStatus);
   }
 

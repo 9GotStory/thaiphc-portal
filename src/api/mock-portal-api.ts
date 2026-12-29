@@ -17,6 +17,9 @@ import {
   type SyncRunsResponse,
   type SyncRunSummary,
   type SyncStepResponse,
+  type RecordRetirementReasonRequest,
+  type RecordRetirementReasonResponse,
+  type RetirementReason,
   type TrackingNoteItem,
   type TrackingNoteMutationResponse,
   type UpdateTrackingNoteRequest,
@@ -381,6 +384,26 @@ export function createMockPortalApi(options?: MockPortalApiOptions): PortalApiCl
       options?.onUpdateTrackingNote?.(osmId, updated);
       return { note: updated };
     },
+    async recordRetirementReason(
+      osmId: string,
+      { reasonCode }: RecordRetirementReasonRequest,
+    ): Promise<RecordRetirementReasonResponse> {
+      const existing = detailsStore.get(osmId);
+      if (!existing?.retirement) {
+        throw new PortalApiError(
+          409,
+          "VOLUNTEER_NOT_RETIRED",
+          `Volunteer "${osmId}" is not retired.`,
+        );
+      }
+      const reason: RetirementReason = {
+        code: reasonCode,
+        recordedByEmail: session.operator.email,
+        recordedAtUtc: new Date().toISOString(),
+      };
+      existing.retirement = { ...existing.retirement, reason };
+      return { reason };
+    },
     async runGate0Probe() {
       if (options?.gate0Error) {
         throw options.gate0Error;
@@ -448,6 +471,7 @@ export function createMockPortalApi(options?: MockPortalApiOptions): PortalApiCl
         succeededCount: 0,
         failedCount: 0,
         missingInSourceCount: 1,
+        retiredCount: 0,
         remainingPending: totalQueued,
         unexpectedFields: [],
         startedAtUtc: nowIso,

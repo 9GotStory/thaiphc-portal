@@ -23,7 +23,7 @@ Display the remaining clickable KPIs in two columns on small screens and four on
 | `ACTIVE` | Count of synchronized volunteers in the active ThaiPHC population. Filter by `ACTIVE` presence. |
 | `CLEAN` | Count and percentage with `CheckCircle2`. Filter by `CLEAN` severity and `ACTIVE` presence. |
 | `WARNING` | Count and percentage of active volunteers with Warning only, with `AlertTriangle` and text describing cross-section or training observations. Filter by `WARNING` severity and `ACTIVE` presence. |
-| `MISSING_IN_SOURCE` | Count with `UserMinus` and text explaining the preserved records. Filter by `MISSING_IN_SOURCE` presence. |
+| `MISSING_IN_SOURCE` | Count with `UserMinus` and text saying that retired volunteers are not included. Filter by `MISSING_IN_SOURCE` presence. |
 
 ### 3. Latest completed Manual Sync
 

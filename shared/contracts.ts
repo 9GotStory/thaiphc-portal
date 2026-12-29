@@ -16,6 +16,7 @@ export type AuditActionType =
   | "EXPORT_SAFE"
   | "EXPORT_FULL"
   | "NOTE_UPSERT"
+  | "RETIREMENT_REASON_RECORD"
   | "GATE0_PROBE";
 
 export interface GeographicScopeInfo {
@@ -143,7 +144,11 @@ export type SyncMode = "INCREMENTAL" | "SUBDISTRICT_REFRESH" | "FULL_REFRESH";
 
 export type SyncRunStatus = "RUNNING" | "PAUSED" | "COMPLETED" | "FAILED";
 
-export type PresenceStatus = "ACTIVE" | "MISSING_IN_SOURCE";
+/**
+ * RETIRED: ThaiPHC lists the volunteer as พ้นสภาพ. MISSING_IN_SOURCE: absent from the active list, and
+ * ThaiPHC does not list them as retired.
+ */
+export type PresenceStatus = "ACTIVE" | "MISSING_IN_SOURCE" | "RETIRED";
 
 export interface SyncRunSummary {
   runId: string;
@@ -157,7 +162,9 @@ export interface SyncRunSummary {
   processedCount: number;
   succeededCount: number;
   failedCount: number;
+  /** Leaves out the retired volunteers, which `retiredCount` holds. */
   missingInSourceCount: number;
+  retiredCount: number;
   remainingPending: number;
   unexpectedFields: string[];
   startedAtUtc: string;
@@ -687,6 +694,7 @@ export interface VolunteerListFilters {
   healthServiceCode?: string | null;
   severity?: VolunteerSeverityFilter | null;
   ruleCode?: QualityRuleCode | null;
+  /** Without a value, every volunteer except the retired ones. */
   presenceStatus?: PresenceStatus | null;
   allowanceStatus?: AllowanceStatusCode | null;
   hasNote?: boolean | null;
@@ -746,6 +754,7 @@ export interface VolunteerListResponse {
     pageSize: VolunteerPageSize;
     total: number;
     totalPages: number;
+    /** Every volunteer in the portal except the retired ones. */
     districtTotal: number;
   };
   appliedFilters: {
@@ -804,6 +813,49 @@ export interface UpdateTrackingNoteRequest {
 
 export interface TrackingNoteMutationResponse {
   note: TrackingNoteItem;
+}
+
+/** The reasons that ThaiPHC offers when it retires a volunteer, in its order and wording. */
+export const RETIREMENT_REASON_LABELS_TH = {
+  died: "ตาย",
+  resigned: "ลาออก",
+  moved_or_absent:
+    "ย้ายที่อยู่ หรืออยู่ในหมู่บ้านไม่ถึง 6 เดือน หรืออยู่ในหมู่บ้านแต่ไม่เคยปฏิบัติงานหรือปฏิบัติงานไม่เป็นไปตามเกณฑ์ที่กำหนด",
+  sick_or_disabled: "ป่วย / พิการ",
+  never_participated_in_osm_activities: "ไม่เคยร่วมกิจกรรมของ อสม. เลย",
+  community_requests_removal: "ประชาคมลงมติให้ออก",
+  behavior_damaging_reputation: "มีพฤติกรรมที่ก่อให้เกิดความเสียหาย นำความเสื่อมเสียศักดิ์ศรี อสม.",
+} as const;
+
+export type RetirementReasonCode = keyof typeof RETIREMENT_REASON_LABELS_TH;
+
+export const RETIREMENT_REASON_CODES = Object.keys(
+  RETIREMENT_REASON_LABELS_TH,
+) as readonly RetirementReasonCode[];
+
+export function isValidRetirementReasonCode(value: string): value is RetirementReasonCode {
+  return Object.hasOwn(RETIREMENT_REASON_LABELS_TH, value);
+}
+
+/** Recorded by an operator. ThaiPHC does not return a reason. */
+export interface RetirementReason {
+  code: RetirementReasonCode;
+  recordedByEmail: string;
+  recordedAtUtc: string;
+}
+
+export interface RecordRetirementReasonRequest {
+  reasonCode: RetirementReasonCode;
+}
+
+export interface RecordRetirementReasonResponse {
+  reason: RetirementReason;
+}
+
+export interface VolunteerRetirement {
+  /** ThaiPHC's last change to the record, which is not necessarily the retirement date. */
+  sourceUpdatedAt: string | null;
+  reason: RetirementReason | null;
 }
 
 export interface VolunteerActorInfo {
@@ -906,6 +958,8 @@ export interface VolunteerProfileDetailResponse {
   osmCode: string | null;
   fullName: string;
   presenceStatus: PresenceStatus;
+  /** Null unless `presenceStatus` is RETIRED. */
+  retirement: VolunteerRetirement | null;
   severity: VolunteerSeverityFilter;
   openCriticalCount: number;
   openWarningCount: number;
@@ -1147,6 +1201,8 @@ export interface FullAuditExportRow {
   osmStatus: string | null;
   approvalDate: string | null;
   presenceStatus: PresenceStatus;
+  /** Full Audit Export only: some of the reasons are sensitive. */
+  retirementReasonCode: RetirementReasonCode | null;
   detailSyncedAtUtc: string | null;
   severity: VolunteerSeverityFilter;
   openCriticalCount: number;

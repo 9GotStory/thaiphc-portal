@@ -19,7 +19,7 @@ This document defines the mandatory operational **Dev → Staging → Production
 
 - **Zero Cross-Environment Sharing:** Production and Staging never share a D1 database, Cloudflare Access Application/AUD, or `SYNC_SESSION_ENC_KEY`.
 - **Zero Upstream Writes (`ADR-0002`):** ThaiPHC egress is strictly read-only across all environments.
-- **Zero Auto-Deletion:** Disappeared volunteers transition to `MISSING_IN_SOURCE`; D1 rows and `tracking_notes` are never dropped on deploy or rollback.
+- **Zero Auto-Deletion:** Disappeared volunteers transition to `MISSING_IN_SOURCE`, or to `RETIRED` when ThaiPHC lists them as retired; D1 rows and `tracking_notes` are never dropped on deploy or rollback.
 - **Project Isolation (`ADR-0001`):** `thaiphc-portal/` is independent from `thaiphc-data-connector/` (GAS + Google Sheets). Changes here must never alter `thaiphc-data-connector/`.
 
 ---
@@ -37,7 +37,7 @@ Follow [docs/agent-workflow.md](./agent-workflow.md) and [docs/agents/issue-trac
    ```
    Never develop new features or untested fixes directly on `main`.
 2. **Apply forward-only D1 schema migrations locally (when schema changes are included):**
-   - Add a **new sequential SQL file** in `migrations/` (`0007_*.sql`, etc.) — **never edit already-applied migration files** (`0001`–`0006`).
+   - Add a **new sequential SQL file** in `migrations/` (`0008_*.sql`, etc.) — **never edit already-applied migration files** (`0001`–`0007`).
    - Test locally against Miniflare D1 with `npm run db:migrate:local`.
 3. **Pass the Offline Verification Gate & Two-Axis `/code-review`:**
    - Run the full offline verification gate on **Node.js 26 (`>=26 <27`)**:

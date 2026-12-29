@@ -18,7 +18,8 @@ export function createThaiPhcGate0Gateway(fetchImpl: typeof fetch = fetch): Thai
   return {
     loginJson: (username, password, clientId) =>
       syncGateway.loginJson(username, password, clientId),
-    fetchAssignmentsPage1: (accessToken) => syncGateway.fetchAssignmentsPage(accessToken, 1, 1000),
+    fetchAssignmentsPage1: (accessToken) =>
+      syncGateway.fetchAssignmentsPage(accessToken, "active", 1, 1000),
     fetchSingleProfile: (accessToken, osmId) =>
       syncGateway.fetchVolunteerProfile(accessToken, osmId),
   };

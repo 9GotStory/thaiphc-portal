@@ -25,6 +25,21 @@ export const EFFECTIVE_HEALTH_SERVICE_EXPR = `CASE
 END`;
 
 /**
+ * The presence status that the portal shows for a volunteer profile. osm_profiles cannot store
+ * RETIRED: it is MISSING_IN_SOURCE with an open row in volunteer_retirements (migration 0007).
+ */
+export const PRESENCE_STATUS_EXPR = `CASE
+  WHEN p.presence_status = 'MISSING_IN_SOURCE'
+    AND EXISTS (
+      SELECT 1 FROM volunteer_retirements vr
+      WHERE vr.osm_id = p.osm_id
+        AND vr.ended_at_utc IS NULL
+    )
+  THEN 'RETIRED'
+  ELSE p.presence_status
+END`;
+
+/**
  * Shared LEFT JOIN computing per-volunteer open CRITICAL and WARNING defect counts.
  */
 export const OPEN_DEFECT_COUNTS_JOIN = `LEFT JOIN (

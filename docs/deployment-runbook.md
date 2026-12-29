@@ -18,7 +18,7 @@ Before provisioning any environment, note the non-negotiable runtime guardrails 
 - **Refused Sign-Ins & Workers Logs:** Each request that fails the sign-in check writes one `SIGN_IN_REFUSED` entry with a reason code to Workers Logs, never the token or anything read from it. An unexpected error is logged without its message, which can quote personal data. `wrangler.jsonc` sets `observability` separately for Staging and Production and removes query strings, because they carry search text. Section 8 explains how to read and check the logs.
 - **Production Gate 0 Lockout:** `POST /api/gate0/probe` is hard-disabled (`403 GATE0_PROBE_DISABLED`) and hidden from the UI whenever `APP_ENV=production` or `GATE0_PROBE_ENABLED !== "true"`.
 - **Encrypted Ephemeral Upstream Sessions:** ThaiPHC credentials stay strictly inside encrypted Cloudflare Worker Secrets. Mid-run upstream tokens stored in `sync_sessions` are AES-256-GCM encrypted using `SYNC_SESSION_ENC_KEY`, tied to their run, and purged automatically when a run is paused, completes (`COMPLETED`), fails, or is superseded after stale-lock expiry. A run without a readable session signs in to ThaiPHC again. The key must be 32 bytes in Base64: with any other value, starting or continuing a `Manual Sync` returns `503 SYNC_SESSION_KEY_INVALID`, or `503 SYNC_SESSION_KEY_NOT_CONFIGURED` when it is missing.
-- **Zero Auto-Deletion:** Previously synchronized `Volunteer Profile` rows that disappear from ThaiPHC's active approved index are marked `Missing in Source` (`MISSING_IN_SOURCE`), preserving all six sections, defect history, and internal `Tracking Note` entries.
+- **Zero Auto-Deletion:** Previously synchronized `Volunteer Profile` rows that disappear from ThaiPHC's active approved index are marked `Missing in Source` (`MISSING_IN_SOURCE`), or `Retired` (`RETIRED`) when ThaiPHC lists them as พ้นสภาพ, preserving all six sections, defect history, and internal `Tracking Note` entries.
 
 ---
 
@@ -74,7 +74,7 @@ Confirm `typecheck`, `lint`, `format:check`, Seam 1 Worker + D1 tests, Seam 2 Re
    npx wrangler d1 create thaiphc-d1-portal-db-staging
    ```
 2. Copy the returned `database_id` into `wrangler.jsonc` under `env.staging.d1_databases[0].database_id`.
-3. If this database already holds data and `0005_protect_audit_logs.sql` is pending, take the backup in Section 3.6 first. Then apply all six SQL migrations (`0001_init_audit_logs.sql` through `0006_tracking_note_versions.sql`) to remote staging D1:
+3. If this database already holds data and `0005_protect_audit_logs.sql` is pending, take the backup in Section 3.6 first. Then apply all seven SQL migrations (`0001_init_audit_logs.sql` through `0007_volunteer_retirements.sql`) to remote staging D1:
    ```bash
    npm run db:migrate:staging
    ```
@@ -91,6 +91,7 @@ Expected migration files in order:
 - `0004_tracking_notes_and_audit_indexes.sql` — `tracking_notes` table and audit/list query indexes
 - `0005_protect_audit_logs.sql` — one-time rebuild of `audit_logs` that keeps every row, plus triggers that reject changes and deletions (`ADR-0005`)
 - `0006_tracking_note_versions.sql` — `tracking_note_versions` table with every earlier `Tracking Note` version, protected like `audit_logs`, plus the original author on `tracking_notes`. Additive: no backup step of its own, and the previous Worker version also keeps history with it
+- `0007_volunteer_retirements.sql` — `volunteer_retirements` with one row per retirement, `retirement_reasons` with every reason that an operator recorded, protected like `audit_logs`, and `retired_count` on `sync_runs`. Additive: no backup step of its own. The previous Worker version keeps working with it and shows retired volunteers as `MISSING_IN_SOURCE`. After the deployment, volunteers already missing become `RETIRED` at the next `Manual Sync`, not before
 
 ### 3.3 Configure Cloudflare Access Email OTP Policy (Staging)
 
@@ -214,7 +215,7 @@ The Worker version deployed before this migration works with the new table, so a
 3. Verify `wrangler.jsonc` top-level `vars` strictly keep:
    - `"APP_ENV": "production"`
    - `"GATE0_PROBE_ENABLED": "false"`
-4. If this database already holds data and `0005_protect_audit_logs.sql` is pending, take the backup in Section 3.6 first. Then apply all six SQL migrations to remote Production D1 and confirm zero pending migrations:
+4. If this database already holds data and `0005_protect_audit_logs.sql` is pending, take the backup in Section 3.6 first. Then apply all seven SQL migrations to remote Production D1 and confirm zero pending migrations:
    ```bash
    npm run db:migrate:prod
    npx wrangler d1 migrations list thaiphc-portal-db-prod --remote
@@ -290,15 +291,17 @@ Complete every check on the deployed **Staging** Worker (`thaiphc-staging`) and 
 - [ ] **`Subdistrict Refresh` & `Full Refresh`:** `Subdistrict Refresh` reloads a single selected subdistrict (`540601`–`540608`); `Full Refresh` prompts confirmation before reloading the full district.
 - [ ] **Pause / Resume & Single Active Sync Lock:** Pausing mid-run preserves remaining `Sync Queue` items and resumes cleanly; a pause made by a second operator stops the console that is running the sync, and the run stays paused until someone presses Resume; while the run is paused, the `remaining_sessions` query in Section 5.5 returns `0`; a second operator attempting to start a concurrent run receives `409 SYNC_ALREADY_RUNNING` with active run metadata.
 - [ ] **Retry Failed & `Missing in Source`:** Any transient per-volunteer fetch failure isolates to the `Failed Queue Items Inspector` with working `Retry Failed`; disappeared volunteers remain preserved as `MISSING_IN_SOURCE` without auto-deletion.
+- [ ] **`Retired` volunteers:** After a `Manual Sync`, volunteers whom ThaiPHC lists as พ้นสภาพ are counted under `พ้นสภาพ`, are absent from the default list, the `MISSING_IN_SOURCE` card and the default exports, and appear with the `พ้นสภาพ` filter. A Workers Logs entry `RETIRED_LIST_UNAVAILABLE` means that the retired list could not be read: the sync still completed, and the next one tries again.
 
 ### 5.3 Quality Dashboard, 6-Section Drawer, PII Reveal & Tracking Notes
 - [ ] **Quality Dashboard Accuracy:** District KPIs (`ACTIVE`, `CLEAN`, `CRITICAL`, `WARNING`, `MISSING_IN_SOURCE`), Top Missing Fields chart, 8-subdistrict table, and health-service table (with unassigned volunteers pinned at top) render cleanly and drill down into filtered Volunteer Audit lists.
-- [ ] **Multi-Filter Audit List & Default Masking:** Combinable filters (subdistrict, village, health service, severity, `Quality Rule`, `MISSING_IN_SOURCE`, allowance status, `hasNote`, debounced search) and server-side pagination work cleanly; `citizen_id` renders masked (`1-5406-xxxxx-xx-x`) by default.
+- [ ] **Multi-Filter Audit List & Default Masking:** Combinable filters (subdistrict, village, health service, severity, `Quality Rule`, presence status, allowance status, `hasNote`, debounced search) and server-side pagination work cleanly; `citizen_id` renders masked (`1-5406-xxxxx-xx-x`) by default.
 - [ ] **Citizen ID Search:** A complete citizen ID finds its volunteer with and without dashes; 12 digits and the masked form find nobody. The Section 7 query shows who searched and which volunteer was found, or that none was found, and no digits.
 - [ ] **6-Section Drawer & Audited PII Reveal:** All 6 ThaiPHC tabs display resolved Thai lookup labels and inline defect highlights; clicking **แสดงข้อมูลเต็ม** reveals unmasked `citizen_id`, `bank_account_number`, and spouse/children `citizen_id` for that single volunteer only, records `PII_REVEAL` in `audit_logs`, and automatically re-masks when the drawer closes.
 - [ ] **Reveal Limit:** For one operator, the 61st **แสดงข้อมูลเต็ม** within an hour shows `ใช้ครบจำนวนที่กำหนดแล้ว ลองใหม่ได้เวลา … น.` (or `พรุ่งนี้เวลา … น.` after midnight) and no data. Another operator can still reveal, and browsing and searching still work.
 - [ ] **Recorded Profile Views:** Two operators open the same `Volunteer Profile`, and one reopens it within 10 minutes. The Section 7 query lists each operator once.
 - [ ] **Internal `Tracking Note` Persistence:** Creating and editing a `Tracking Note` records `NOTE_UPSERT` in `audit_logs`, displays immediately in the table, survives subsequent `Manual Sync` runs, and never transmits data back to ThaiPHC.
+- [ ] **Optional `Retirement Reason`:** Recording a reason on a `Retired` profile records `RETIREMENT_REASON_RECORD` in `audit_logs` without the reason itself. The reason is in Full Audit Export and not in Safe Handoff Export.
 - [ ] **`Tracking Note` History:** One operator writes a note and another edits it. The note shows `เขียนโดย … · แก้ไขล่าสุดโดย … · <date>`, and the Section 7 query lists both versions with their own operator. A note that was never edited looks as before.
 
 ### 5.4 Dual-Mode Client-Side Excel Export & Security Hygiene
@@ -321,7 +324,7 @@ npx wrangler d1 execute thaiphc-d1-portal-db-staging --env staging --remote \
   --command "UPDATE audit_logs SET action_type = action_type WHERE id = (SELECT MAX(id) FROM audit_logs);"
 ```
 
-Confirm expected audit actions (`GATE0_PROBE`, `SYNC_START`, `SYNC_COMPLETE`, `SYNC_PAUSE`, `PROFILE_VIEW`, `CITIZEN_ID_SEARCH`, `PII_REVEAL`, `NOTE_UPSERT`, `EXPORT_SAFE`, `EXPORT_FULL`) are recorded. `SYNC_AUTO_PAUSE`, `SYNC_FAIL` and `SYNC_TAKEOVER` appear only if a `Manual Sync` was interrupted. `remaining_sessions` returns `0` whenever no run is `RUNNING`, except for a session that an earlier version left on a paused run: that one is removed when the next `Manual Sync` starts or resumes.
+Confirm expected audit actions (`GATE0_PROBE`, `SYNC_START`, `SYNC_COMPLETE`, `SYNC_PAUSE`, `PROFILE_VIEW`, `CITIZEN_ID_SEARCH`, `PII_REVEAL`, `NOTE_UPSERT`, `EXPORT_SAFE`, `EXPORT_FULL`) are recorded. `RETIREMENT_REASON_RECORD` appears only if a reason was recorded. `SYNC_AUTO_PAUSE`, `SYNC_FAIL` and `SYNC_TAKEOVER` appear only if a `Manual Sync` was interrupted. `remaining_sessions` returns `0` whenever no run is `RUNNING`, except for a session that an earlier version left on a paused run: that one is removed when the next `Manual Sync` starts or resumes.
 
 ---
 
@@ -491,6 +494,23 @@ ORDER BY v.note_id, v.is_current, v.version_id;"
 ```
 
 The result shows note text in full, which can include personal data. `saved_by` is the operator who saved that version, so the first row of a note normally names its original author. The exception is a note edited before migration `0006`: its earlier text and author were already lost, so its first row names whoever had edited it last by then. These are the notes whose `original_author_email` in `tracking_notes` is empty. Earlier versions are protected and kept in the same way as audit rows.
+
+**Every `Retirement Reason` recorded for a given `Volunteer Profile`** (replace `<OSM_CODE>` as above; the last row of the open retirement, whose `ended_at_utc` is empty, is the one on screen):
+
+```bash
+npx wrangler d1 execute thaiphc-portal-db-prod --remote --command "
+SELECT vr.id AS retirement_id,
+       datetime(vr.detected_at_utc, '+7 hours') AS detected_at_th,
+       vr.ended_at_utc,
+       datetime(rr.recorded_at_utc, '+7 hours') AS recorded_at_th,
+       rr.recorded_by_email,
+       rr.reason_code
+FROM volunteer_retirements AS vr
+JOIN osm_profiles AS p ON p.osm_id = vr.osm_id
+LEFT JOIN retirement_reasons AS rr ON rr.retirement_id = vr.id
+WHERE p.osm_code = '<OSM_CODE>'
+ORDER BY vr.id, rr.id;"
+```
 
 ---
 

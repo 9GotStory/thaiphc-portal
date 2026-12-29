@@ -5,7 +5,7 @@ Canonical Layer 2 project rules for the Song District (`Geographic Scope (54 / 5
 ## Domain Documentation
 
 - Read [GLOSSARY.md](./GLOSSARY.md), relevant ADRs under [docs/adr/](./docs/adr/) (`0001`–`0005`), [DESIGN.md](./DESIGN.md), workspace screen specs under [docs/design/](./docs/design/), and [PRODUCT.md](./PRODUCT.md) before planning or editing code.
-- Use exact `GLOSSARY.md` vocabulary (`ThaiPHC`, `Geographic Scope (54 / 5406)`, `Volunteer Profile`, `Profile Lookup`, `District Operator`, `Profile View`, `Manual Sync`, `Sync Mode`, `Sync Queue`, `Missing in Source`, `Quality Rule`, `Quality Defect`, `Tracking Note`, `Safe Handoff Export`, `Full Audit Export`) and avoid `_Avoid_` synonyms.
+- Use exact `GLOSSARY.md` vocabulary (`ThaiPHC`, `Geographic Scope (54 / 5406)`, `Volunteer Profile`, `Profile Lookup`, `District Operator`, `Profile View`, `Manual Sync`, `Sync Mode`, `Sync Queue`, `Missing in Source`, `Retired`, `Retirement Reason`, `Quality Rule`, `Quality Defect`, `Tracking Note`, `Safe Handoff Export`, `Full Audit Export`) and avoid `_Avoid_` synonyms.
 - Flag any conflict with existing ADRs (`0001`–`0005`) explicitly instead of silently overriding them.
 
 ## Repository Map
@@ -14,7 +14,7 @@ Canonical Layer 2 project rules for the Song District (`Geographic Scope (54 / 5
 - `public/` — Files copied into the build unchanged: `_headers`, the security headers that Cloudflare adds to the portal pages.
 - `worker/` — Cloudflare Worker Hono API (`app.ts`, `env.ts`, `auth/`, `audit/`, `dashboard/`, `gate0/`, `http/`, `logging/`, `privacy/`, `quality/`, `sync/`, `upstream/`, `volunteers/`).
 - `shared/` — Runtime-agnostic API contracts and domain types (`contracts.ts`) and the detection of citizen IDs and bank accounts in free text (`sensitive-numbers.ts`).
-- `migrations/` — Forward-only Cloudflare D1 SQL migrations (`0001_*.sql`–`0006_*.sql`).
+- `migrations/` — Forward-only Cloudflare D1 SQL migrations (`0001_*.sql`–`0007_*.sql`).
 - `tests/` — Seam 1 Worker + Miniflare D1 suites (`tests/worker/`) and Seam 2 React UI + `PortalApiClient` + `.xlsx` suites (`tests/web/`).
 - `.github/` — CI workflow (`workflows/ci.yml`: check gate, dependency audit, secret scan), Dependabot, and the PR template. See [docs/sdlc-workflow.md](./docs/sdlc-workflow.md).
 - `docs/` — ADRs ([docs/adr/](./docs/adr/)), workspace screen specs ([docs/design/](./docs/design/)), repository agent metadata ([docs/agents/](./docs/agents/)), read-on-demand execution workflow ([docs/agent-workflow.md](./docs/agent-workflow.md)), SDLC & environment promotion ([docs/sdlc-workflow.md](./docs/sdlc-workflow.md)), and operational runbooks ([docs/deployment-runbook.md](./docs/deployment-runbook.md), [docs/gate0-staging-runbook.md](./docs/gate0-staging-runbook.md)).
@@ -63,7 +63,7 @@ All checks must pass **100% offline** with zero Cloudflare credentials, `.dev.va
 
 ## Database & Deployment Rules
 
-- **Forward-only additive SQL migrations:** add new sequential SQL files in `migrations/` (`0007_*.sql`, etc.) and **never edit already-applied migrations**. The only approved exception to "additive" is the one-time `audit_logs` rebuild in [ADR-0005](./docs/adr/0005-audit-log-integrity-boundary.md). Test locally with `npm run db:migrate:local`.
+- **Forward-only additive SQL migrations:** add new sequential SQL files in `migrations/` (`0008_*.sql`, etc.) and **never edit already-applied migrations**. The only approved exception to "additive" is the one-time `audit_logs` rebuild in [ADR-0005](./docs/adr/0005-audit-log-integrity-boundary.md). Test locally with `npm run db:migrate:local`.
 - **Dev → Staging → Production promotion & rollback:** follow [docs/sdlc-workflow.md](./docs/sdlc-workflow.md) and [docs/deployment-runbook.md](./docs/deployment-runbook.md). Deploy to Production **only from clean `main`** after explicit operator Go-Live approval.
 
 ## Agent skills

@@ -14,6 +14,6 @@ Synchronization of `Volunteer Profile` records (~1,571 active approved volunteer
 
 ## Consequences
 
-- Phase 1 (`Plan`) fetches the volunteer index in 2 requests (`pageSize=1000`), compares `updatedAt` against D1, enqueues work into `Sync Queue`, and flags disappeared records as `Missing in Source` (never auto-deleting).
+- Phase 1 (`Plan`) fetches the volunteer index in 2 requests (`pageSize=1000`), compares `updatedAt` against D1, enqueues work into `Sync Queue`, and flags disappeared records as `Missing in Source` (never auto-deleting). When any volunteer has disappeared, it also reads the list of retired volunteers in 2 more read-only requests to the same endpoint, to tell `Retired` from `Missing in Source`.
 - Phase 2 (`Step`) processes ~20 volunteers per invocation (`1` D1 read + `20` ThaiPHC detail fetches + `1` atomic `env.DB.batch()` transaction = ~22/50 subrequests), allowing live progress reporting, Pause/Resume after network drops, and safe execution within Free Plan limits.
 - ThaiPHC credentials and short-lived upstream JWTs never leave the Worker runtime or appear in browser storage/responses; a single active sync lock in D1 prevents concurrent operators from racing each other.

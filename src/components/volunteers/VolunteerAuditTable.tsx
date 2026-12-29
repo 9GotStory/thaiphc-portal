@@ -10,6 +10,7 @@ import {
   LockKeyhole,
   StickyNote,
   UserMinus,
+  UserX,
 } from "lucide-react";
 import {
   ALLOWED_VOLUNTEER_PAGE_SIZES,
@@ -160,7 +161,7 @@ export function VolunteerAuditTable({
                   }}
                   className="group cursor-pointer transition-colors duration-150 hover:bg-muted motion-reduce:transition-none"
                 >
-                  {/* 1. Full Name / OSM Code / MISSING_IN_SOURCE + Compact <lg Triage Summary */}
+                  {/* 1. Full Name / OSM Code / Presence Status + Compact <lg Triage Summary */}
                   <td className="px-2 py-2.5 align-top sm:px-3 lg:sticky lg:left-0 lg:z-10 lg:bg-card lg:group-hover:bg-muted">
                     <div className="space-y-1">
                       <p className="font-medium leading-snug wrap-anywhere text-foreground">
@@ -178,6 +179,13 @@ export function VolunteerAuditTable({
                                 MISSING_IN_SOURCE
                               </span>
                               ไม่พบในต้นทาง
+                            </span>
+                          </span>
+                        ) : item.presenceStatus === "RETIRED" ? (
+                          <span className="inline-flex items-center gap-1 rounded border border-border bg-muted px-1.5 py-0.5 text-xs font-semibold text-muted-foreground">
+                            <UserX className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            <span>
+                              <span className="font-mono">RETIRED</span> · พ้นสภาพ
                             </span>
                           </span>
                         ) : null}

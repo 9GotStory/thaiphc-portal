@@ -21,6 +21,7 @@ import {
   buildHealthServiceFilterOptions,
   EFFECTIVE_HEALTH_SERVICE_EXPR,
   OPEN_DEFECT_COUNTS_JOIN,
+  PRESENCE_STATUS_EXPR,
 } from "../quality/profile-sql.ts";
 
 const TOP_MISSING_FIELDS_LIMIT = 15;
@@ -48,7 +49,7 @@ const PROFILE_CLASSIFICATION_CTE = `WITH scoped_profiles AS (
   SELECT
     p.osm_id,
     NULLIF(TRIM(p.subdistrict_id), '') AS subdistrict_id,
-    p.presence_status,
+    ${PRESENCE_STATUS_EXPR} AS presence_status,
     ${EFFECTIVE_HEALTH_SERVICE_EXPR} AS effective_health_service_id,
     COALESCE(d.open_critical, 0) AS open_critical,
     COALESCE(d.open_warning, 0) AS open_warning

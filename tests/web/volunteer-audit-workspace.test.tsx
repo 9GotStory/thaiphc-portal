@@ -851,7 +851,7 @@ describe("Seam 2 — Volunteer Audit Workspace, Multi-Filter Search & Dashboard 
 
     // 5. Return to Dashboard & click MISSING_IN_SOURCE KPI card -> the status filter is visible
     await user.click(screen.getByRole("link", { name: /แดชบอร์ดคุณภาพข้อมูล/ }));
-    await user.click(await screen.findByRole("button", { name: /ไม่พบในต้นทาง/ }));
+    await user.click(await screen.findByRole("button", { name: /MISSING_IN_SOURCE/ }));
     expect(
       await screen.findByRole("button", { name: "นำตัวกรอง สถานะ: ไม่พบในต้นทาง ออก" }),
     ).toBeVisible();
@@ -859,6 +859,15 @@ describe("Seam 2 — Volunteer Audit Workspace, Multi-Filter Search & Dashboard 
       presenceStatus: "MISSING_IN_SOURCE",
       page: 1,
     });
+
+    // The same filter finds the retired volunteers, whom the list leaves out by default
+    const presenceSelect = screen.getByLabelText("สถานะในต้นทาง");
+    expect(within(presenceSelect).getByRole("option", { name: /ทั้งหมด/ })).toHaveTextContent(
+      "ทั้งหมด (ไม่รวมพ้นสภาพ)",
+    );
+    await user.selectOptions(presenceSelect, "พ้นสภาพ");
+    expect(await screen.findByRole("button", { name: "นำตัวกรอง สถานะ: พ้นสภาพ ออก" })).toBeVisible();
+    expect(receivedFilters.at(-1)).toMatchObject({ presenceStatus: "RETIRED", page: 1 });
 
     // 6. Return to Dashboard & click ACTIVE, CLEAN (0 ACTIVE rows — excludes MISSING_IN_SOURCE), and WARNING KPI cards
     await user.click(screen.getByRole("link", { name: /แดชบอร์ดคุณภาพข้อมูล/ }));

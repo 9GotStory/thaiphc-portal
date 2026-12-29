@@ -13,6 +13,7 @@ import type { LookupCatalogDefinition } from "./thaiphc-sync-gateway.ts";
 
 // Keep well under Cloudflare D1's 100-bound-parameter-per-statement ceiling.
 const QUEUE_INSERT_CHUNK_SIZE = 20; // 20 x 3 = 60 params
+const RETIREMENT_INSERT_CHUNK_SIZE = 20; // 20 x 4 = 80 params
 const IN_CLAUSE_CHUNK_SIZE = 80; // <= 81 params
 
 export function buildLookupUpsertStatements(
@@ -201,6 +202,67 @@ export function buildMarkMissingInSourceStatements(
            WHERE osm_id IN (${placeholders})`,
         )
         .bind(...chunk),
+    );
+  }
+  return stmts;
+}
+
+/** Opens a retirement for volunteers who have none open. An overlapping run may have opened it already. */
+export function buildOpenRetirementStatements(
+  db: D1Database,
+  runId: string,
+  detectedAtUtc: string,
+  retired: readonly NormalizedAssignmentItem[],
+): D1PreparedStatement[] {
+  const stmts: D1PreparedStatement[] = [];
+  for (let i = 0; i < retired.length; i += RETIREMENT_INSERT_CHUNK_SIZE) {
+    const chunk = retired.slice(i, i + RETIREMENT_INSERT_CHUNK_SIZE);
+    const placeholders = chunk.map(() => "(?, ?, ?, ?)").join(", ");
+    stmts.push(
+      db
+        .prepare(
+          `INSERT INTO volunteer_retirements (
+             osm_id, detected_run_id, detected_at_utc, source_updated_at
+           ) VALUES ${placeholders}
+           ON CONFLICT DO NOTHING`,
+        )
+        .bind(...chunk.flatMap((item) => [item.osmId, runId, detectedAtUtc, item.updatedAt])),
+    );
+  }
+  return stmts;
+}
+
+export function buildTouchRetirementStatement(
+  db: D1Database,
+  item: NormalizedAssignmentItem,
+): D1PreparedStatement {
+  return db
+    .prepare(
+      `UPDATE volunteer_retirements
+       SET source_updated_at = ?
+       WHERE osm_id = ? AND ended_at_utc IS NULL`,
+    )
+    .bind(item.updatedAt, item.osmId);
+}
+
+/** For volunteers whom ThaiPHC lists as active again. */
+export function buildEndRetirementStatements(
+  db: D1Database,
+  endedAtUtc: string,
+  osmIds: readonly string[],
+): D1PreparedStatement[] {
+  const stmts: D1PreparedStatement[] = [];
+  for (let i = 0; i < osmIds.length; i += IN_CLAUSE_CHUNK_SIZE) {
+    const chunk = osmIds.slice(i, i + IN_CLAUSE_CHUNK_SIZE);
+    const placeholders = chunk.map(() => "?").join(", ");
+    stmts.push(
+      db
+        .prepare(
+          `UPDATE volunteer_retirements
+           SET ended_at_utc = ?
+           WHERE ended_at_utc IS NULL AND osm_id IN (${placeholders})`,
+        )
+        .bind(endedAtUtc, ...chunk),
     );
   }
   return stmts;

@@ -34,7 +34,9 @@ import {
   EFFECTIVE_HEALTH_SERVICE_EXPR,
   normalizeVillageNoKey,
   OPEN_DEFECT_COUNTS_JOIN,
+  PRESENCE_STATUS_EXPR,
 } from "../quality/profile-sql.ts";
+import { RETIREMENT_REASON_EXPR, toRetirementReasonCode } from "./retirements.ts";
 import { recordCitizenIdSearch } from "./citizen-id-search.ts";
 import {
   buildVolunteerWhereClause,
@@ -77,6 +79,7 @@ interface SafeProfileRow {
 }
 
 interface FullProfileRow extends SafeProfileRow {
+  retirement_reason_code: string | null;
   phone: string | null;
   email: string | null;
   gender: string | null;
@@ -450,7 +453,7 @@ export async function exportVolunteers(
              NULLIF(TRIM(p.village_name), '') AS village_name,
              NULLIF(TRIM(p.village_code), '') AS village_code,
              ${EFFECTIVE_HEALTH_SERVICE_EXPR} AS effective_health_service_id,
-             p.presence_status,
+             ${PRESENCE_STATUS_EXPR} AS presence_status,
              COALESCE(d.open_critical, 0) AS open_critical,
              COALESCE(d.open_warning, 0) AS open_warning
            FROM osm_profiles p
@@ -626,7 +629,8 @@ export async function exportVolunteers(
            p.osm_showbbody,
            p.new_registration_allowance_status,
            p.approval_date,
-           p.presence_status,
+           ${PRESENCE_STATUS_EXPR} AS presence_status,
+           ${RETIREMENT_REASON_EXPR} AS retirement_reason_code,
            p.detail_synced_at_utc,
            COALESCE(d.open_critical, 0) AS open_critical,
            COALESCE(d.open_warning, 0) AS open_warning
@@ -950,6 +954,7 @@ export async function exportVolunteers(
       osmStatus: row.osm_status,
       approvalDate: row.approval_date,
       presenceStatus: row.presence_status,
+      retirementReasonCode: toRetirementReasonCode(row.retirement_reason_code),
       detailSyncedAtUtc: row.detail_synced_at_utc,
       severity: resolved.severity,
       openCriticalCount: row.open_critical,

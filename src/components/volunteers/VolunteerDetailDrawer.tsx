@@ -35,6 +35,10 @@ import {
   type VolunteerDetailTabId,
 } from "./VolunteerDetailSections.tsx";
 import {
+  VolunteerRetirementPanel,
+  type RetirementPanelHandle,
+} from "./VolunteerRetirementPanel.tsx";
+import {
   TRACKING_NOTES_HEADING_ID,
   VolunteerTrackingNotesPanel,
   type TrackingNotesPanelHandle,
@@ -153,6 +157,7 @@ export function VolunteerDetailDrawer({
   const piiConfirmRef = useRef<HTMLDivElement | null>(null);
   const piiToggleButtonRef = useRef<HTMLButtonElement | null>(null);
   const notesPanelRef = useRef<TrackingNotesPanelHandle | null>(null);
+  const retirementPanelRef = useRef<RetirementPanelHandle | null>(null);
   const [activeTab, setActiveTab] = useState<VolunteerDetailTabId>("general_family");
   const [defectDestination, setDefectDestination] = useState<{ fieldName: string } | null>(null);
   const [resolvedExpanded, setResolvedExpanded] = useState(false);
@@ -291,6 +296,9 @@ export function VolunteerDetailDrawer({
         return;
       }
       if (notesPanelRef.current?.dismissNumberWarning()) {
+        return;
+      }
+      if (retirementPanelRef.current?.dismissForm()) {
         return;
       }
       onClose();
@@ -637,9 +645,18 @@ export function VolunteerDetailDrawer({
               <UserMinus className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <p className="leading-relaxed">
                 <span className="font-mono font-semibold">MISSING_IN_SOURCE</span> —
-                ไม่พบระเบียนนี้ในรายการปกติของ ThaiPHC ล่าสุด ระบบคงข้อมูลและบันทึกติดตามไว้เพื่อการตรวจสอบย้อนหลัง
+                ไม่พบระเบียนนี้ในรายการปกติของ ThaiPHC ล่าสุด และ ThaiPHC ไม่ได้แจ้งว่าพ้นสภาพ ควรตรวจสอบใน
+                ThaiPHC ระบบคงข้อมูลและบันทึกติดตามไว้เพื่อการตรวจสอบย้อนหลัง
               </p>
             </div>
+          ) : null}
+          {detail?.retirement ? (
+            <VolunteerRetirementPanel
+              ref={retirementPanelRef}
+              osmId={osmId}
+              retirement={detail.retirement}
+              apiClient={apiClient}
+            />
           ) : null}
           {detailQuery.isPending ? (
             <div className="space-y-4" aria-busy="true">

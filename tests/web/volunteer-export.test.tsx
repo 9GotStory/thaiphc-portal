@@ -247,7 +247,8 @@ const SAMPLE_FULL_PAYLOAD: FullAuditExportResponse = {
       approvalStatus: "approved",
       osmStatus: "",
       approvalDate: "2024-01-10T00:00:00.000Z",
-      presenceStatus: "ACTIVE",
+      presenceStatus: "RETIRED",
+      retirementReasonCode: "sick_or_disabled",
       detailSyncedAtUtc: "2026-11-26T09:00:00.000Z",
       severity: "CRITICAL",
       openCriticalCount: 1,
@@ -488,6 +489,9 @@ describe("Seam 2 — Real Client-Side .xlsx Workbook Generation & OOXML Verifica
     expect(auditRow.getCell(auditHeaders.get("บันทึกติดตามล่าสุด (สสอ.)")!).value).toBe(
       "'=2+2 รพ.สต. กำลังแก้ไข",
     );
+
+    expect(auditRow.getCell(auditHeaders.get("สถานะต้นทาง")!).value).toBe("RETIRED");
+    expect(auditRow.getCell(auditHeaders.get("สาเหตุที่พ้นสภาพ")!).value).toBe("ป่วย / พิการ");
 
     // 2. Complete 6-section multi_sheet layout (8 sheets)
     const multiBlob = await buildFullAuditWorkbookBlob(SAMPLE_FULL_PAYLOAD, "multi_sheet");

@@ -82,6 +82,9 @@ const LOOKUP_BY_KEY = new Map<LookupCatalogKey, LookupCatalogDefinition>(
   LOOKUP_CATALOG_DEFINITIONS.map((def) => [def.key, def]),
 );
 
+/** The approved volunteers who are in service, or those who retired (พ้นสภาพ). */
+export type AssignmentsList = "active" | "retired";
+
 export interface ThaiPhcSyncGateway {
   loginJson: (
     username: string,
@@ -95,6 +98,7 @@ export interface ThaiPhcSyncGateway {
   ) => Promise<RawUpstreamCallResult>;
   fetchAssignmentsPage: (
     accessToken: string,
+    list: AssignmentsList,
     page: number,
     pageSize?: number,
   ) => Promise<RawUpstreamCallResult>;
@@ -139,13 +143,15 @@ export function createThaiPhcSyncGateway(fetchImpl: typeof fetch = fetch): ThaiP
       });
     },
 
-    fetchAssignmentsPage(accessToken, page, pageSize = 1000) {
+    fetchAssignmentsPage(accessToken, list, page, pageSize = 1000) {
+      // ThaiPHC returns the active list when these two are empty.
+      const osmStatus = list === "retired" ? "inactive" : "";
       const params = new URLSearchParams({
         provinceCode: SONG_GEOGRAPHIC_SCOPE.provinceCode,
         districtCode: SONG_GEOGRAPHIC_SCOPE.districtCode,
         approval_status: "approved",
-        osmStatus: "",
-        osm_status: "",
+        osmStatus,
+        osm_status: osmStatus,
         page: String(page),
         pageSize: String(pageSize),
       });
