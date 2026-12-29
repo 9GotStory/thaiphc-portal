@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   RETIREMENT_REASON_CODES,
+  type QualityRuleCode,
   type RetirementReasonCode,
   type VolunteerAuditListItem,
 } from "../../shared/contracts.ts";
@@ -512,9 +513,7 @@ describe("Seam 1 — Retired volunteers (พ้นสภาพ)", () => {
     it("keeps the full data of volunteers who were in the portal before they retired", async () => {
       await syncOneRetirement();
       expect(await readRowsOf("osm-2")).toContain(NOT_KEPT);
-      const detail = await signIn().getVolunteerDetail("osm-2");
-      expect(detail.isBasicRecord).toBe(false);
-      expect(detail.severity).not.toBe("NOT_CHECKED");
+      expect((await signIn().getVolunteerDetail("osm-2")).isBasicRecord).toBe(false);
     });
 
     it("does not replace full data when an earlier run retries a volunteer who has retired since", async () => {
@@ -591,6 +590,60 @@ describe("Seam 1 — Retired volunteers (พ้นสภาพ)", () => {
         expect(await readRowsOf("osm-old")).toContain(NOT_KEPT);
       },
     );
+  });
+
+  it("stops checking the data of a volunteer who retires, until they are active again", async () => {
+    await syncOneRetirement();
+    const readStored = () =>
+      d1.db
+        .prepare("SELECT rule_code FROM quality_defects WHERE osm_id = 'osm-2' AND status = 'OPEN'")
+        .all<{ rule_code: QualityRuleCode }>();
+    const [stored, ...others] = (await readStored()).results;
+    // Without stored defects the test would prove nothing.
+    expect(others).not.toEqual([]);
+    // All but one had been corrected before the retirement.
+    await d1.db
+      .prepare(
+        `UPDATE quality_defects SET status = 'RESOLVED', resolved_at_utc = last_detected_at_utc
+         WHERE osm_id = 'osm-2' AND rule_code != ?`,
+      )
+      .bind(stored?.rule_code)
+      .run();
+    const filters = { presenceStatus: "RETIRED" } as const;
+    const unchecked = {
+      osmId: "osm-2",
+      severity: "NOT_CHECKED",
+      openCriticalCount: 0,
+      openWarningCount: 0,
+    };
+
+    expect((await signIn().getVolunteers(filters)).items).toMatchObject([
+      { ...unchecked, openDefects: [] },
+    ]);
+    expect(await signIn().getVolunteerDetail("osm-2")).toMatchObject({
+      ...unchecked,
+      defects: { open: [], resolved: [] },
+    });
+    for (const mode of ["safe", "full"] as const) {
+      const { items } = await signIn().exportVolunteers(mode, filters);
+      expect(items).toMatchObject([{ ...unchecked, openDefects: [], missingFieldsSummaryTh: "" }]);
+    }
+    for (const quality of [
+      { severity: "CRITICAL" },
+      { severity: "WARNING" },
+      { severity: "CLEAN" },
+      { ruleCode: stored?.rule_code },
+    ] as const) {
+      expect((await signIn().getVolunteers({ ...filters, ...quality })).items).toEqual([]);
+    }
+
+    thaiPhc.active.push(active("osm-2"));
+    thaiPhc.retired = [];
+    await sync();
+    const returned = await signIn().getVolunteerDetail("osm-2");
+    expect(returned.presenceStatus).toBe("ACTIVE");
+    expect(returned.severity).not.toBe("NOT_CHECKED");
+    expect(returned.defects.open.map(({ ruleCode }) => ruleCode)).toContain(stored?.rule_code);
   });
 
   it("leaves retired volunteers out of the Dashboard and out of the total of the list", async () => {

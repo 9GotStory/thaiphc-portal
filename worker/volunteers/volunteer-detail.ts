@@ -24,7 +24,11 @@ import {
   type VolunteerTrainingDetail,
 } from "../../shared/contracts.ts";
 import { maskBankAccountNumber, maskThaiCitizenId } from "../privacy/pii-mask.ts";
-import { normalizeVillageNoKey, resolveSeverity } from "../quality/profile-sql.ts";
+import {
+  isQualityChecked,
+  normalizeVillageNoKey,
+  resolveSeverity,
+} from "../quality/profile-sql.ts";
 import {
   mapTrackingNoteRow,
   TRACKING_NOTE_COLUMNS,
@@ -527,11 +531,23 @@ export async function getVolunteerProfileDetail(
     trainingCourses: toCodeMap(10),
   };
 
+  const presenceStatus = retirementRow ? "RETIRED" : profile.presence_status;
+  const isBasicRecord = profile.is_basic_record === 1;
+  const isChecked = isQualityChecked({
+    presence_status: presenceStatus,
+    is_basic_record: profile.is_basic_record,
+  });
   const openDefects: VolunteerDetailDefectItem[] = [];
   const resolvedDefects: VolunteerDetailDefectItem[] = [];
   let hasOpenHealthServiceDefect = false;
 
   for (const row of defectRows) {
+    if (row.status === "OPEN" && row.rule_code === "CRITICAL_HEALTH_SERVICE_ID") {
+      hasOpenHealthServiceDefect = true;
+    }
+    if (!isChecked) {
+      continue;
+    }
     const def = getQualityRuleDefinition(row.rule_code);
     const item: VolunteerDetailDefectItem = {
       ruleCode: def.ruleCode,
@@ -549,9 +565,6 @@ export async function getVolunteerProfileDetail(
 
     if (row.status === "OPEN") {
       openDefects.push(item);
-      if (row.rule_code === "CRITICAL_HEALTH_SERVICE_ID") {
-        hasOpenHealthServiceDefect = true;
-      }
     } else {
       resolvedDefects.push(item);
     }
@@ -562,8 +575,7 @@ export async function getVolunteerProfileDetail(
 
   const openCriticalCount = openDefects.filter((d) => d.severity === "CRITICAL").length;
   const openWarningCount = openDefects.filter((d) => d.severity === "WARNING").length;
-  const isBasicRecord = profile.is_basic_record === 1;
-  const severity = resolveSeverity(openCriticalCount, openWarningCount, isBasicRecord);
+  const severity = resolveSeverity(openCriticalCount, openWarningCount, isChecked);
 
   const subdistrictCode = trimOrNull(profile.subdistrict_id);
   const vKey = normalizeVillageNoKey(profile.village_no);
@@ -654,7 +666,7 @@ export async function getVolunteerProfileDetail(
     osmId: profile.osm_id,
     osmCode: profile.osm_code,
     fullName: resolveVolunteerFullName(profile, lookups.prefixes),
-    presenceStatus: retirementRow ? "RETIRED" : profile.presence_status,
+    presenceStatus,
     retirement: retirementRow ? mapOpenRetirementRow(retirementRow) : null,
     isBasicRecord,
     severity,

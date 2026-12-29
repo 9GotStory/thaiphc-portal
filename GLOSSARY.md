@@ -49,11 +49,11 @@ The preserved state of a previously synchronized Volunteer Profile that no longe
 _Avoid_: Deleted volunteer, orphaned row, stale record
 
 **Retired** (พ้นสภาพ):
-The state of a Volunteer Profile whom ThaiPHC has listed as no longer serving. A Manual Sync sets it, and ends it only when ThaiPHC lists the volunteer as active again; operators never do either. Left out of the volunteer list and the exports unless the operator filters for it, and never deleted automatically.
+The state of a Volunteer Profile whom ThaiPHC has listed as no longer serving. A Manual Sync sets it, and ends it only when ThaiPHC lists the volunteer as active again; operators never do either. Left out of the volunteer list and the exports unless the operator filters for it, and never deleted automatically. Quality Rules do not apply to a Retired volunteer: earlier Quality Defects are kept but not shown, and count again after a return to active service.
 _Avoid_: Inactive, departed, archived, Missing in Source
 
 **Basic Record**:
-A Retired volunteer who had left before the portal knew them, imported by a Manual Sync with basic data only: identity, area, health service, registration, positions, expertise and training. Everything else, such as bank, allowance, family, address, contact and other personal data, is dropped, and Quality Rules do not apply to it. A return to active service replaces it with a full Volunteer Profile.
+A Retired volunteer who had left before the portal knew them, imported by a Manual Sync with basic data only: identity, area, health service, registration, positions, expertise and training. Everything else, such as bank, allowance, family, address, contact and other personal data, is dropped. A return to active service replaces it with a full Volunteer Profile.
 _Avoid_: Partial profile, incomplete record, archive entry
 
 **Retirement Reason**:

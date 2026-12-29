@@ -19,6 +19,7 @@ import { maskThaiCitizenId } from "../privacy/pii-mask.ts";
 import {
   buildHealthServiceFilterOptions,
   EFFECTIVE_HEALTH_SERVICE_EXPR,
+  isQualityChecked,
   normalizeVillageNoKey,
   OPEN_DEFECT_COUNTS_JOIN,
   PRESENCE_STATUS_EXPR,
@@ -401,6 +402,7 @@ export async function listVolunteerAuditRows(
       ? UNASSIGNED_HEALTH_SERVICE_LABEL_TH
       : (healthServiceNameMap.get(row.effective_health_service_id)?.name_th ??
         row.effective_health_service_id);
+    const isChecked = isQualityChecked(row);
 
     return {
       osmId: row.osm_id,
@@ -418,10 +420,10 @@ export async function listVolunteerAuditRows(
       presenceStatus: row.presence_status,
       allowanceStatus:
         row.is_basic_record === 1 ? null : normalizeAllowanceStatus(row.osm_showbbody),
-      severity: resolveSeverity(row.open_critical, row.open_warning, row.is_basic_record === 1),
+      severity: resolveSeverity(row.open_critical, row.open_warning, isChecked),
       openCriticalCount: row.open_critical,
       openWarningCount: row.open_warning,
-      openDefects: defectsByOsmId.get(row.osm_id) ?? [],
+      openDefects: isChecked ? (defectsByOsmId.get(row.osm_id) ?? []) : [],
       latestNote: latestNoteByOsmId.get(row.osm_id) ?? null,
       detailSyncedAtUtc: row.detail_synced_at_utc,
     };

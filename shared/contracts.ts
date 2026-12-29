@@ -618,7 +618,7 @@ export interface DashboardSummaryResponse {
 }
 
 export type VolunteerSeverityFilter = "CLEAN" | "CRITICAL" | "WARNING";
-/** NOT_CHECKED: a Basic Record, to which Quality Rules do not apply. */
+/** NOT_CHECKED: a Retired volunteer or a Basic Record, to whom Quality Rules do not apply. */
 export type VolunteerSeverity = VolunteerSeverityFilter | "NOT_CHECKED";
 
 export type AllowanceStatusCode = "1" | "2" | "0";
