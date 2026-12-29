@@ -66,6 +66,7 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
         succeededCount: 11,
         failedCount: 0,
         missingInSourceCount: 2,
+        retiredCount: 0,
         remainingPending: 0,
         unexpectedFields: ["new_upstream_field_alpha"],
         startedAtUtc: "2026-11-25T08:00:00.000Z",
@@ -88,6 +89,7 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
       succeededCount: 0,
       failedCount: 0,
       missingInSourceCount: 3,
+      retiredCount: 7,
       remainingPending: 25,
       unexpectedFields: [],
       startedAtUtc: "2026-11-26T10:00:00.000Z",
@@ -198,6 +200,7 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
     // Live progress shows 20 / 25 (80%) and counters
     expect(await screen.findByText(/20 \/ 25/)).toBeInTheDocument();
     expect(screen.getByText("80%")).toBeInTheDocument();
+    expect(within(status).getByText("พ้นสภาพ").closest("div")).toHaveTextContent("7");
     expect(await within(currentInspector).findByText("HTTP_502")).toBeInTheDocument();
 
     // Complete chunk 2 (remaining 5 succeeded -> COMPLETED)
@@ -258,6 +261,7 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
       succeededCount: 40,
       failedCount: 0,
       missingInSourceCount: 0,
+      retiredCount: 0,
       remainingPending: 31,
       unexpectedFields: [],
       startedAtUtc: "2026-11-26T10:05:00.000Z",
@@ -580,6 +584,7 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
       succeededCount: 0,
       failedCount: 0,
       missingInSourceCount: 0,
+      retiredCount: 0,
       remainingPending: 40,
       unexpectedFields: [],
       startedAtUtc: "2026-11-26T10:00:00.000Z",
@@ -748,6 +753,7 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
       succeededCount: 18,
       failedCount: 2,
       missingInSourceCount: 0,
+      retiredCount: 0,
       remainingPending: 0,
       unexpectedFields: [],
       startedAtUtc: "2026-11-26T09:00:00.000Z",
@@ -868,6 +874,7 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
       succeededCount: 0,
       failedCount: 2,
       missingInSourceCount: 0,
+      retiredCount: 0,
       remainingPending: 1,
       unexpectedFields: [],
       startedAtUtc: "2026-11-26T09:00:00.000Z",
@@ -958,6 +965,7 @@ describe("Seam 2 — Manual Sync Console UI via PortalApiClient (MockPortalApi)"
       succeededCount: 20,
       failedCount: 0,
       missingInSourceCount: 0,
+      retiredCount: 0,
       remainingPending: 20,
       unexpectedFields: [],
       startedAtUtc: "2026-11-26T09:00:00.000Z",

@@ -22,6 +22,7 @@ import { listVolunteerAuditRows, VolunteerQueryError } from "./volunteers/volunt
 import { exportVolunteers } from "./volunteers/volunteer-export.ts";
 import { getVolunteerProfileDetail } from "./volunteers/volunteer-detail.ts";
 import { revealVolunteerPii } from "./volunteers/volunteer-reveal.ts";
+import { recordRetirementReason } from "./volunteers/retirements.ts";
 import { createTrackingNote, updateTrackingNote } from "./volunteers/tracking-notes.ts";
 import {
   getActiveSyncRun,
@@ -84,8 +85,9 @@ function extractVolunteerFilterQueryParams(c: Context<AppBindings>) {
   };
 }
 
-async function parseNoteJsonBody(
+async function parseVolunteerJsonBody(
   c: Context<AppBindings>,
+  errorCode: string,
 ): Promise<{ ok: true; body: unknown } | { ok: false; response: Response }> {
   const received = await readJsonBodyText(c);
   if (!received.ok) {
@@ -96,7 +98,7 @@ async function parseNoteJsonBody(
   } catch {
     return {
       ok: false,
-      response: jsonApiError(c, 400, "INVALID_NOTE_REQUEST", "Request body contains invalid JSON."),
+      response: jsonApiError(c, 400, errorCode, "Request body contains invalid JSON."),
     };
   }
 }
@@ -244,7 +246,7 @@ export function createApp(deps?: AppDependencies): Hono<AppBindings> {
   });
 
   app.post("/api/volunteers/:osmId/notes", async (c) => {
-    const parsed = await parseNoteJsonBody(c);
+    const parsed = await parseVolunteerJsonBody(c, "INVALID_NOTE_REQUEST");
     if (!parsed.ok) {
       return parsed.response;
     }
@@ -265,7 +267,7 @@ export function createApp(deps?: AppDependencies): Hono<AppBindings> {
   });
 
   app.patch("/api/volunteers/:osmId/notes/:noteId", async (c) => {
-    const parsed = await parseNoteJsonBody(c);
+    const parsed = await parseVolunteerJsonBody(c, "INVALID_NOTE_REQUEST");
     if (!parsed.ok) {
       return parsed.response;
     }
@@ -281,6 +283,27 @@ export function createApp(deps?: AppDependencies): Hono<AppBindings> {
         nowFn,
       );
       return c.json(result, 200);
+    } catch (error) {
+      return mapVolunteerError(c, error);
+    }
+  });
+
+  app.post("/api/volunteers/:osmId/retirement-reason", async (c) => {
+    const parsed = await parseVolunteerJsonBody(c, "INVALID_RETIREMENT_REASON");
+    if (!parsed.ok) {
+      return parsed.response;
+    }
+
+    const operator = c.get("operator");
+    try {
+      const result = await recordRetirementReason(
+        c.env.DB,
+        c.req.param("osmId"),
+        parsed.body,
+        operator.email,
+        nowFn,
+      );
+      return c.json(result, 201);
     } catch (error) {
       return mapVolunteerError(c, error);
     }

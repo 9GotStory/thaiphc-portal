@@ -18,6 +18,7 @@ import {
 } from "../../shared/contracts.ts";
 import { buildAuditLogStatement } from "../audit/audit-log.ts";
 import type { WorkerEnv } from "../env.ts";
+import { logRetiredListUnavailable } from "../logging/worker-log.ts";
 import {
   normalizeAssignmentsPage,
   normalizeVolunteerProfile,
@@ -41,13 +42,20 @@ import {
   type SyncRunGuard,
 } from "./sync-audit.ts";
 import {
+  buildEndRetirementStatements,
   buildLookupUpsertStatements,
   buildMarkMissingInSourceStatements,
+  buildOpenRetirementStatements,
   buildProfilePersistenceStatements,
   buildQueueInsertStatements,
   buildTouchLastSeenStatements,
+  buildTouchRetirementStatement,
 } from "./sync-store.ts";
-import { LOOKUP_CATALOG_DEFINITIONS, type ThaiPhcSyncGateway } from "./thaiphc-sync-gateway.ts";
+import {
+  LOOKUP_CATALOG_DEFINITIONS,
+  type AssignmentsList,
+  type ThaiPhcSyncGateway,
+} from "./thaiphc-sync-gateway.ts";
 
 export const SYNC_STEP_BATCH_SIZE = 20;
 export const SYNC_UPSTREAM_CONCURRENCY = 4;
@@ -96,6 +104,7 @@ interface SyncRunDbRow {
   succeeded_count: number;
   failed_count: number;
   missing_in_source_count: number;
+  retired_count: number;
   unexpected_fields_json: string;
   started_at_utc: string;
   heartbeat_at_utc: string;
@@ -116,6 +125,8 @@ interface ExistingProfileMetaRow {
   presence_status: "ACTIVE" | "MISSING_IN_SOURCE";
   detail_synced_at_utc: string | null;
   subdistrict_id: string | null;
+  has_open_retirement: 0 | 1;
+  retirement_source_updated_at: string | null;
 }
 
 interface QueueItemRow {
@@ -183,6 +194,7 @@ function toSyncRunSummary(row: SyncRunDbRow): SyncRunSummary {
     succeededCount: row.succeeded_count,
     failedCount: row.failed_count,
     missingInSourceCount: row.missing_in_source_count,
+    retiredCount: row.retired_count,
     remainingPending,
     unexpectedFields: parseJsonStringArray(row.unexpected_fields_json),
     startedAtUtc: row.started_at_utc,
@@ -571,6 +583,115 @@ export async function listSyncRuns(db: D1Database, limit = 20): Promise<SyncRunS
   return result.results.map(toSyncRunSummary);
 }
 
+/** Reads every page of one ThaiPHC assignments list. Throws unless the list is complete and in scope. */
+async function fetchAssignmentsIndex(
+  gateway: ThaiPhcSyncGateway,
+  accessToken: string,
+  list: AssignmentsList,
+): Promise<Map<string, NormalizedAssignmentItem>> {
+  const itemById = new Map<string, NormalizedAssignmentItem>();
+  let reportedTotal: number | null = null;
+  let totalRawReceived = 0;
+
+  for (let page = 1; page <= MAX_ASSIGNMENT_PAGES; page += 1) {
+    const pageRes = await gateway.fetchAssignmentsPage(
+      accessToken,
+      list,
+      page,
+      ASSIGNMENTS_PAGE_SIZE,
+    );
+    if (!pageRes.ok) {
+      throw new SyncEngineError(
+        502,
+        `ASSIGNMENTS_FETCH_FAILED_${pageRes.errorCode ?? "UNKNOWN"}`,
+        `Failed to fetch ThaiPHC assignments page ${page}.`,
+      );
+    }
+
+    const normalized = normalizeAssignmentsPage(pageRes.json);
+    if (normalized.outOfScopeCount > 0) {
+      throw new SyncEngineError(
+        502,
+        "SCOPE_VIOLATION",
+        `Assignments index returned ${normalized.outOfScopeCount} record(s) outside Geographic Scope (54 / 5406).`,
+      );
+    }
+
+    if (normalized.reportedTotal !== null) {
+      reportedTotal = normalized.reportedTotal;
+    }
+
+    totalRawReceived += normalized.items.length;
+    for (const item of normalized.items) {
+      itemById.set(item.osmId, item);
+    }
+
+    if (normalized.items.length === 0) {
+      break;
+    }
+    if (reportedTotal !== null && totalRawReceived >= reportedTotal) {
+      break;
+    }
+    if (normalized.items.length < ASSIGNMENTS_PAGE_SIZE) {
+      break;
+    }
+  }
+
+  if (reportedTotal === null || itemById.size !== reportedTotal) {
+    throw new SyncEngineError(
+      502,
+      "INCOMPLETE_ASSIGNMENTS_INDEX",
+      `Assignments index completeness check failed (received ${itemById.size}, reported total ${reportedTotal ?? "unknown"}).`,
+    );
+  }
+
+  return itemById;
+}
+
+/** Returns null when the list cannot be used: a sync is worth finishing without it. */
+async function fetchRetiredIndex(
+  gateway: ThaiPhcSyncGateway,
+  accessToken: string,
+): Promise<Map<string, NormalizedAssignmentItem> | null> {
+  try {
+    return await fetchAssignmentsIndex(gateway, accessToken, "retired");
+  } catch (error) {
+    if (error instanceof SyncEngineError) {
+      logRetiredListUnavailable(error.code);
+      return null;
+    }
+    throw error;
+  }
+}
+
+/**
+ * Compares the absent volunteers with ThaiPHC's retired list. It never ends a retirement: only a
+ * return to the active list does, so a faulty retired list cannot lose anyone's status or reason.
+ */
+function planRetirementChanges(
+  absentRows: readonly ExistingProfileMetaRow[],
+  retiredById: ReadonlyMap<string, NormalizedAssignmentItem> | null,
+) {
+  const toOpen: NormalizedAssignmentItem[] = [];
+  const toTouch: NormalizedAssignmentItem[] = [];
+  let retiredCount = 0;
+
+  for (const row of absentRows) {
+    const isRetiredAlready = row.has_open_retirement === 1;
+    const item = retiredById?.get(row.osm_id);
+    if (isRetiredAlready || item) {
+      retiredCount += 1;
+    }
+    if (item && !isRetiredAlready) {
+      toOpen.push(item);
+    } else if (item && item.updatedAt !== row.retirement_source_updated_at) {
+      toTouch.push(item);
+    }
+  }
+
+  return { toOpen, toTouch, retiredCount };
+}
+
 export async function planManualSync(
   ctx: SyncExecutionContext,
   request: PlanSyncRequest,
@@ -658,66 +779,16 @@ export async function planManualSync(
     }
 
     // 3. Fetch complete active approved 54 / 5406 assignments index (pageSize=1000)
-    const activeById = new Map<string, NormalizedAssignmentItem>();
-    let reportedTotal: number | null = null;
-    let totalRawReceived = 0;
-
-    for (let page = 1; page <= MAX_ASSIGNMENT_PAGES; page += 1) {
-      const pageRes = await gateway.fetchAssignmentsPage(
-        loginTokens.accessToken,
-        page,
-        ASSIGNMENTS_PAGE_SIZE,
-      );
-      if (!pageRes.ok) {
-        throw new SyncEngineError(
-          502,
-          `ASSIGNMENTS_FETCH_FAILED_${pageRes.errorCode ?? "UNKNOWN"}`,
-          `Failed to fetch ThaiPHC assignments page ${page}.`,
-        );
-      }
-
-      const normalized = normalizeAssignmentsPage(pageRes.json);
-      if (normalized.outOfScopeCount > 0) {
-        throw new SyncEngineError(
-          502,
-          "SCOPE_VIOLATION",
-          `Assignments index returned ${normalized.outOfScopeCount} record(s) outside Geographic Scope (54 / 5406).`,
-        );
-      }
-
-      if (normalized.reportedTotal !== null) {
-        reportedTotal = normalized.reportedTotal;
-      }
-
-      totalRawReceived += normalized.items.length;
-      for (const item of normalized.items) {
-        activeById.set(item.osmId, item);
-      }
-
-      if (normalized.items.length === 0) {
-        break;
-      }
-      if (reportedTotal !== null && totalRawReceived >= reportedTotal) {
-        break;
-      }
-      if (normalized.items.length < ASSIGNMENTS_PAGE_SIZE) {
-        break;
-      }
-    }
-
-    if (reportedTotal === null || activeById.size !== reportedTotal) {
-      throw new SyncEngineError(
-        502,
-        "INCOMPLETE_ASSIGNMENTS_INDEX",
-        `Assignments index completeness check failed (received ${activeById.size}, reported total ${reportedTotal ?? "unknown"}).`,
-      );
-    }
+    const activeById = await fetchAssignmentsIndex(gateway, loginTokens.accessToken, "active");
 
     // 4. Compare against existing D1 osm_profiles
     const existingRows = await db
       .prepare(
-        `SELECT osm_id, source_updated_at, presence_status, detail_synced_at_utc, subdistrict_id
-         FROM osm_profiles`,
+        `SELECT p.osm_id, p.source_updated_at, p.presence_status, p.detail_synced_at_utc,
+                p.subdistrict_id, vr.id IS NOT NULL AS has_open_retirement,
+                vr.source_updated_at AS retirement_source_updated_at
+         FROM osm_profiles p
+         LEFT JOIN volunteer_retirements vr ON vr.osm_id = p.osm_id AND vr.ended_at_utc IS NULL`,
       )
       .all<ExistingProfileMetaRow>();
 
@@ -725,17 +796,22 @@ export async function planManualSync(
       existingRows.results.map((r) => [r.osm_id, r]),
     );
 
-    const newlyMissingIds: string[] = [];
-    let totalMissingInSource = 0;
+    const absentRows = existingRows.results.filter((row) => !activeById.has(row.osm_id));
+    const newlyMissingIds = absentRows
+      .filter((row) => row.presence_status === "ACTIVE")
+      .map((row) => row.osm_id);
 
-    for (const existing of existingRows.results) {
-      if (!activeById.has(existing.osm_id)) {
-        totalMissingInSource += 1;
-        if (existing.presence_status === "ACTIVE") {
-          newlyMissingIds.push(existing.osm_id);
-        }
-      }
-    }
+    // The retired list holds many people whom the portal does not know, so read it only when needed.
+    const retirements = planRetirementChanges(
+      absentRows,
+      absentRows.length > 0 ? await fetchRetiredIndex(gateway, loginTokens.accessToken) : null,
+    );
+    const { retiredCount } = retirements;
+    // Ended here and not only when the profile is stored: that can fail, or be left to a later run.
+    const returnedIds = existingRows.results
+      .filter((row) => row.has_open_retirement === 1 && activeById.has(row.osm_id))
+      .map((row) => row.osm_id);
+    const missingInSourceCount = absentRows.length - retiredCount;
 
     const toEnqueue: NormalizedAssignmentItem[] = [];
     const unchangedIds: string[] = [];
@@ -764,7 +840,7 @@ export async function planManualSync(
       }
     }
 
-    // 5. Atomically persist Missing-in-Source flags, Sync Queue, run counters, and audit_logs
+    // 5. Atomically persist Missing-in-Source flags, retirements, Sync Queue, run counters, and audit_logs
     // Uses chunked WHERE osm_id IN (...) statements to keep batch size small at 1,571+ scale.
     const finishNowIso = new Date(nowFn()).toISOString();
     const isImmediatelyDone = toEnqueue.length === 0;
@@ -779,7 +855,8 @@ export async function planManualSync(
           totalInSource: activeById.size,
           totalQueued: toEnqueue.length,
           unchangedCount: unchangedIds.length,
-          missingInSourceCount: totalMissingInSource,
+          missingInSourceCount,
+          retiredCount,
           lookupsRefreshed: LOOKUP_CATALOG_DEFINITIONS.length,
         },
         createdAtUtc: finishNowIso,
@@ -792,7 +869,7 @@ export async function planManualSync(
           actionType: "SYNC_COMPLETE",
           actorEmail: operatorEmail,
           createdAtUtc: finishNowIso,
-          details: { missingInSourceCount: totalMissingInSource },
+          details: { missingInSourceCount, retiredCount },
         }),
       );
     }
@@ -807,6 +884,7 @@ export async function planManualSync(
                unchanged_count = ?,
                total_queued = ?,
                missing_in_source_count = ?,
+               retired_count = ?,
                status = CASE status WHEN 'RUNNING' THEN ? WHEN 'PAUSED' THEN 'PAUSED' END,
                heartbeat_at_utc = ?,
                finished_at_utc = CASE status WHEN 'RUNNING' THEN ? END
@@ -816,13 +894,17 @@ export async function planManualSync(
           activeById.size,
           unchangedIds.length,
           toEnqueue.length,
-          totalMissingInSource,
+          missingInSourceCount,
+          retiredCount,
           isImmediatelyDone ? "COMPLETED" : "RUNNING",
           finishNowIso,
           isImmediatelyDone ? finishNowIso : null,
           runId,
         ),
       ...buildMarkMissingInSourceStatements(db, newlyMissingIds),
+      ...buildOpenRetirementStatements(db, runId, finishNowIso, retirements.toOpen),
+      ...retirements.toTouch.map((item) => buildTouchRetirementStatement(db, item)),
+      ...buildEndRetirementStatements(db, finishNowIso, returnedIds),
       ...buildTouchLastSeenStatements(db, runId, unchangedIds),
       ...buildQueueInsertStatements(db, runId, toEnqueue),
     );
@@ -1545,6 +1627,7 @@ export async function stepManualSync(
              'succeededCount', r.succeeded_count,
              'failedCount', r.failed_count,
              'missingInSourceCount', r.missing_in_source_count,
+             'retiredCount', r.retired_count,
              'unexpectedFieldCount', ?
            ),
            ?

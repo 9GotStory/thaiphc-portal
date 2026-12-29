@@ -25,6 +25,11 @@ export function logRefusedSignIn(reason: SignInRefusalReason): void {
   console.warn({ event: "SIGN_IN_REFUSED", reason });
 }
 
+/** The sync goes on without the retired list, so no operator sees this. `code` is a sync error code. */
+export function logRetiredListUnavailable(code: string): void {
+  console.warn({ event: "RETIRED_LIST_UNAVAILABLE", code });
+}
+
 /**
  * Leaves out the error message: JSON and D1 errors can quote the value that they failed on.
  * The stack repeats the message first, so only what follows it is kept.

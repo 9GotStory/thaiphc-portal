@@ -22,6 +22,7 @@ import {
   EFFECTIVE_HEALTH_SERVICE_EXPR,
   normalizeVillageNoKey,
   OPEN_DEFECT_COUNTS_JOIN,
+  PRESENCE_STATUS_EXPR,
 } from "../quality/profile-sql.ts";
 import { recordCitizenIdSearch } from "./citizen-id-search.ts";
 import {
@@ -192,7 +193,11 @@ export async function listVolunteerAuditRows(
     distinctHealthServicesRes,
     lookupPrefixesRes,
   ] = await Promise.all([
-    db.prepare("SELECT COUNT(*) AS cnt FROM osm_profiles").first<{ cnt: number }>(),
+    db
+      .prepare(
+        `SELECT COUNT(*) AS cnt FROM osm_profiles p WHERE (${PRESENCE_STATUS_EXPR}) != 'RETIRED'`,
+      )
+      .first<{ cnt: number }>(),
     db
       .prepare(
         `SELECT COUNT(*) AS cnt
@@ -217,7 +222,7 @@ export async function listVolunteerAuditRows(
            NULLIF(TRIM(p.village_name), '') AS village_name,
            NULLIF(TRIM(p.village_code), '') AS village_code,
            ${EFFECTIVE_HEALTH_SERVICE_EXPR} AS effective_health_service_id,
-           p.presence_status,
+           ${PRESENCE_STATUS_EXPR} AS presence_status,
            p.osm_showbbody,
            p.detail_synced_at_utc,
            COALESCE(d.open_critical, 0) AS open_critical,

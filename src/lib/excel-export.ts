@@ -8,6 +8,7 @@ import writeXlsxFile, {
 import {
   ALLOWANCE_STATUS_OPTIONS,
   getTrackingFollowUpLabel,
+  RETIREMENT_REASON_LABELS_TH,
   type FullAuditExportFamilyMember,
   type FullAuditExportLayout,
   type FullAuditExportResponse,
@@ -34,6 +35,7 @@ export const FULL_AUDIT_MULTI_SHEET_NAMES = [
 
 const FORMULA_INJECTION_RE = /^[\t\r\n ]*[=+\-@]/;
 const MISSING_FIELDS_COLUMN_WIDTH = 68;
+const RETIREMENT_REASON_COLUMN_WIDTH = 36;
 const TRACKING_NOTE_COLUMN_WIDTH_SAFE = 38;
 const TRACKING_NOTE_COLUMN_WIDTH_FULL = 36;
 const WRAPPED_LINE_HEIGHT_PT = 19;
@@ -305,6 +307,7 @@ function buildCoreProfileHeaders(includeFullPiiAndBank: boolean): readonly strin
     "วันที่อนุมัติ",
     "สถานะระบบ อสม. (osm_status)",
     "สถานะต้นทาง",
+    "สาเหตุที่พ้นสภาพ",
     "ระดับปัญหา",
     "จำนวน Critical",
     "จำนวน Warning",
@@ -361,6 +364,7 @@ const CORE_FULL_WIDTHS: readonly number[] = [
   18,
   18,
   18,
+  RETIREMENT_REASON_COLUMN_WIDTH,
   12,
   12,
   12,
@@ -477,6 +481,10 @@ function buildFullCoreRows(items: readonly FullAuditExportRow[]): SheetData {
     textCell(row.approvalDate),
     textCell(row.osmStatus),
     textCell(row.presenceStatus),
+    textCell(
+      row.retirementReasonCode ? RETIREMENT_REASON_LABELS_TH[row.retirementReasonCode] : "",
+      { wrap: true, columnWidth: RETIREMENT_REASON_COLUMN_WIDTH },
+    ),
     textCell(row.severity),
     numberCell(row.openCriticalCount),
     numberCell(row.openWarningCount),

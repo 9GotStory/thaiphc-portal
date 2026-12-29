@@ -94,6 +94,7 @@ function makeMockDetail(): VolunteerProfileDetailResponse {
     osmCode: "0054060101",
     fullName: "นายสมชาย ใจดี",
     presenceStatus: "ACTIVE",
+    retirement: null,
     severity: "CRITICAL",
     openCriticalCount: 2,
     openWarningCount: 0,
@@ -1301,6 +1302,102 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
 
       expect(screen.getByText(WARNING)).toBeVisible();
       expect(createTrackingNote).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("a retired volunteer (พ้นสภาพ)", () => {
+    const retiredListItem: VolunteerAuditListItem = {
+      ...MOCK_LIST_ITEM,
+      presenceStatus: "RETIRED",
+    };
+
+    async function openRetiredProfile(overrides: Partial<PortalApiClient> = {}) {
+      const user = userEvent.setup();
+      const api = createMockPortalApi({
+        volunteers: { ...MOCK_LIST_RESPONSE, items: [retiredListItem] },
+        volunteerDetails: {
+          "osm-drawer-01": {
+            ...makeMockDetail(),
+            presenceStatus: "RETIRED",
+            retirement: { sourceUpdatedAt: "2026-12-21T09:47:29.000Z", reason: null },
+          },
+        },
+      });
+      renderApp({ ...api, ...overrides });
+      await user.click(await screen.findByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ }));
+      const row = (await screen.findByText("นายสมชาย ใจดี")).closest("tr")!;
+      expect(row).toHaveTextContent("RETIRED · พ้นสภาพ");
+      await user.click(within(row).getByRole("button", { name: /เปิดโปรไฟล์/ }));
+      const dialog = await screen.findByRole("dialog", { name: /นายสมชาย ใจดี/ });
+      const section = await within(dialog).findByRole("region", { name: "สาเหตุที่พ้นสภาพ" });
+      return { user, dialog, section };
+    }
+
+    it("explains the status, and asks for no reason", async () => {
+      const { dialog, section } = await openRetiredProfile();
+
+      expect(dialog).toHaveTextContent("RETIRED — พ้นสภาพ อสม. ตามข้อมูล ThaiPHC");
+      expect(dialog).toHaveTextContent("แก้ไขล่าสุดใน ThaiPHC 21/12/2569 16:47");
+      expect(dialog).not.toHaveTextContent("MISSING_IN_SOURCE");
+      expect(section).toHaveTextContent("ThaiPHC ไม่ได้ระบุ");
+      expect(within(section).queryByRole("radio")).not.toBeInTheDocument();
+      expect(within(dialog).getAllByRole("tab")).toHaveLength(6);
+    });
+
+    it("saves an optional reason, and lets the operator change it", async () => {
+      const { user, section } = await openRetiredProfile();
+
+      await user.click(within(section).getByRole("button", { name: "เพิ่มสาเหตุ (ไม่บังคับ)" }));
+      const radios = within(section).getAllByRole("radio");
+      expect(radios).toHaveLength(7);
+      expect(radios[0]).toHaveFocus();
+
+      await user.click(within(section).getByRole("button", { name: "บันทึกสาเหตุ" }));
+      expect(within(section).getByRole("alert")).toHaveTextContent("เลือกสาเหตุก่อนบันทึก");
+      expect(within(section).getByRole("radiogroup", { name: "เลือกสาเหตุที่พ้นสภาพ" })).toBeInvalid();
+      expect(radios[0]).toHaveFocus();
+
+      await user.click(within(section).getByRole("radio", { name: "ลาออก" }));
+      expect(within(section).queryByRole("alert")).not.toBeInTheDocument();
+      await user.click(within(section).getByRole("button", { name: "บันทึกสาเหตุ" }));
+
+      const change = await within(section).findByRole("button", { name: "แก้ไขสาเหตุ" });
+      expect(change).toHaveFocus();
+      expect(section).toHaveTextContent("ลาออก");
+      expect(section).toHaveTextContent("บันทึกโดย officer.song@moph.go.th");
+      expect(within(section).getByRole("status")).toHaveTextContent("บันทึกสาเหตุแล้ว");
+
+      await user.click(change);
+      expect(within(section).getByRole("radio", { name: "ลาออก" })).toBeChecked();
+      expect(within(section).getByRole("radio", { name: "ลาออก" })).toHaveFocus();
+    });
+
+    it("closes the form on Escape, and the profile on the next Escape", async () => {
+      const { user, dialog, section } = await openRetiredProfile();
+      await user.click(within(section).getByRole("button", { name: /เพิ่มสาเหตุ/ }));
+
+      await user.keyboard("{Escape}");
+      expect(dialog).toBeInTheDocument();
+      expect(within(section).queryByRole("radio")).not.toBeInTheDocument();
+      expect(within(section).getByRole("button", { name: /เพิ่มสาเหตุ/ })).toHaveFocus();
+
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    });
+
+    it("keeps the choice when saving fails", async () => {
+      const { user, section } = await openRetiredProfile({
+        recordRetirementReason: () =>
+          Promise.reject(new PortalApiError(409, "VOLUNTEER_NOT_RETIRED", "not retired")),
+      });
+      await user.click(within(section).getByRole("button", { name: /เพิ่มสาเหตุ/ }));
+      await user.click(within(section).getByRole("radio", { name: "ตาย" }));
+      await user.click(within(section).getByRole("button", { name: "บันทึกสาเหตุ" }));
+
+      expect(await within(section).findByRole("alert")).toHaveTextContent(
+        "อสม. คนนี้ไม่ได้อยู่ในสถานะพ้นสภาพแล้ว",
+      );
+      expect(within(section).getByRole("radio", { name: "ตาย" })).toBeChecked();
     });
   });
 

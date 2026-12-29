@@ -5,8 +5,15 @@ import {
   UNASSIGNED_HEALTH_SERVICE_CODE,
   UNASSIGNED_HEALTH_SERVICE_LABEL_TH,
   type DashboardFilterHealthServiceOption,
+  type PresenceStatus,
   type VolunteerExportFilters,
 } from "../../../shared/contracts.ts";
+
+const PRESENCE_SCOPE_LABELS: Readonly<Record<PresenceStatus, string>> = {
+  ACTIVE: "สถานะ: ปกติ (พบในต้นทาง)",
+  MISSING_IN_SOURCE: "สถานะ: ไม่พบในต้นทาง (Missing in Source)",
+  RETIRED: "สถานะ: พ้นสภาพ",
+};
 
 export interface ExportScopeOptions {
   healthServices?: readonly DashboardFilterHealthServiceOption[];
@@ -50,11 +57,7 @@ export function describeExportFilterScope(
     labels.push(`เกณฑ์: ${def.labelTh}`);
   }
   if (filters.presenceStatus) {
-    labels.push(
-      filters.presenceStatus === "MISSING_IN_SOURCE"
-        ? "สถานะ: ไม่พบในต้นทาง (Missing in Source)"
-        : "สถานะ: ปกติ (พบในต้นทาง)",
-    );
+    labels.push(PRESENCE_SCOPE_LABELS[filters.presenceStatus]);
   }
   if (filters.allowanceStatus) {
     const opt = ALLOWANCE_STATUS_OPTIONS.find((a) => a.code === filters.allowanceStatus);

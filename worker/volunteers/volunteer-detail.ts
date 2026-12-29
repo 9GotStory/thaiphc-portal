@@ -35,6 +35,11 @@ import {
   type TrackingNoteDbRow,
 } from "./volunteer-helpers.ts";
 import { buildProfileViewStatement } from "./profile-view.ts";
+import {
+  buildOpenRetirementQuery,
+  mapOpenRetirementRow,
+  type OpenRetirementDbRow,
+} from "./retirements.ts";
 import { VolunteerQueryError } from "./volunteer-list.ts";
 
 interface ProfileDetailRow {
@@ -84,7 +89,7 @@ interface ProfileDetailRow {
   updated_by_json: string | null;
   approved_by_json: string | null;
   elearning_meta_json: string | null;
-  presence_status: PresenceStatus;
+  presence_status: Exclude<PresenceStatus, "RETIRED">;
   last_seen_run_id: string | null;
   detail_synced_at_utc: string | null;
   unexpected_fields_json: string;
@@ -417,6 +422,7 @@ export async function getVolunteerProfileDetail(
          ORDER BY updated_at_utc DESC, id DESC`,
       )
       .bind(osmId),
+    buildOpenRetirementQuery(db, osmId),
   ]);
 
   const profileRows = (volunteerBatch[0]?.results ?? []) as unknown as ProfileDetailRow[];
@@ -439,6 +445,8 @@ export async function getVolunteerProfileDetail(
   const elearningRows = (volunteerBatch[7]?.results ?? []) as unknown as ElearningCourseRow[];
   const defectRows = (volunteerBatch[8]?.results ?? []) as unknown as DefectRow[];
   const noteRows = (volunteerBatch[9]?.results ?? []) as unknown as TrackingNoteDbRow[];
+  const retirementRow =
+    ((volunteerBatch[10]?.results ?? []) as unknown as OpenRetirementDbRow[])[0] ?? null;
 
   // Batch 2: All 11 Profile Lookup tables + the Profile View audit entry in 1 atomic D1 batch (1 D1 subrequest)
   // If the entry cannot be written, the batch throws and the profile is not returned.
@@ -646,7 +654,8 @@ export async function getVolunteerProfileDetail(
     osmId: profile.osm_id,
     osmCode: profile.osm_code,
     fullName: resolveVolunteerFullName(profile, lookups.prefixes),
-    presenceStatus: profile.presence_status,
+    presenceStatus: retirementRow ? "RETIRED" : profile.presence_status,
+    retirement: retirementRow ? mapOpenRetirementRow(retirementRow) : null,
     severity,
     openCriticalCount,
     openWarningCount,

@@ -44,6 +44,7 @@ const LABEL_CLASS = "grid min-w-0 gap-1 text-sm font-medium text-foreground";
 const PRESENCE_LABELS = {
   ACTIVE: "พบในต้นทาง",
   MISSING_IN_SOURCE: "ไม่พบในต้นทาง",
+  RETIRED: "พ้นสภาพ",
 } satisfies Record<PresenceStatus, string>;
 
 export function VolunteerFilterBar({
@@ -279,11 +280,12 @@ export function VolunteerFilterBar({
               }
               className={SELECT_CLASS}
             >
-              <option value="">ทุกสถานะ</option>
+              <option value="">ทั้งหมด (ไม่รวมพ้นสภาพ)</option>
               <option value="ACTIVE">{PRESENCE_LABELS.ACTIVE}</option>
               <option value="MISSING_IN_SOURCE">
                 {PRESENCE_LABELS.MISSING_IN_SOURCE} (Missing in Source)
               </option>
+              <option value="RETIRED">{PRESENCE_LABELS.RETIRED}</option>
             </select>
           </div>
 
@@ -360,7 +362,9 @@ export function VolunteerFilterBar({
           {isUpdating
             ? "กำลังอัปเดตรายชื่อ…"
             : hasCurrentCount
-              ? `พบ ${formatNumber(total)} จาก ${formatNumber(districtTotal)} รายการ`
+              ? draft.presenceStatus === "RETIRED"
+                ? `พบ ${formatNumber(total)} รายการ`
+                : `พบ ${formatNumber(total)} จาก ${formatNumber(districtTotal)} รายการ`
               : ""}
         </p>
         <button

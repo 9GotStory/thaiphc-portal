@@ -14,6 +14,7 @@ import {
   RefreshCw,
   ShieldCheck,
   UserMinus,
+  UserX,
   Zap,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -845,8 +846,8 @@ export function ManualSyncConsole({
               </div>
             </div>
 
-            <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
-              <div className="rounded-lg border border-clean-border bg-clean-bg p-3">
+            <dl className="grid grid-cols-2 gap-2 sm:grid-cols-5 sm:gap-3">
+              <div className="col-span-2 rounded-lg border border-clean-border bg-clean-bg p-3 sm:col-span-1">
                 <dt className="text-xs font-medium text-clean-fg">สำเร็จ</dt>
                 <dd className="mt-0.5 font-mono text-xl font-bold text-clean-fg tabular-nums">
                   {progressRun.succeededCount.toLocaleString("en-US")}
@@ -894,6 +895,15 @@ export function ManualSyncConsole({
                   }`}
                 >
                   {progressRun.failedCount.toLocaleString("en-US")}
+                </dd>
+              </div>
+              <div className="rounded-lg border border-border bg-muted/40 p-3">
+                <dt className="flex items-start gap-1 text-xs font-medium text-muted-foreground">
+                  <UserX className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>พ้นสภาพ</span>
+                </dt>
+                <dd className="mt-0.5 font-mono text-xl font-bold tabular-nums text-muted-foreground">
+                  {progressRun.retiredCount.toLocaleString("en-US")}
                 </dd>
               </div>
               <div
@@ -1199,6 +1209,7 @@ export function ManualSyncConsole({
                           className="text-critical-fg"
                         />
                         <SyncCount label="ไม่เปลี่ยนแปลง" count={displayedRun.unchangedCount} />
+                        <SyncCount label="พ้นสภาพ" count={displayedRun.retiredCount} />
                         <SyncCount
                           label="ไม่พบในต้นทาง"
                           count={displayedRun.missingInSourceCount}

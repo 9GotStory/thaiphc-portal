@@ -8,6 +8,8 @@ import type {
   PauseSyncResponse,
   PlanSyncRequest,
   PlanSyncResponse,
+  RecordRetirementReasonRequest,
+  RecordRetirementReasonResponse,
   RetryFailedSyncResponse,
   StepSyncRequest,
   SyncRunFailuresResponse,
@@ -67,6 +69,10 @@ export interface PortalApiClient {
     noteId: number,
     request: UpdateTrackingNoteRequest,
   ) => Promise<TrackingNoteMutationResponse>;
+  recordRetirementReason: (
+    osmId: string,
+    request: RecordRetirementReasonRequest,
+  ) => Promise<RecordRetirementReasonResponse>;
   runGate0Probe: () => Promise<Gate0ProbeReport>;
   getSyncRuns: () => Promise<SyncRunsResponse>;
   getActiveSync: () => Promise<ActiveSyncResponse>;
@@ -212,6 +218,15 @@ export function createHttpPortalApiClient(): PortalApiClient {
         `/api/volunteers/${encodeURIComponent(osmId)}/notes/${noteId}`,
         {
           method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(request),
+        },
+      ),
+    recordRetirementReason: (osmId: string, request: RecordRetirementReasonRequest) =>
+      requestJson<RecordRetirementReasonResponse>(
+        `/api/volunteers/${encodeURIComponent(osmId)}/retirement-reason`,
+        {
+          method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(request),
         },

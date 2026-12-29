@@ -505,6 +505,9 @@ export function QualityDashboard({
             <span className="mt-1 block font-mono text-2xl font-bold tabular-nums text-foreground">
               {formatNumber(kpis.activeTotal)}
             </span>
+            <span className="mt-1 block text-xs text-muted-foreground">
+              ไม่รวมไม่พบในต้นทางและพ้นสภาพ
+            </span>
           </span>
         </button>
 
@@ -587,7 +590,7 @@ export function QualityDashboard({
           </span>
           <span className="mt-3 block">
             <span className="block text-xs font-medium text-muted-foreground">
-              ไม่พบในต้นทาง (รายชื่อปกติของ ThaiPHC)
+              ไม่พบในต้นทาง ต้องตรวจสอบ
             </span>
             <span
               className={`mt-1 block font-mono text-2xl font-bold tabular-nums ${
@@ -596,7 +599,9 @@ export function QualityDashboard({
             >
               {formatNumber(kpis.missingInSourceCount)}
             </span>
-            <span className="mt-1 block text-xs text-muted-foreground">คงระเบียนเดิมไว้ให้ตรวจสอบ</span>
+            <span className="mt-1 block text-xs text-muted-foreground">
+              ไม่รวมคนที่ ThaiPHC แจ้งว่าพ้นสภาพ
+            </span>
           </span>
         </button>
       </section>

@@ -45,8 +45,16 @@ The ordered per-volunteer work list belonging to a Manual Sync run, enabling res
 _Avoid_: Job list, task table, batch buffer
 
 **Missing in Source**:
-The preserved state of a previously synchronized Volunteer Profile that no longer appears in the active approved ThaiPHC population; surfaced for operator review and never deleted automatically.
+The preserved state of a previously synchronized Volunteer Profile that no longer appears in the active approved ThaiPHC population, and who is not Retired; surfaced for operator review and never deleted automatically.
 _Avoid_: Deleted volunteer, orphaned row, stale record
+
+**Retired** (พ้นสภาพ):
+The preserved state of a previously synchronized Volunteer Profile whom ThaiPHC has listed as no longer serving. A Manual Sync sets it, and ends it only when ThaiPHC lists the volunteer as active again; operators never do either. Left out of the volunteer list and the exports unless the operator filters for it, and never deleted automatically.
+_Avoid_: Inactive, departed, archived, Missing in Source
+
+**Retirement Reason**:
+Why a Retired volunteer stopped serving, chosen by a District Operator from ThaiPHC's own seven reasons. Always optional, because ThaiPHC does not return it; stored solely within the portal, with every earlier value kept, and included in Full Audit Export only.
+_Avoid_: Departure note, exit status
 
 ### Data Quality & Export
 

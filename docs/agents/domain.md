@@ -44,6 +44,8 @@ When your output names a domain concept (in an issue title, PR body, design prop
 - `Sync Mode` (`Incremental Sync`, `Subdistrict Refresh`, `Full Refresh`)
 - `Sync Queue`
 - `Missing in Source`
+- `Retired`
+- `Retirement Reason`
 - `Quality Rule` (`Critical`, `Warning`)
 - `Quality Defect`
 - `Tracking Note`
