@@ -31,6 +31,7 @@ import { writeAuditLog } from "../audit/audit-log.ts";
 import { maskThaiCitizenId } from "../privacy/pii-mask.ts";
 import {
   EFFECTIVE_HEALTH_SERVICE_EXPR,
+  isQualityChecked,
   normalizeVillageNoKey,
   OPEN_DEFECT_COUNTS_JOIN,
   PRESENCE_STATUS_EXPR,
@@ -404,7 +405,7 @@ function resolveProfileSummaryMetadata(row: SafeProfileRow, lookups: GeoAndHealt
     villageNameTh,
     isHealthServiceUnassigned,
     healthServiceNameTh,
-    severity: resolveSeverity(row.open_critical, row.open_warning, row.is_basic_record === 1),
+    severity: resolveSeverity(row.open_critical, row.open_warning, isQualityChecked(row)),
   };
 }
 
@@ -538,7 +539,7 @@ export async function exportVolunteers(
 
     const items: SafeHandoffExportRow[] = profileRows.map((row) => {
       const resolved = resolveProfileSummaryMetadata(row, geoLookups);
-      const openDefects = defectsByOsmId.get(row.osm_id) ?? [];
+      const openDefects = isQualityChecked(row) ? (defectsByOsmId.get(row.osm_id) ?? []) : [];
 
       return {
         osmId: row.osm_id,
@@ -901,7 +902,7 @@ export async function exportVolunteers(
 
   const items: FullAuditExportRow[] = profileRows.map((row) => {
     const resolved = resolveProfileSummaryMetadata(row, lookups);
-    const openDefects = defectsByOsmId.get(row.osm_id) ?? [];
+    const openDefects = isQualityChecked(row) ? (defectsByOsmId.get(row.osm_id) ?? []) : [];
 
     return {
       osmId: row.osm_id,

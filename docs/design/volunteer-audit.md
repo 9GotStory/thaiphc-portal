@@ -24,8 +24,8 @@ Enable `District Operator` officers to filter, inspect, annotate, and export any
   1. `ชื่อ-นามสกุล / รหัส อสม.` with a `MISSING_IN_SOURCE` badge labeled `ไม่พบในต้นทาง`, or a neutral `RETIRED · พ้นสภาพ` badge, when applicable
   2. `เลขบัตรประชาชน` (**Always masked** `1-5406-xxxxx-xx-x` in `font-mono` with a lock icon)
   3. `พื้นที่` (`ต.xxx หมู่ x`)
-  4. `หน่วยบริการ` (Resolved Thai health service name, or crimson `ยังไม่ระบุ` badge if missing)
-  5. `ระดับปัญหา` (`CRITICAL` / `WARNING` / `CLEAN` pill with count, or `NOT_CHECKED` for a Basic Record, whose defect column says `ไม่ตรวจ`)
+  4. `หน่วยบริการ` (Resolved Thai health service name, or crimson `ยังไม่ระบุ` badge if missing; muted `ไม่ระบุ` with `NOT_CHECKED`)
+  5. `ระดับปัญหา` (`CRITICAL` / `WARNING` / `CLEAN` pill with count, or `NOT_CHECKED` for a Retired volunteer, whose defect column says `ไม่ตรวจ`)
   6. `รายการข้อมูลไม่สมบูรณ์` (`flex flex-wrap gap-1` showing up to 3 Thai field chips + `+N อื่นๆ` badge)
   7. `บันทึกติดตาม` (Latest `Tracking Note` status pill using the 4 color-coded status triads from `DESIGN.md`, or muted `—`) with its text. The Worker masks citizen IDs and bank accounts in the text (see Section 5).
   8. `จัดการ` with an `เปิดโปรไฟล์` button opening the Volunteer Profile drawer
@@ -37,8 +37,9 @@ Enable `District Operator` officers to filter, inspect, annotate, and export any
 - Opening a profile records a `Profile View` with no extra step or message for the operator. Every opening requests the profile again. If the view cannot be recorded on opening, show the load error with `ลองใหม่` and no profile data. If a later refresh of an open profile fails, show the update error and keep the loaded profile, so that a Tracking Note draft is not lost.
 - **Sticky Drawer Header:**
   - Volunteer full name, `osm_code` (with a copy button for this non-PII reference code only), `subdistrict` / `village`, overall severity badge, `Alt+←`/`Alt+→` sequential stepping controls, and `MISSING_IN_SOURCE` or `RETIRED` banner if applicable.
+  - A Retired volunteer shows `NOT_CHECKED · ไม่ตรวจคุณภาพ` in muted slate instead of a severity, in the list, the drawer and both exports, and no Quality Defects, corrected ones included. The severity and Quality Rule filters leave Retired volunteers out.
   - For a Retired volunteer, a `สาเหตุที่พ้นสภาพ` section shows the Retirement Reason, or `ThaiPHC ไม่ได้ระบุ`. Recording one is optional: nothing in the portal marks or counts a missing reason. `Escape` closes the open reason form first, and then the drawer.
-  - A Basic Record has its own muted note above the Retired one: only basic data is kept, and an empty field is not missing data. It shows `NOT_CHECKED · ไม่ตรวจคุณภาพ` in muted slate instead of a severity, in the list, the drawer and both exports, and no allowance and bank strip. Its allowance status is empty, not `ไม่รับ`, and the allowance and `CLEAN` filters leave it out.
+  - A Basic Record has its own muted note above the Retired one: only basic data is kept, and an empty field is not missing data. It shows no allowance and bank strip. Its allowance status is empty, not `ไม่รับ`, and the allowance filters leave it out. After a return it stays `NOT_CHECKED`, as `MISSING_IN_SOURCE`, until the full profile is stored.
   - Villages and health services that only Retired volunteers have are filter options only while the Retired filter is on.
   - Mask citizen IDs and bank account numbers by default. `แสดงข้อมูลเต็ม` opens an inline `#pii-reveal-scope-confirm` bar (dismissible first on `Escape`) before calling `POST /api/volunteers/:osmId/reveal` (`cache: "no-store"`) through the existing Audit Log flow. Never provide one-click clipboard copy on revealed PII. Keep the response in the open dialog's memory; `ซ่อนข้อมูล`, closing the profile, and switching volunteers immediately restore masking.
   - Each operator may make 60 reveals per hour. After that, the alert above the profile reads `ใช้ครบจำนวนที่กำหนดแล้ว ลองใหม่ได้เวลา 14:30 น.` with the Thai time at which the next attempt succeeds, rounded up to the minute. When that is after midnight in Thailand, it reads `ใช้ครบจำนวนที่กำหนดแล้ว ลองใหม่ได้พรุ่งนี้เวลา 10:00 น.` The data stays masked and the rest of the profile stays usable.

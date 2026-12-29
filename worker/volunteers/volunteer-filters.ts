@@ -17,6 +17,7 @@ import {
   EFFECTIVE_HEALTH_SERVICE_EXPR,
   normalizeVillageNoKey,
   PRESENCE_STATUS_EXPR,
+  QUALITY_CHECKED_EXPR,
 } from "../quality/profile-sql.ts";
 import { trimOrNull } from "./volunteer-helpers.ts";
 
@@ -248,7 +249,7 @@ export function buildVolunteerWhereClause(query: ValidatedVolunteerFilterQuery):
   } else if (query.severity === "CLEAN") {
     conditions.push(
       `COALESCE(d.open_critical, 0) = 0 AND COALESCE(d.open_warning, 0) = 0
-       AND p.is_basic_record = 0`,
+       AND ${QUALITY_CHECKED_EXPR}`,
     );
   }
 
@@ -259,7 +260,7 @@ export function buildVolunteerWhereClause(query: ValidatedVolunteerFilterQuery):
         WHERE qf.osm_id = p.osm_id
           AND qf.status = 'OPEN'
           AND qf.rule_code = ?
-      )`,
+      ) AND ${QUALITY_CHECKED_EXPR}`,
     );
     params.push(query.ruleCode);
   }

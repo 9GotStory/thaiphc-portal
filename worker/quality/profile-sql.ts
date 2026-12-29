@@ -3,6 +3,7 @@ import {
   UNASSIGNED_HEALTH_SERVICE_CODE,
   UNASSIGNED_HEALTH_SERVICE_LABEL_TH,
   type DashboardFilterHealthServiceOption,
+  type PresenceStatus,
   type VolunteerSeverity,
 } from "../../shared/contracts.ts";
 
@@ -40,20 +41,36 @@ export const PRESENCE_STATUS_EXPR = `CASE
   ELSE p.presence_status
 END`;
 
-/** Quality Rules do not apply to a Basic Record, whose other fields are empty on purpose. */
+/**
+ * Quality Rules do not apply to a Retired volunteer, whose data nobody has to correct. Neither do they
+ * to a Basic Record, which is not Retired between a return and the first fetch of the full profile.
+ * Defects found before the retirement stay stored, and count again when the volunteer is active again.
+ * Same rule as `isQualityChecked`.
+ */
+export const QUALITY_CHECKED_EXPR = `(p.is_basic_record = 0 AND (${PRESENCE_STATUS_EXPR}) != 'RETIRED')`;
+
+/** Same rule as `QUALITY_CHECKED_EXPR`, for a row that has been read. */
+export function isQualityChecked(row: {
+  presence_status: PresenceStatus;
+  is_basic_record: 0 | 1;
+}): boolean {
+  return row.is_basic_record === 0 && row.presence_status !== "RETIRED";
+}
+
 export function resolveSeverity(
   openCriticalCount: number,
   openWarningCount: number,
-  isBasicRecord: boolean,
+  isChecked: boolean,
 ): VolunteerSeverity {
-  if (isBasicRecord) {
+  if (!isChecked) {
     return "NOT_CHECKED";
   }
   return openCriticalCount > 0 ? "CRITICAL" : openWarningCount > 0 ? "WARNING" : "CLEAN";
 }
 
 /**
- * Shared LEFT JOIN computing per-volunteer open CRITICAL and WARNING defect counts.
+ * Shared LEFT JOIN computing per-volunteer open CRITICAL and WARNING defect counts. It finds none for
+ * a volunteer to whom Quality Rules do not apply.
  */
 export const OPEN_DEFECT_COUNTS_JOIN = `LEFT JOIN (
   SELECT
@@ -63,7 +80,7 @@ export const OPEN_DEFECT_COUNTS_JOIN = `LEFT JOIN (
   FROM quality_defects
   WHERE status = 'OPEN'
   GROUP BY osm_id
-) d ON d.osm_id = p.osm_id`;
+) d ON d.osm_id = p.osm_id AND ${QUALITY_CHECKED_EXPR}`;
 
 export interface HealthServiceLookupSource {
   code: string;

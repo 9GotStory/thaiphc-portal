@@ -1310,20 +1310,26 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
     const retiredListItem: VolunteerAuditListItem = {
       ...MOCK_LIST_ITEM,
       presenceStatus: "RETIRED",
+      severity: "NOT_CHECKED",
+      openCriticalCount: 0,
+      openWarningCount: 0,
+      openDefects: [],
     };
 
     async function openRetiredProfile(
       overrides: Partial<PortalApiClient> = {},
       { isBasicRecord = false } = {},
     ) {
-      const severity = isBasicRecord ? "NOT_CHECKED" : MOCK_LIST_ITEM.severity;
       const user = userEvent.setup();
       const api = createMockPortalApi({
-        volunteers: { ...MOCK_LIST_RESPONSE, items: [{ ...retiredListItem, severity }] },
+        volunteers: { ...MOCK_LIST_RESPONSE, items: [retiredListItem] },
         volunteerDetails: {
           "osm-drawer-01": {
             ...makeMockDetail(),
-            severity,
+            severity: "NOT_CHECKED",
+            openCriticalCount: 0,
+            openWarningCount: 0,
+            defects: { open: [], resolved: [] },
             isBasicRecord,
             ...(isBasicRecord && {
               allowanceAndSystem: {
@@ -1344,6 +1350,7 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
       await user.click(await screen.findByRole("link", { name: /ตรวจสอบรายชื่อ อสม\./ }));
       const row = (await screen.findByText("นายสมชาย ใจดี")).closest("tr")!;
       expect(row).toHaveTextContent("RETIRED · พ้นสภาพ");
+      expect(row).toHaveTextContent("ไม่ตรวจคุณภาพ");
       await user.click(within(row).getByRole("button", { name: /เปิดโปรไฟล์/ }));
       const dialog = await screen.findByRole("dialog", { name: /นายสมชาย ใจดี/ });
       const section = await within(dialog).findByRole("region", { name: "สาเหตุที่พ้นสภาพ" });
@@ -1354,8 +1361,6 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
       const { user, dialog } = await openRetiredProfile({}, { isBasicRecord: true });
 
       expect(dialog).toHaveTextContent(/เก็บเฉพาะข้อมูลพื้นฐาน.*ช่องที่ว่างไม่ใช่ข้อมูลที่ขาด/);
-      expect(dialog).toHaveTextContent("NOT_CHECKED· ไม่ตรวจคุณภาพ");
-      expect(dialog).not.toHaveTextContent("CLEAN");
       expect(
         within(dialog).queryByRole("region", { name: "สรุปสิทธิ์ค่าป่วยการและบัญชีธนาคาร" }),
       ).not.toBeInTheDocument();
@@ -1369,6 +1374,8 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
       const { dialog, section } = await openRetiredProfile();
 
       expect(dialog).toHaveTextContent("RETIRED — พ้นสภาพ อสม. ตามข้อมูล ThaiPHC");
+      expect(dialog).toHaveTextContent("NOT_CHECKED· ไม่ตรวจคุณภาพ");
+      expect(dialog).not.toHaveTextContent("CLEAN");
       expect(dialog).toHaveTextContent("แก้ไขล่าสุดใน ThaiPHC 21/12/2569 16:47");
       expect(dialog).not.toHaveTextContent("MISSING_IN_SOURCE");
       expect(dialog).not.toHaveTextContent("ข้อมูลพื้นฐาน");

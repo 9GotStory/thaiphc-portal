@@ -125,8 +125,8 @@ export function VolunteerRetirementPanel({
             <span className="font-mono">RETIRED</span> — พ้นสภาพ อสม. ตามข้อมูล ThaiPHC
           </p>
           <p>
-            ไม่แสดงในรายชื่อและไฟล์ Excel ตามปกติ ข้อมูลที่พอร์ทัลเก็บไว้ไม่ถูกลบ ถ้ากลับมาเป็น อสม.
-            ระบบจะย้ายกลับให้เองเมื่อซิงก์
+            ไม่แสดงในรายชื่อและไฟล์ Excel ตามปกติ และไม่ตรวจคุณภาพข้อมูล ข้อมูลที่พอร์ทัลเก็บไว้ไม่ถูกลบ ถ้ากลับมาเป็น
+            อสม. ระบบจะย้ายกลับให้เองเมื่อซิงก์
           </p>
           {sourceUpdatedAt ? (
             <p className="text-muted-foreground">
