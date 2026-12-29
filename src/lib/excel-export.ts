@@ -16,7 +16,7 @@ import {
   type VolunteerExportAppliedFilters,
   type VolunteerExportMode,
 } from "../../shared/contracts.ts";
-import { formatBangkokTimestamp } from "./formatters.ts";
+import { formatBangkokFileStamp, formatBangkokTimestamp } from "./formatters.ts";
 
 export const SAFE_HANDOFF_SHEET_NAME = "รายชื่อแก้ไขข้อมูล_รพสต";
 export const FULL_AUDIT_SINGLE_SHEET_NAME = "ตรวจสอบฉบับเต็ม_สสอ";
@@ -809,7 +809,7 @@ export function buildExportFilename(
     : appliedFilters.healthServiceCode
       ? appliedFilters.healthServiceCode.toLowerCase().replace(/[^a-z0-9_-]/g, "")
       : "5406";
-  const datePart = exportedAtUtc.slice(0, 16).replace(/[-:]/g, "").replace("T", "-");
+  const datePart = formatBangkokFileStamp(exportedAtUtc);
   if (mode === "safe") {
     return `thaiphc-safe-handoff-${scopePart}-${datePart}.xlsx`;
   }

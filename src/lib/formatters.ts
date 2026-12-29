@@ -52,6 +52,13 @@ export function formatBangkokDate(isoUtc: string): string {
   }).format(new Date(isoUtc));
 }
 
+/** Date and time in Thailand for a file name (`20261229-0756`), with the Gregorian year so that names sort by date. */
+export function formatBangkokFileStamp(isoUtc: string): string {
+  const bangkokOffsetMs = 7 * 60 * 60 * 1000;
+  const bangkokIso = new Date(Date.parse(isoUtc) + bangkokOffsetMs).toISOString();
+  return bangkokIso.slice(0, 16).replace(/[-:]/g, "").replace("T", "-");
+}
+
 /**
  * Thai time from which a retry succeeds: `เวลา 14:30 น.`, or `พรุ่งนี้เวลา 10:00 น.` when that is
  * after midnight in Thailand. This wording suits limits of up to 24 hours; a longer one needs a

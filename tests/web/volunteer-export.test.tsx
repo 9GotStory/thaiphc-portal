@@ -18,6 +18,7 @@ import { App } from "../../src/App.tsx";
 import { createMockPortalApi } from "../../src/api/mock-portal-api.ts";
 import { PortalApiError, type PortalApiClient } from "../../src/api/portal-api-client.ts";
 import {
+  buildExportFilename,
   buildFullAuditWorkbookBlob,
   buildSafeHandoffWorkbookBlob,
   FULL_AUDIT_MULTI_SHEET_NAMES,
@@ -719,6 +720,28 @@ const LIST_FOR_EXPORT: VolunteerListResponse = {
     healthServices: DASHBOARD_FOR_EXPORT.filterOptions.healthServices,
   },
 };
+
+describe("Seam 2 — Export file names", () => {
+  it.each([
+    [
+      "the morning, when UTC is still on the day before",
+      "2026-12-28T23:30:00.000Z",
+      "20261229-0630",
+    ],
+    ["midnight in Thailand", "2026-12-31T17:00:00.000Z", "20270101-0000"],
+    ["the afternoon", "2026-11-27T08:00:00.000Z", "20261127-1500"],
+  ])("uses the date and time in Thailand for %s", (_when, exportedAtUtc, stamp) => {
+    expect(
+      buildExportFilename("safe", "audit_sheet", LIST_FOR_EXPORT.appliedFilters, exportedAtUtc),
+    ).toBe(`thaiphc-safe-handoff-540601-${stamp}.xlsx`);
+    expect(
+      buildExportFilename("full", "audit_sheet", LIST_FOR_EXPORT.appliedFilters, exportedAtUtc),
+    ).toBe(`thaiphc-full-audit-540601-${stamp}.xlsx`);
+    expect(
+      buildExportFilename("full", "multi_sheet", LIST_FOR_EXPORT.appliedFilters, exportedAtUtc),
+    ).toBe(`thaiphc-full-6section-540601-${stamp}.xlsx`);
+  });
+});
 
 describe("Seam 2 — Dual-Mode Export Modal UI (Volunteer Audit Workspace & Quality Dashboard)", () => {
   const originalFetch = globalThis.fetch;
