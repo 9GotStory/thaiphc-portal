@@ -3,6 +3,7 @@ import {
   UNASSIGNED_HEALTH_SERVICE_CODE,
   UNASSIGNED_HEALTH_SERVICE_LABEL_TH,
   type DashboardFilterHealthServiceOption,
+  type VolunteerSeverity,
 } from "../../shared/contracts.ts";
 
 /**
@@ -38,6 +39,18 @@ export const PRESENCE_STATUS_EXPR = `CASE
   THEN 'RETIRED'
   ELSE p.presence_status
 END`;
+
+/** Quality Rules do not apply to a Basic Record, whose other fields are empty on purpose. */
+export function resolveSeverity(
+  openCriticalCount: number,
+  openWarningCount: number,
+  isBasicRecord: boolean,
+): VolunteerSeverity {
+  if (isBasicRecord) {
+    return "NOT_CHECKED";
+  }
+  return openCriticalCount > 0 ? "CRITICAL" : openWarningCount > 0 ? "WARNING" : "CLEAN";
+}
 
 /**
  * Shared LEFT JOIN computing per-volunteer open CRITICAL and WARNING defect counts.

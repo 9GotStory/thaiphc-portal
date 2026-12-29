@@ -13,7 +13,6 @@ import {
   type VolunteerListDefectSummary,
   type VolunteerListResponse,
   type VolunteerPageSize,
-  type VolunteerSeverityFilter,
   type VolunteerVillageFilterOption,
 } from "../../shared/contracts.ts";
 import { maskThaiCitizenId } from "../privacy/pii-mask.ts";
@@ -23,6 +22,7 @@ import {
   normalizeVillageNoKey,
   OPEN_DEFECT_COUNTS_JOIN,
   PRESENCE_STATUS_EXPR,
+  resolveSeverity,
 } from "../quality/profile-sql.ts";
 import { recordCitizenIdSearch } from "./citizen-id-search.ts";
 import {
@@ -69,6 +69,7 @@ interface VolunteerDbRow {
   village_code: string | null;
   effective_health_service_id: string;
   presence_status: PresenceStatus;
+  is_basic_record: 0 | 1;
   osm_showbbody: string | null;
   detail_synced_at_utc: string | null;
   open_critical: number;
@@ -182,6 +183,10 @@ export async function listVolunteerAuditRows(
   const { whereSql, params } = buildVolunteerWhereClause(query);
   const offset = (query.page - 1) * query.pageSize;
 
+  // Places that only retired volunteers have are offered only when the list shows retired volunteers.
+  const optionsScopeSql =
+    query.presenceStatus === "RETIRED" ? "1 = 1" : `(${PRESENCE_STATUS_EXPR}) != 'RETIRED'`;
+
   const [
     districtTotalRow,
     filteredCountRow,
@@ -223,6 +228,7 @@ export async function listVolunteerAuditRows(
            NULLIF(TRIM(p.village_code), '') AS village_code,
            ${EFFECTIVE_HEALTH_SERVICE_EXPR} AS effective_health_service_id,
            ${PRESENCE_STATUS_EXPR} AS presence_status,
+           p.is_basic_record,
            p.osm_showbbody,
            p.detail_synced_at_utc,
            COALESCE(d.open_critical, 0) AS open_critical,
@@ -249,9 +255,10 @@ export async function listVolunteerAuditRows(
            TRIM(village_no) AS village_no,
            NULLIF(TRIM(village_code), '') AS village_code,
            NULLIF(TRIM(village_name), '') AS village_name
-         FROM osm_profiles
+         FROM osm_profiles p
          WHERE TRIM(COALESCE(subdistrict_id, '')) != ''
-           AND TRIM(COALESCE(village_no, '')) != ''`,
+           AND TRIM(COALESCE(village_no, '')) != ''
+           AND ${optionsScopeSql}`,
       )
       .all<ObservedVillageRow>(),
     db
@@ -263,6 +270,7 @@ export async function listVolunteerAuditRows(
       .prepare(
         `SELECT DISTINCT ${EFFECTIVE_HEALTH_SERVICE_EXPR} AS code
          FROM osm_profiles p
+         WHERE ${optionsScopeSql}
          ORDER BY code ASC`,
       )
       .all<{ code: string }>(),
@@ -394,9 +402,6 @@ export async function listVolunteerAuditRows(
       : (healthServiceNameMap.get(row.effective_health_service_id)?.name_th ??
         row.effective_health_service_id);
 
-    const severity: VolunteerSeverityFilter =
-      row.open_critical > 0 ? "CRITICAL" : row.open_warning > 0 ? "WARNING" : "CLEAN";
-
     return {
       osmId: row.osm_id,
       osmCode: row.osm_code,
@@ -411,8 +416,9 @@ export async function listVolunteerAuditRows(
       healthServiceNameTh,
       isHealthServiceUnassigned,
       presenceStatus: row.presence_status,
-      allowanceStatus: normalizeAllowanceStatus(row.osm_showbbody),
-      severity,
+      allowanceStatus:
+        row.is_basic_record === 1 ? null : normalizeAllowanceStatus(row.osm_showbbody),
+      severity: resolveSeverity(row.open_critical, row.open_warning, row.is_basic_record === 1),
       openCriticalCount: row.open_critical,
       openWarningCount: row.open_warning,
       openDefects: defectsByOsmId.get(row.osm_id) ?? [],

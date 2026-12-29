@@ -45,6 +45,7 @@ When your output names a domain concept (in an issue title, PR body, design prop
 - `Sync Queue`
 - `Missing in Source`
 - `Retired`
+- `Basic Record`
 - `Retirement Reason`
 - `Quality Rule` (`Critical`, `Warning`)
 - `Quality Defect`

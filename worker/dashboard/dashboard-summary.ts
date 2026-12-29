@@ -57,6 +57,7 @@ const PROFILE_CLASSIFICATION_CTE = `WITH scoped_profiles AS (
   ${OPEN_DEFECT_COUNTS_JOIN}
   WHERE (? IS NULL OR TRIM(p.subdistrict_id) = ?)
     AND (? IS NULL OR (${EFFECTIVE_HEALTH_SERVICE_EXPR}) = ?)
+    AND (${PRESENCE_STATUS_EXPR}) != 'RETIRED'
 )`;
 
 const PRESENCE_QUALITY_COUNT_SELECT = `
@@ -133,7 +134,11 @@ export async function getDashboardSummary(
     subdistrictAggRes,
     healthServiceAggRes,
   ] = await Promise.all([
-    db.prepare("SELECT COUNT(*) AS cnt FROM osm_profiles").first<{ cnt: number }>(),
+    db
+      .prepare(
+        `SELECT COUNT(*) AS cnt FROM osm_profiles p WHERE (${PRESENCE_STATUS_EXPR}) != 'RETIRED'`,
+      )
+      .first<{ cnt: number }>(),
     db
       .prepare(
         `SELECT run_id, sync_mode, status, started_at_utc, finished_at_utc

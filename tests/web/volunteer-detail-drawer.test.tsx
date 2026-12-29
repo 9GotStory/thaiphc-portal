@@ -95,6 +95,7 @@ function makeMockDetail(): VolunteerProfileDetailResponse {
     fullName: "นายสมชาย ใจดี",
     presenceStatus: "ACTIVE",
     retirement: null,
+    isBasicRecord: false,
     severity: "CRITICAL",
     openCriticalCount: 2,
     openWarningCount: 0,
@@ -1311,15 +1312,31 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
       presenceStatus: "RETIRED",
     };
 
-    async function openRetiredProfile(overrides: Partial<PortalApiClient> = {}) {
+    async function openRetiredProfile(
+      overrides: Partial<PortalApiClient> = {},
+      { isBasicRecord = false } = {},
+    ) {
+      const severity = isBasicRecord ? "NOT_CHECKED" : MOCK_LIST_ITEM.severity;
       const user = userEvent.setup();
       const api = createMockPortalApi({
-        volunteers: { ...MOCK_LIST_RESPONSE, items: [retiredListItem] },
+        volunteers: { ...MOCK_LIST_RESPONSE, items: [{ ...retiredListItem, severity }] },
         volunteerDetails: {
           "osm-drawer-01": {
             ...makeMockDetail(),
+            severity,
+            isBasicRecord,
+            ...(isBasicRecord && {
+              allowanceAndSystem: {
+                ...makeMockDetail().allowanceAndSystem,
+                allowanceStatus: null,
+                osmShowbbody: null,
+              },
+            }),
             presenceStatus: "RETIRED",
-            retirement: { sourceUpdatedAt: "2026-12-21T09:47:29.000Z", reason: null },
+            retirement: {
+              sourceUpdatedAt: "2026-12-21T09:47:29.000Z",
+              reason: null,
+            },
           },
         },
       });
@@ -1333,12 +1350,28 @@ describe("Seam 2 — Six-Section Volunteer Profile Detail Drawer, Audited PII Re
       return { user, dialog, section };
     }
 
+    it("says that a Basic Record is not incomplete, and claims nothing about its allowance", async () => {
+      const { user, dialog } = await openRetiredProfile({}, { isBasicRecord: true });
+
+      expect(dialog).toHaveTextContent(/เก็บเฉพาะข้อมูลพื้นฐาน.*ช่องที่ว่างไม่ใช่ข้อมูลที่ขาด/);
+      expect(dialog).toHaveTextContent("NOT_CHECKED· ไม่ตรวจคุณภาพ");
+      expect(dialog).not.toHaveTextContent("CLEAN");
+      expect(
+        within(dialog).queryByRole("region", { name: "สรุปสิทธิ์ค่าป่วยการและบัญชีธนาคาร" }),
+      ).not.toBeInTheDocument();
+      await user.click(within(dialog).getByRole("tab", { name: /สิทธิ์ค่าป่วยการ/ }));
+      const allowance = within(dialog).getByText("สถานะสิทธิ์ค่าป่วยการ").parentElement;
+      expect(allowance).toHaveTextContent("—");
+      expect(allowance).not.toHaveTextContent("ไม่รับ");
+    });
+
     it("explains the status, and asks for no reason", async () => {
       const { dialog, section } = await openRetiredProfile();
 
       expect(dialog).toHaveTextContent("RETIRED — พ้นสภาพ อสม. ตามข้อมูล ThaiPHC");
       expect(dialog).toHaveTextContent("แก้ไขล่าสุดใน ThaiPHC 21/12/2569 16:47");
       expect(dialog).not.toHaveTextContent("MISSING_IN_SOURCE");
+      expect(dialog).not.toHaveTextContent("ข้อมูลพื้นฐาน");
       expect(section).toHaveTextContent("ThaiPHC ไม่ได้ระบุ");
       expect(within(section).queryByRole("radio")).not.toBeInTheDocument();
       expect(within(dialog).getAllByRole("tab")).toHaveLength(6);

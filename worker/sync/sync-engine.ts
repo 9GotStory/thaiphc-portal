@@ -48,6 +48,7 @@ import {
   buildOpenRetirementStatements,
   buildProfilePersistenceStatements,
   buildQueueInsertStatements,
+  buildBasicRecordStatements,
   buildTouchLastSeenStatements,
   buildTouchRetirementStatement,
 } from "./sync-store.ts";
@@ -125,13 +126,18 @@ interface ExistingProfileMetaRow {
   presence_status: "ACTIVE" | "MISSING_IN_SOURCE";
   detail_synced_at_utc: string | null;
   subdistrict_id: string | null;
-  has_open_retirement: 0 | 1;
-  retirement_source_updated_at: string | null;
+}
+
+interface OpenRetirementRow {
+  osm_id: string;
+  source_updated_at: string | null;
 }
 
 interface QueueItemRow {
   osm_id: string;
   assignment_updated_at: string | null;
+  is_retired: 0 | 1;
+  has_profile: 0 | 1;
 }
 
 interface FailedQueueDbRow {
@@ -670,6 +676,7 @@ async function fetchRetiredIndex(
  */
 function planRetirementChanges(
   absentRows: readonly ExistingProfileMetaRow[],
+  openRetirementById: ReadonlyMap<string, OpenRetirementRow>,
   retiredById: ReadonlyMap<string, NormalizedAssignmentItem> | null,
 ) {
   const toOpen: NormalizedAssignmentItem[] = [];
@@ -677,14 +684,14 @@ function planRetirementChanges(
   let retiredCount = 0;
 
   for (const row of absentRows) {
-    const isRetiredAlready = row.has_open_retirement === 1;
+    const openRetirement = openRetirementById.get(row.osm_id);
     const item = retiredById?.get(row.osm_id);
-    if (isRetiredAlready || item) {
+    if (openRetirement || item) {
       retiredCount += 1;
     }
-    if (item && !isRetiredAlready) {
+    if (item && !openRetirement) {
       toOpen.push(item);
-    } else if (item && item.updatedAt !== row.retirement_source_updated_at) {
+    } else if (item && item.updatedAt !== openRetirement?.source_updated_at) {
       toTouch.push(item);
     }
   }
@@ -784,13 +791,16 @@ export async function planManualSync(
     // 4. Compare against existing D1 osm_profiles
     const existingRows = await db
       .prepare(
-        `SELECT p.osm_id, p.source_updated_at, p.presence_status, p.detail_synced_at_utc,
-                p.subdistrict_id, vr.id IS NOT NULL AS has_open_retirement,
-                vr.source_updated_at AS retirement_source_updated_at
-         FROM osm_profiles p
-         LEFT JOIN volunteer_retirements vr ON vr.osm_id = p.osm_id AND vr.ended_at_utc IS NULL`,
+        `SELECT osm_id, source_updated_at, presence_status, detail_synced_at_utc, subdistrict_id
+         FROM osm_profiles`,
       )
       .all<ExistingProfileMetaRow>();
+    // Includes the people whose import has not succeeded yet, who have no profile.
+    const openRetirements = await db
+      .prepare(
+        "SELECT osm_id, source_updated_at FROM volunteer_retirements WHERE ended_at_utc IS NULL",
+      )
+      .all<OpenRetirementRow>();
 
     const existingMap = new Map<string, ExistingProfileMetaRow>(
       existingRows.results.map((r) => [r.osm_id, r]),
@@ -801,19 +811,28 @@ export async function planManualSync(
       .filter((row) => row.presence_status === "ACTIVE")
       .map((row) => row.osm_id);
 
-    // The retired list holds many people whom the portal does not know, so read it only when needed.
+    const retiredById = await fetchRetiredIndex(gateway, loginTokens.accessToken);
     const retirements = planRetirementChanges(
       absentRows,
-      absentRows.length > 0 ? await fetchRetiredIndex(gateway, loginTokens.accessToken) : null,
+      new Map(openRetirements.results.map((row) => [row.osm_id, row])),
+      retiredById,
     );
-    const { retiredCount } = retirements;
+    const missingInSourceCount = absentRows.length - retirements.retiredCount;
     // Ended here and not only when the profile is stored: that can fail, or be left to a later run.
-    const returnedIds = existingRows.results
-      .filter((row) => row.has_open_retirement === 1 && activeById.has(row.osm_id))
+    const returnedIds = openRetirements.results
+      .filter((row) => activeById.has(row.osm_id))
       .map((row) => row.osm_id);
-    const missingInSourceCount = absentRows.length - retiredCount;
 
-    const toEnqueue: NormalizedAssignmentItem[] = [];
+    // People who retired before the portal knew them. Those whose import failed earlier are among them.
+    const toImport = [...(retiredById?.values() ?? [])].filter(
+      (item) =>
+        !activeById.has(item.osmId) &&
+        !existingMap.has(item.osmId) &&
+        (mode !== "SUBDISTRICT_REFRESH" || item.subdistrictCode === targetSubdistrictCode),
+    );
+    const retiredCount = retirements.retiredCount + toImport.length;
+
+    const toEnqueue: NormalizedAssignmentItem[] = [...toImport];
     const unchangedIds: string[] = [];
 
     for (const item of activeById.values()) {
@@ -902,7 +921,10 @@ export async function planManualSync(
           runId,
         ),
       ...buildMarkMissingInSourceStatements(db, newlyMissingIds),
-      ...buildOpenRetirementStatements(db, runId, finishNowIso, retirements.toOpen),
+      ...buildOpenRetirementStatements(db, runId, finishNowIso, [
+        ...retirements.toOpen,
+        ...toImport,
+      ]),
       ...retirements.toTouch.map((item) => buildTouchRetirementStatement(db, item)),
       ...buildEndRetirementStatements(db, finishNowIso, returnedIds),
       ...buildTouchLastSeenStatements(db, runId, unchangedIds),
@@ -1461,10 +1483,15 @@ export async function stepManualSync(
 
   const queueResult = await db
     .prepare(
-      `SELECT osm_id, assignment_updated_at
-       FROM sync_queue
-       WHERE run_id = ? AND status = 'PENDING'
-       ORDER BY osm_id ASC
+      `SELECT q.osm_id, q.assignment_updated_at,
+              EXISTS (
+                SELECT 1 FROM volunteer_retirements vr
+                WHERE vr.osm_id = q.osm_id AND vr.ended_at_utc IS NULL
+              ) AS is_retired,
+              EXISTS (SELECT 1 FROM osm_profiles p WHERE p.osm_id = q.osm_id) AS has_profile
+       FROM sync_queue q
+       WHERE q.run_id = ? AND q.status = 'PENDING'
+       ORDER BY q.osm_id ASC
        LIMIT ?`,
     )
     .bind(runId, SYNC_STEP_BATCH_SIZE)
@@ -1475,7 +1502,9 @@ export async function stepManualSync(
   interface ProcessedQueueResult {
     osmId: string;
     ok: boolean;
+    /** Absent if there is nothing to store. */
     profile?: NormalizedVolunteerProfile;
+    isBasicRecord?: boolean;
     errorCode?: string;
   }
 
@@ -1483,6 +1512,12 @@ export async function stepManualSync(
     batchItems,
     SYNC_UPSTREAM_CONCURRENCY,
     async (item): Promise<ProcessedQueueResult> => {
+      const isRetired = item.is_retired === 1;
+      if (isRetired && item.has_profile === 1) {
+        // Queued by an earlier run, before the volunteer retired. Basic data must not replace theirs.
+        return { osmId: item.osm_id, ok: true };
+      }
+
       let currentToken = tokens.accessToken;
       let res = await gateway.fetchVolunteerProfile(currentToken, item.osm_id);
 
@@ -1517,6 +1552,7 @@ export async function stepManualSync(
         osmId: item.osm_id,
         ok: true,
         profile: normalized.profile,
+        isBasicRecord: isRetired,
       };
     },
   );
@@ -1532,14 +1568,24 @@ export async function stepManualSync(
   );
 
   for (const result of processedResults) {
-    if (result.ok && result.profile) {
+    if (result.ok) {
       batchSucceeded += 1;
-      for (const field of result.profile.unexpectedFields) {
-        mergedUnexpectedFields.add(field);
+      if (result.profile) {
+        for (const field of result.profile.unexpectedFields) {
+          mergedUnexpectedFields.add(field);
+        }
+        batchStmts.push(
+          ...(result.isBasicRecord
+            ? buildBasicRecordStatements(db, result.profile, runId, commitNowIso)
+            : buildProfilePersistenceStatements(
+                db,
+                result.profile,
+                runId,
+                commitNowIso,
+                commitNowMs,
+              )),
+        );
       }
-      batchStmts.push(
-        ...buildProfilePersistenceStatements(db, result.profile, runId, commitNowIso, commitNowMs),
-      );
       batchStmts.push(
         db
           .prepare(

@@ -618,6 +618,8 @@ export interface DashboardSummaryResponse {
 }
 
 export type VolunteerSeverityFilter = "CLEAN" | "CRITICAL" | "WARNING";
+/** NOT_CHECKED: a Basic Record, to which Quality Rules do not apply. */
+export type VolunteerSeverity = VolunteerSeverityFilter | "NOT_CHECKED";
 
 export type AllowanceStatusCode = "1" | "2" | "0";
 
@@ -731,8 +733,9 @@ export interface VolunteerAuditListItem {
   healthServiceNameTh: string;
   isHealthServiceUnassigned: boolean;
   presenceStatus: PresenceStatus;
-  allowanceStatus: AllowanceStatusCode;
-  severity: VolunteerSeverityFilter;
+  /** Null for a Basic Record, which does not hold it. */
+  allowanceStatus: AllowanceStatusCode | null;
+  severity: VolunteerSeverity;
   openCriticalCount: number;
   openWarningCount: number;
   openDefects: VolunteerListDefectSummary[];
@@ -960,7 +963,9 @@ export interface VolunteerProfileDetailResponse {
   presenceStatus: PresenceStatus;
   /** Null unless `presenceStatus` is RETIRED. */
   retirement: VolunteerRetirement | null;
-  severity: VolunteerSeverityFilter;
+  /** The volunteer retired before the portal knew them, so it holds basic data only. */
+  isBasicRecord: boolean;
+  severity: VolunteerSeverity;
   openCriticalCount: number;
   openWarningCount: number;
   general: {
@@ -1018,7 +1023,8 @@ export interface VolunteerProfileDetailResponse {
     courses: VolunteerElearningCourseDetail[];
   };
   allowanceAndSystem: {
-    allowanceStatus: AllowanceStatusCode;
+    /** Null for a Basic Record, which does not hold it. */
+    allowanceStatus: AllowanceStatusCode | null;
     osmShowbbody: string | null;
     newRegistrationAllowanceStatus: string | null;
     bankId: string | null;
@@ -1087,7 +1093,7 @@ export interface SafeHandoffExportRow {
   healthServiceNameTh: string;
   isHealthServiceUnassigned: boolean;
   presenceStatus: PresenceStatus;
-  severity: VolunteerSeverityFilter;
+  severity: VolunteerSeverity;
   openCriticalCount: number;
   openWarningCount: number;
   openDefects: SafeHandoffExportDefect[];
@@ -1190,7 +1196,8 @@ export interface FullAuditExportRow {
   healthServiceCode: string;
   healthServiceNameTh: string;
   isHealthServiceUnassigned: boolean;
-  allowanceStatus: AllowanceStatusCode;
+  /** Null for a Basic Record, which does not hold it. */
+  allowanceStatus: AllowanceStatusCode | null;
   osmShowbbody: string | null;
   newRegistrationAllowanceStatus: string | null;
   bankId: string | null;
@@ -1204,7 +1211,7 @@ export interface FullAuditExportRow {
   /** Full Audit Export only: some of the reasons are sensitive. */
   retirementReasonCode: RetirementReasonCode | null;
   detailSyncedAtUtc: string | null;
-  severity: VolunteerSeverityFilter;
+  severity: VolunteerSeverity;
   openCriticalCount: number;
   openWarningCount: number;
   missingFieldsSummaryTh: string;

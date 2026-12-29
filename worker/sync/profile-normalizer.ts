@@ -956,3 +956,71 @@ export function normalizeVolunteerProfile(
     },
   };
 }
+
+/**
+ * The data that a Basic Record keeps. It names every field, so that one added later is left out until
+ * someone decides to keep it.
+ */
+export function toBasicRecord(profile: NormalizedVolunteerProfile): NormalizedVolunteerProfile {
+  return {
+    osmId: profile.osmId,
+    osmCode: profile.osmCode,
+    citizenId: profile.citizenId,
+    prefixId: profile.prefixId,
+    firstName: profile.firstName,
+    lastName: profile.lastName,
+    fullName: profile.fullName,
+    birthDate: profile.birthDate,
+    osmYear: profile.osmYear,
+    osmRegisteredDate: profile.osmRegisteredDate,
+    healthServiceId: profile.healthServiceId,
+    villageNo: profile.villageNo,
+    villageName: profile.villageName,
+    villageCode: profile.villageCode,
+    provinceId: profile.provinceId,
+    districtId: profile.districtId,
+    subdistrictId: profile.subdistrictId,
+    isActive: profile.isActive,
+    approvalStatus: profile.approvalStatus,
+    osmStatus: profile.osmStatus,
+    approvalDate: profile.approvalDate,
+    sourceCreatedAt: profile.sourceCreatedAt,
+    sourceUpdatedAt: profile.sourceUpdatedAt,
+    unexpectedFields: profile.unexpectedFields,
+    officialPositions: profile.officialPositions,
+    specialSkills: profile.specialSkills,
+    clubPositions: profile.clubPositions.map((position) => ({
+      ...position,
+      imagePath: null,
+      certificatePath: null,
+    })),
+    trainings: profile.trainings,
+    elearningCourses: profile.elearningCourses,
+    // Not kept
+    phone: null,
+    email: null,
+    profileImage: null,
+    gender: null,
+    maritalStatus: null,
+    numberOfChildren: null,
+    occupationId: null,
+    educationId: null,
+    bloodType: null,
+    bankId: null,
+    bankAccountNumber: null,
+    volunteerStatus: null,
+    isSmartphoneOwner: null,
+    addressNumber: null,
+    alley: null,
+    street: null,
+    postalCode: null,
+    osmShowbbody: null,
+    newRegistrationAllowanceStatus: null,
+    createdByJson: null,
+    updatedByJson: null,
+    approvedByJson: null,
+    elearningMetaJson: null,
+    spouse: null,
+    children: [],
+  };
+}

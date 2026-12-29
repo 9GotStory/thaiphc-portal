@@ -167,8 +167,8 @@ function booleanTextCell(value: boolean | null | undefined): CellObject {
   return textCell(value ? "ใช่" : "ไม่ใช่");
 }
 
-function formatAllowanceLabel(code: string): string {
-  return ALLOWANCE_LABEL_MAP.get(code) ?? code;
+function formatAllowanceLabel(code: string | null): string {
+  return code === null ? "" : (ALLOWANCE_LABEL_MAP.get(code) ?? code);
 }
 
 function toStyledCellObject(cell: Cell): CellObject {

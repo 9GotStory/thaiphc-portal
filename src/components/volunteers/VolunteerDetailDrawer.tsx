@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
+  CircleMinus,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -449,6 +450,12 @@ export function VolunteerDetailDrawer({
                       </span>
                       <span>· ข้อสังเกต</span>
                     </span>
+                  ) : detail.severity === "NOT_CHECKED" ? (
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-border bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+                      <CircleMinus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span className="font-mono font-semibold">NOT_CHECKED</span>
+                      <span>· ไม่ตรวจคุณภาพ</span>
+                    </span>
                   ) : (
                     <span className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-clean-border bg-clean-bg px-2 py-0.5 text-xs font-medium text-clean-fg">
                       <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -650,6 +657,16 @@ export function VolunteerDetailDrawer({
               </p>
             </div>
           ) : null}
+          {detail?.isBasicRecord ? (
+            <div className="flex items-start gap-2 rounded-lg border border-border bg-muted px-3 py-2.5 text-xs text-foreground">
+              <CircleMinus className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <p className="leading-relaxed">
+                <span className="font-semibold">เก็บเฉพาะข้อมูลพื้นฐาน</span> เพราะพ้นสภาพก่อนเริ่มใช้พอร์ทัล
+                ช่องที่ว่างไม่ใช่ข้อมูลที่ขาด พอร์ทัลไม่เก็บบัญชีธนาคาร สิทธิ์ค่าป่วยการ ครอบครัว ที่อยู่ ช่องทางติดต่อ
+                และข้อมูลส่วนตัวอื่นของคนกลุ่มนี้
+              </p>
+            </div>
+          ) : null}
           {detail?.retirement ? (
             <VolunteerRetirementPanel
               ref={retirementPanelRef}
@@ -781,8 +798,11 @@ export function VolunteerDetailDrawer({
                 </section>
               ) : null}
 
-              {/* Compact Allowance & Bank Readiness Strip */}
+              {/* Compact Allowance & Bank Readiness Strip. A basic record holds neither. */}
               {(() => {
+                if (detail.isBasicRecord) {
+                  return null;
+                }
                 const sys = detail.allowanceAndSystem;
                 const allowanceLabel =
                   ALLOWANCE_STATUS_OPTIONS.find((opt) => opt.code === sys.allowanceStatus)

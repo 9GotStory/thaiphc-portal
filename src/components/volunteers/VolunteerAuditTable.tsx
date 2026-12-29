@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   CheckCircle2,
+  CircleMinus,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
@@ -54,6 +55,11 @@ const SEVERITY_PRESENTATION = {
     Icon: CheckCircle2,
     colors: "border-clean-border bg-clean-bg text-clean-fg",
   },
+  NOT_CHECKED: {
+    label: "ไม่ตรวจคุณภาพ",
+    Icon: CircleMinus,
+    colors: "border-border bg-muted text-muted-foreground",
+  },
 } satisfies Record<
   VolunteerAuditListItem["severity"],
   { label: string; Icon: typeof OctagonAlert; colors: string }
@@ -70,7 +76,7 @@ function SeverityPill({ item }: { item: VolunteerAuditListItem }) {
       <span className="inline-flex items-center gap-1 whitespace-nowrap font-mono text-xs font-semibold tabular-nums">
         <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
         {item.severity}
-        {item.severity !== "CLEAN" ? ` (${count})` : ""}
+        {count > 0 ? ` (${count})` : ""}
       </span>
       <span>{label}</span>
     </span>
@@ -205,7 +211,9 @@ export function VolunteerAuditTable({
                         <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
                           <span>{formatLocationPrimary(item)}</span>
                           <span aria-hidden="true">·</span>
-                          {item.isHealthServiceUnassigned ? (
+                          {item.isHealthServiceUnassigned && item.severity === "NOT_CHECKED" ? (
+                            <span>ไม่ระบุหน่วยบริการ</span>
+                          ) : item.isHealthServiceUnassigned ? (
                             <span className="inline-flex items-center gap-1 rounded border border-critical-border bg-critical-bg px-1.5 py-0.5 font-semibold text-critical-fg">
                               <OctagonAlert className="h-3 w-3 shrink-0" aria-hidden="true" />
                               ยังไม่ระบุหน่วยบริการ
@@ -282,7 +290,9 @@ export function VolunteerAuditTable({
 
                   {/* 4. Health Service */}
                   <td className={`${DESKTOP_COLUMN_CLASS} py-2.5 align-top`}>
-                    {item.isHealthServiceUnassigned ? (
+                    {item.isHealthServiceUnassigned && item.severity === "NOT_CHECKED" ? (
+                      <span className="text-muted-foreground">ไม่ระบุ</span>
+                    ) : item.isHealthServiceUnassigned ? (
                       <span className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-critical-border bg-critical-bg px-2 py-0.5 text-xs font-semibold text-critical-fg">
                         <OctagonAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                         <span>ยังไม่ระบุ</span>
@@ -305,7 +315,9 @@ export function VolunteerAuditTable({
                   {/* 6. Missing / Malformed Field Chips */}
                   <td className={`${DESKTOP_COLUMN_CLASS} max-w-[280px] py-2.5 align-top`}>
                     {visibleDefects.length === 0 ? (
-                      <span className="text-xs text-muted-foreground">ครบถ้วน</span>
+                      <span className="text-xs text-muted-foreground">
+                        {item.severity === "NOT_CHECKED" ? "ไม่ตรวจ" : "ครบถ้วน"}
+                      </span>
                     ) : (
                       <div className="flex flex-wrap gap-1">
                         {visibleDefects.map((defect) => (

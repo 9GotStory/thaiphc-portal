@@ -1122,6 +1122,10 @@ export function ManualSyncConsole({
             </div>
           </article>
         </div>
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          ทุกแบบจะเพิ่มคนที่พ้นสภาพแล้วซึ่งยังไม่มีในพอร์ทัลให้ด้วย โดยเก็บเฉพาะข้อมูลพื้นฐาน (Subdistrict Refresh
+          เพิ่มเฉพาะตำบลที่เลือก)
+        </p>
       </section>
 
       <section

@@ -493,6 +493,22 @@ describe("Seam 2 — Real Client-Side .xlsx Workbook Generation & OOXML Verifica
     expect(auditRow.getCell(auditHeaders.get("สถานะต้นทาง")!).value).toBe("RETIRED");
     expect(auditRow.getCell(auditHeaders.get("สาเหตุที่พ้นสภาพ")!).value).toBe("ป่วย / พิการ");
 
+    // A Basic Record holds no allowance status, which is not the same as "ไม่รับ"
+    expect(auditRow.getCell(auditHeaders.get("สิทธิ์ค่าป่วยการ")!).value).toBeTruthy();
+    const basicWb = await parseWorkbookFromBlob(
+      await buildFullAuditWorkbookBlob(
+        {
+          ...SAMPLE_FULL_PAYLOAD,
+          items: [
+            { ...SAMPLE_FULL_PAYLOAD.items[0]!, severity: "NOT_CHECKED", allowanceStatus: null },
+          ],
+        },
+        "audit_sheet",
+      ),
+    );
+    const basicRow = basicWb.worksheets[0]!.getRow(2);
+    expect(basicRow.getCell(auditHeaders.get("สิทธิ์ค่าป่วยการ")!).value ?? "").toBe("");
+
     // 2. Complete 6-section multi_sheet layout (8 sheets)
     const multiBlob = await buildFullAuditWorkbookBlob(SAMPLE_FULL_PAYLOAD, "multi_sheet");
     const multiWb = await parseWorkbookFromBlob(multiBlob);
